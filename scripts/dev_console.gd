@@ -32,7 +32,7 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "c1_ch7_furnace", "label": "Course 1 Ch 7: Slam Furnace", "pos": Vector3(-608.0, -71.7, -1366.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch8_crucible", "label": "Course 1 Ch 8: Crucible Finale", "pos": Vector3(-608.0, -85.2, -1570.0), "yaw": 0.0, "course": true},
 	{"id": "c1_cp2", "label": "Course 1: Checkpoint 2 (Stage 3)", "pos": Vector3(-608.0, -74.5, -1788.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch9_tunnel", "label": "Course 1 Ch 9: Colonnade Tunnel", "pos": Vector3(-608.0, -74.5, -1820.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch9_chute", "label": "Course 1 Ch 9: Sky-Drop & Wallrun", "pos": Vector3(-608.0, -74.5, -1820.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch10_switchyard", "label": "Course 1 Ch 10: Rail Switchyard", "pos": Vector3(-608.0, -118.7, -2074.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch11_tower", "label": "Course 1 Ch 11: Vertical Slam-Tower", "pos": Vector3(-608.0, -124.7, -2324.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch12_slalom", "label": "Course 1 Ch 12: Rail-Slalom Skyway", "pos": Vector3(-502.0, -133.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},

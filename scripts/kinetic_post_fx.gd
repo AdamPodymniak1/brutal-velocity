@@ -67,6 +67,7 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter(&"shockwave_progress", _shock_progress)
 	_mat.set_shader_parameter(&"shockwave_strength", _shock_strength)
 	_mat.set_shader_parameter(&"aberration_spike", _aberration_spike)
+	_mat.set_shader_parameter(&"accel_burst", _player.accel_burst)
 	_mat.set_shader_parameter(&"damage_flash", _player.damage_flash)
 	_mat.set_shader_parameter(&"heal_flash", _player.heal_flash)
 	_mat.set_shader_parameter(&"low_hp_factor", _low_hp_smooth)

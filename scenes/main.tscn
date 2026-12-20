@@ -9,13 +9,13 @@
 [ext_resource type="Script" path="res://scripts/dev_console.gd" id="7_console"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_brutalist"]
-sky_top_color = Color(0.11, 0.13, 0.17, 1)
-sky_horizon_color = Color(0.36, 0.39, 0.43, 1)
-sky_curve = 0.22
-ground_bottom_color = Color(0.05, 0.06, 0.08, 1)
-ground_horizon_color = Color(0.24, 0.26, 0.3, 1)
-ground_curve = 0.14
-sun_angle_max = 18.0
+sky_top_color = Color(0.56, 0.59, 0.62, 1)
+sky_horizon_color = Color(0.58, 0.61, 0.64, 1)
+sky_curve = 0.24
+ground_bottom_color = Color(0.56, 0.59, 0.62, 1)
+ground_horizon_color = Color(0.58, 0.61, 0.64, 1)
+ground_curve = 0.18
+sun_angle_max = 12.0
 
 [sub_resource type="Sky" id="Sky_brutalist"]
 sky_material = SubResource("ProceduralSkyMaterial_brutalist")
@@ -24,25 +24,26 @@ sky_material = SubResource("ProceduralSkyMaterial_brutalist")
 background_mode = 2
 sky = SubResource("Sky_brutalist")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.55
+ambient_light_sky_contribution = 0.8
 tonemap_mode = 3
-tonemap_exposure = 1.05
+tonemap_exposure = 1.12
 ssao_enabled = true
-ssao_radius = 1.6
-ssao_intensity = 1.4
+ssao_radius = 2.0
+ssao_intensity = 1.35
 glow_enabled = true
-glow_levels/1 = 0.25
-glow_levels/2 = 0.5
-glow_levels/3 = 0.75
-glow_intensity = 0.55
-glow_strength = 0.95
-glow_bloom = 0.12
-glow_hdr_threshold = 0.92
+glow_levels/1 = 0.14
+glow_levels/2 = 0.26
+glow_levels/3 = 0.38
+glow_intensity = 0.24
+glow_strength = 0.68
+glow_bloom = 0.04
+glow_hdr_threshold = 1.15
 fog_enabled = true
-fog_light_color = Color(0.27, 0.3, 0.35, 1)
-fog_light_energy = 0.72
-fog_density = 0.0028
-fog_sky_affect = 0.55
+fog_light_color = Color(0.58, 0.61, 0.64, 1)
+fog_light_energy = 1.0
+fog_density = 0.0026
+fog_aerial_perspective = 0.45
+fog_sky_affect = 1.0
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_postfx"]
 shader = ExtResource("4_postshader")
@@ -57,9 +58,9 @@ shader_parameter/motion_bias = Vector2(0, 0)
 shader_parameter/shockwave_progress = 1.0
 shader_parameter/shockwave_strength = 0.0
 shader_parameter/aberration_spike = 0.0
-shader_parameter/flow_tint = Color(0.18, 0.85, 1, 1)
-shader_parameter/cap_warn_tint = Color(1, 0.34, 0.14, 1)
-shader_parameter/heavy_tint = Color(0.12, 0.1, 0.09, 1)
+shader_parameter/flow_tint = Color(0.45, 0.74, 0.78, 1)
+shader_parameter/cap_warn_tint = Color(0.84, 0.36, 0.24, 1)
+shader_parameter/heavy_tint = Color(0.42, 0.44, 0.46, 1)
 
 [node name="Main" type="Node3D" unique_id=1575781611]
 
@@ -68,11 +69,11 @@ environment = SubResource("Environment_brutalist")
 
 [node name="SunLight" type="DirectionalLight3D" parent="." unique_id=1907900195]
 transform = Transform3D(0.848048, -0.378886, 0.370487, 0, 0.699184, 0.714942, -0.529919, -0.606305, 0.592942, 0, 48, 0)
-light_color = Color(0.96, 0.93, 0.88, 1)
-light_energy = 1.35
+light_color = Color(0.97, 0.94, 0.89, 1)
+light_energy = 1.52
 shadow_enabled = true
 shadow_bias = 0.04
-directional_shadow_max_distance = 220.0
+directional_shadow_max_distance = 320.0
 
 [node name="BrutalistWorld" type="Node3D" parent="." unique_id=477208595]
 script = ExtResource("2_world")

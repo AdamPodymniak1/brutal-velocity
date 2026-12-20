@@ -10,12 +10,12 @@ extends StaticBody3D
 		anchor_scale = value
 		if is_inside_tree():
 			_build_anchor_geometry()
-@export var idle_color: Color = Color(0.18, 0.90, 1.0):
+@export var idle_color: Color = Color(0.84, 0.86, 0.86):
 	set(value):
 		idle_color = value
 		if is_inside_tree():
 			_build_anchor_geometry()
-@export var locked_color: Color = Color(1.0, 0.82, 0.25)
+@export var locked_color: Color = Color(0.92, 0.82, 0.56)
 
 var _visual_root: Node3D
 var _core_mesh: MeshInstance3D
@@ -52,16 +52,16 @@ func _build_anchor_geometry() -> void:
 	add_child(_visual_root)
 
 	_frame_mat = StandardMaterial3D.new()
-	_frame_mat.albedo_color = Color(0.14, 0.16, 0.20)
-	_frame_mat.metallic = 0.55
-	_frame_mat.roughness = 0.35
+	_frame_mat.albedo_color = Color(0.24, 0.25, 0.27)
+	_frame_mat.metallic = 0.22
+	_frame_mat.roughness = 0.82
 
 	_core_mat = StandardMaterial3D.new()
 	_core_mat.albedo_color = idle_color
 	_core_mat.emission_enabled = true
 	_core_mat.emission = idle_color
-	_core_mat.emission_energy_multiplier = 2.0
-	_core_mat.roughness = 0.2
+	_core_mat.emission_energy_multiplier = 0.95
+	_core_mat.roughness = 0.68
 
 	_core_mesh = MeshInstance3D.new()
 	var core_box := BoxMesh.new()

@@ -66,7 +66,7 @@ func _build_visual() -> void:
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	match kind:
 		ProjKind.ROCKET:
-			_mat.albedo_color = Color(0.95, 1.0, 0.25)
+			_mat.albedo_color = Color(0.84, 0.80, 0.70)
 			_mesh = MeshInstance3D.new()
 			var bm := BoxMesh.new()
 			bm.size = Vector3(0.45, 0.45, 1.25)
@@ -83,12 +83,12 @@ func _build_visual() -> void:
 			_ring.mesh = tm
 			var rmat := StandardMaterial3D.new()
 			rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			rmat.albedo_color = Color(0.18, 0.94, 1.0)
+			rmat.albedo_color = Color(0.74, 0.76, 0.78)
 			_ring.material_override = rmat
 			_ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 			add_child(_ring)
 		ProjKind.GRAV_ORB:
-			_mat.albedo_color = Color(1.0, 0.84, 0.22)
+			_mat.albedo_color = Color(0.82, 0.78, 0.68)
 			_mesh = MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.56
@@ -106,7 +106,7 @@ func _build_visual() -> void:
 			_ring.mesh = tm_g
 			var rmat_g := StandardMaterial3D.new()
 			rmat_g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			rmat_g.albedo_color = Color(0.18, 0.94, 1.0)
+			rmat_g.albedo_color = Color(0.76, 0.78, 0.80)
 			_ring.material_override = rmat_g
 			add_child(_ring)
 
@@ -119,12 +119,12 @@ func _build_visual() -> void:
 			_ring_outer.mesh = tm_o
 			var rmat_o := StandardMaterial3D.new()
 			rmat_o.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			rmat_o.albedo_color = Color(1.0, 0.64, 0.14)
+			rmat_o.albedo_color = Color(0.68, 0.64, 0.54)
 			_ring_outer.material_override = rmat_o
 			_ring_outer.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 			add_child(_ring_outer)
 		ProjKind.DISC:
-			_mat.albedo_color = Color(0.16, 1.0, 0.72)
+			_mat.albedo_color = Color(0.82, 0.84, 0.84)
 			_mesh = MeshInstance3D.new()
 			var cm := BoxMesh.new()
 			cm.size = Vector3(0.24, 0.16, 1.05)
@@ -132,7 +132,7 @@ func _build_visual() -> void:
 			_mesh.material_override = _mat
 			add_child(_mesh)
 		ProjKind.SHRAPNEL_WAVE:
-			_mat.albedo_color = Color(0.48, 0.84, 1.0)
+			_mat.albedo_color = Color(0.84, 0.86, 0.86)
 			_mesh = MeshInstance3D.new()
 			var wm := BoxMesh.new()
 			wm.size = Vector3(3.4, 0.45, 1.4)

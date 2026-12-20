@@ -48,5 +48,6 @@ func _on_body_entered(body: Node3D) -> void:
 		return
 	_triggered = true
 	get_tree().call_group(&"kinetic_enemies", &"activate_arena_spawn", arena_id)
+	get_tree().call_group(&"arena_barriers", &"activate_arena_containment", arena_id)
 	get_tree().call_group(&"arena_barriers", &"check_arena_cleared", arena_id)
-	player.kinetic_event.emit("HOSTILES INBOUND - " + arena_title, 0.0, 0.85, global_position)
+	player.kinetic_event.emit("ARENA SEALED - " + arena_title, 0.0, 0.85, global_position)

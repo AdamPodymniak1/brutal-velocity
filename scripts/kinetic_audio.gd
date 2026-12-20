@@ -30,6 +30,13 @@ var _ping_phase: float = 0.0
 var _thump_env: float = 0.0
 var _thump_phase: float = 0.0
 var _thump_freq: float = 95.0
+var _chord_env: float = 0.0
+var _chord_time: float = 0.0
+var _chord_p1: float = 0.0
+var _chord_p2: float = 0.0
+var _chord_p3: float = 0.0
+var _chord_p4: float = 0.0
+var _gun_snap_env: float = 0.0
 
 
 func _ready() -> void:
@@ -61,6 +68,7 @@ func _ready() -> void:
 		_player.perk_switched.connect(_on_perk_switched)
 		_player.weapon_sfx_requested.connect(_on_weapon_sfx)
 		_player.player_damaged.connect(_on_player_damaged)
+		_player.arena_cleared.connect(_on_arena_cleared)
 
 
 func _load_sfx_library() -> void:
@@ -101,10 +109,23 @@ func _play_sfx(key: String, vol_db: float = 0.0, pitch_base: float = 1.0, jitter
 
 
 func _on_weapon_sfx(key: String, vol_db: float, pitch_base: float, sub_thump: float) -> void:
-	_play_sfx(key, vol_db - 9.5, pitch_base, 0.06)
+	_play_sfx(key, vol_db - 7.8, pitch_base, 0.05)
 	if not _muted and sub_thump > 0.05:
-		_thump_freq = lerpf(82.0, 52.0, clampf(sub_thump, 0.0, 1.0))
-		_thump_env = clampf(sub_thump * 0.52, 0.0, 0.60)
+		_thump_freq = lerpf(92.0, 48.0, clampf(sub_thump, 0.0, 1.0))
+		_thump_env = clampf(sub_thump * 0.72, 0.0, 0.82)
+		_gun_snap_env = maxf(_gun_snap_env, clampf(sub_thump * 0.45, 0.14, 0.52))
+
+
+func _on_arena_cleared(_gate_pos: Vector3) -> void:
+	if _muted:
+		return
+	_ping_freq = 1046.50
+	_ping_env = 0.95
+	_thump_freq = 58.0
+	_thump_env = 1.0
+	_chord_env = 1.0
+	_chord_time = 0.0
+	_play_sfx("enemy_kill", -4.5, 0.74, 0.02)
 
 
 func _on_player_damaged(amount: float, _from_pos: Vector3) -> void:
@@ -239,11 +260,21 @@ func _on_kinetic_event(label: String, _bonus: float, intensity: float, _pos: Vec
 		_ping_env = 0.78
 		_thump_freq = 150.0
 		_thump_env = 0.45
-	elif label.contains("HOSTILE ELIMINATED") or label.contains("ARENA CLEARED"):
-		_ping_freq = 987.77 if label.contains("ARENA") else 783.99
+	elif label.contains("ARENA CLEARED"):
+		_ping_freq = 1046.50
+		_ping_env = 0.95
+		_thump_freq = 64.0
+		_thump_env = 1.0
+		_chord_env = 1.0
+		_chord_time = 0.0
+		_play_sfx("enemy_kill", -4.5, 0.78, 0.02)
+	elif label.contains("HOSTILE ELIMINATED"):
+		_ping_freq = 880.0
 		_ping_env = 0.92
-		_thump_freq = 125.0
-		_thump_env = 0.65
+		_thump_freq = 78.0
+		_thump_env = 0.88
+		_chord_env = maxf(_chord_env, 0.34)
+		_chord_time = 0.18
 	elif label.contains("CONCRETE CONJURE"):
 		_ping_freq = 220.0
 		_ping_env = 0.55
@@ -294,15 +325,16 @@ func _process(_delta: float) -> void:
 		return
 
 	var speed_t := clampf(maxf(_player.speed_norm, _player.slam_factor * 0.95), 0.0, 1.5)
-	var wind_vol := smoothstep(0.54, 1.28, speed_t) * 0.26 + _player.slam_factor * 0.11
-	var wind_cutoff := lerpf(0.06, 0.38, clampf((speed_t - 0.50) / 0.85, 0.0, 1.0))
+	var burst_t := clampf(_player.accel_burst, 0.0, 1.2)
+	var wind_vol := smoothstep(0.52, 1.32, speed_t) * 0.145 + burst_t * 0.042 + _player.slam_factor * 0.085
+	var wind_cutoff := lerpf(0.045, 0.21, clampf((speed_t - 0.45) / 0.95 + burst_t * 0.12, 0.0, 1.0))
 
-	var slide_scrape := _player.slide_factor * clampf(speed_t * 1.1, 0.1, 1.0) * 0.16 if _player.is_on_floor() else 0.0
-	var scrape_drive := maxf(slide_scrape, _player.wall_cap_drag * 0.22)
-	var rail_drive := _player.rail_factor * clampf(speed_t * 0.95, 0.25, 1.0)
-	var rail_freq := lerpf(210.0, 420.0, clampf(speed_t, 0.0, 1.2))
-	var drone_vol := smoothstep(0.68, 1.28, speed_t) * 0.065 + _player.slam_factor * 0.06
-	var drone_freq := lerpf(72.0, 136.0, clampf(speed_t, 0.0, 1.3)) + _player.slam_factor * 55.0
+	var slide_scrape := _player.slide_factor * clampf(speed_t * 0.95, 0.08, 0.85) * 0.13 if (_player.is_on_floor() and _player.horiz_speed > 3.2) else 0.0
+	var scrape_drive := maxf(slide_scrape, _player.wall_cap_drag * 0.18)
+	var rail_drive := _player.rail_factor * clampf(speed_t * 0.90, 0.24, 0.92)
+	var rail_freq := lerpf(210.0, 390.0, clampf(speed_t, 0.0, 1.2))
+	var drone_vol := smoothstep(0.68, 1.32, speed_t) * 0.032 + burst_t * 0.012 + _player.slam_factor * 0.045
+	var drone_freq := lerpf(64.0, 108.0, clampf(speed_t, 0.0, 1.3)) + _player.slam_factor * 38.0
 
 	var inv_sr := 1.0 / _sample_rate
 	var cap_drag := _player.wall_cap_drag
@@ -345,9 +377,28 @@ func _process(_delta: float) -> void:
 		var thump := 0.0
 		if _thump_env > 0.001:
 			_thump_phase = fmod(_thump_phase + _thump_freq * inv_sr, 1.0)
-			thump = sin(_thump_phase * TAU) * _thump_env * 0.32
-			_thump_freq = maxf(42.0, _thump_freq * 0.9986)
-			_thump_env *= 0.9984
+			thump = sin(_thump_phase * TAU) * _thump_env * 0.36
+			_thump_freq = maxf(40.0, _thump_freq * 0.9986)
+			_thump_env *= 0.9985
 
-		var sample := clampf(wind + scrape + rail_snd + step_snd + drone + ping + thump, -0.85, 0.85)
+		var snap := 0.0
+		if _gun_snap_env > 0.001:
+			snap = (white - _lp_scrape) * _gun_snap_env * 0.28
+			_gun_snap_env *= 0.986
+
+		var chord := 0.0
+		if _chord_env > 0.001:
+			_chord_time += inv_sr
+			_chord_p1 = fmod(_chord_p1 + 261.63 * inv_sr, 1.0)
+			_chord_p2 = fmod(_chord_p2 + 329.63 * inv_sr, 1.0)
+			_chord_p3 = fmod(_chord_p3 + 392.00 * inv_sr, 1.0)
+			_chord_p4 = fmod(_chord_p4 + 587.33 * inv_sr, 1.0)
+			var n1 := sin(_chord_p1 * TAU)
+			var n2 := sin(_chord_p2 * TAU) if _chord_time > 0.06 else 0.0
+			var n3 := sin(_chord_p3 * TAU) if _chord_time > 0.13 else 0.0
+			var n4 := sin(_chord_p4 * TAU) if _chord_time > 0.21 else 0.0
+			chord = (n1 * 0.32 + n2 * 0.28 + n3 * 0.26 + n4 * 0.24) * _chord_env * 0.34
+			_chord_env *= 0.99982
+
+		var sample := clampf(wind + scrape + rail_snd + step_snd + drone + ping + thump + snap + chord, -0.88, 0.88)
 		_playback.push_frame(Vector2(sample, sample))

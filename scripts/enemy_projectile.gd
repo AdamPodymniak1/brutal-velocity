@@ -7,6 +7,7 @@ enum ProjMode {
 	SEEKER,
 	BLADE,
 	RING,
+	MORTAR,
 }
 
 var mode: ProjMode = ProjMode.ORB
@@ -28,6 +29,8 @@ var _blade_half_h: float = 0.44
 var _seeker_accel: float = 9.5
 var _seeker_max_speed: float = 30.0
 var _seeker_turn_rad: float = 1.15
+var _mortar_color: Color = Color(0.45, 1.0, 0.18)
+var _mortar_gravity: float = 24.0
 var _hit_done: bool = false
 
 static var _core_mesh_cache: SphereMesh = null
@@ -76,8 +79,12 @@ func setup(start_pos: Vector3, start_vel: Vector3, col: Color, dmg: float, orb_s
 		ProjMode.RING:
 			_ring_radius = 1.5
 			_ring_expand_speed = 20.0
-			_ring_max_radius = 40.0
+			_ring_max_radius = 40.0 * orb_scale
 			_build_ring_visual(col)
+		ProjMode.MORTAR:
+			hit_radius = 1.15 * orb_scale
+			_mortar_color = col
+			_build_mortar_visual(col, orb_scale)
 
 
 func _build_orb_visual(col: Color, orb_scale: float) -> void:
@@ -167,6 +174,51 @@ func _build_ring_visual(col: Color) -> void:
 	add_child(_ring_mesh)
 
 
+func _build_mortar_visual(col: Color, orb_scale: float) -> void:
+	var core := MeshInstance3D.new()
+	core.mesh = _core_mesh_cache
+	core.material_override = _core_mat_cache
+	core.scale = Vector3.ONE * (1.28 * orb_scale)
+	add_child(core)
+
+	var halo_mat := StandardMaterial3D.new()
+	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_mat.albedo_color = Color(col.r, col.g, col.b, 0.72)
+	halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	_halo_mesh = MeshInstance3D.new()
+	_halo_mesh.mesh = _halo_mesh_cache
+	_halo_mesh.material_override = halo_mat
+	_halo_mesh.scale = Vector3.ONE * (1.35 * orb_scale)
+	add_child(_halo_mesh)
+
+	var ring_m := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.65 * orb_scale
+	tm.outer_radius = 0.85 * orb_scale
+	tm.rings = 16
+	tm.ring_segments = 6
+	ring_m.mesh = tm
+	ring_m.material_override = halo_mat
+	add_child(ring_m)
+
+
+func _detonate_mortar(impact_pos: Vector3) -> void:
+	if _hit_done:
+		return
+	_hit_done = true
+	if _player != null and is_instance_valid(_player):
+		var p_center := _player.global_position + Vector3(0.0, 0.92, 0.0)
+		if impact_pos.distance_to(p_center) <= 4.6:
+			_player.take_damage(damage, impact_pos, knockback_force)
+	var parent_node := get_parent()
+	if parent_node != null:
+		var ring_p := EnemyProjectile.new()
+		parent_node.add_child(ring_p)
+		ring_p.setup(impact_pos, Vector3.ZERO, _mortar_color, damage * 0.72, 0.34, _player, 1.5, ProjMode.RING, knockback_force * 0.85)
+
+
 func _physics_process(delta: float) -> void:
 	life -= delta
 	if life <= 0.0:
@@ -197,9 +249,13 @@ func _physics_process(delta: float) -> void:
 			var next_dir := want_dir if ang <= max_step or ang < 0.0001 else cur_dir.slerp(want_dir, max_step / ang).normalized()
 			velocity = next_dir * new_spd
 
+	if mode == ProjMode.MORTAR:
+		velocity.y -= _mortar_gravity * delta
+
 	if _halo_mesh != null:
-		if mode == ProjMode.ORB:
-			var pulse := 1.0 + sin(_spin_t * 14.0) * 0.14
+		if mode == ProjMode.ORB or mode == ProjMode.MORTAR:
+			var base_sc := 1.35 if mode == ProjMode.MORTAR else 1.0
+			var pulse := base_sc * (1.0 + sin(_spin_t * 14.0) * 0.16)
 			_halo_mesh.scale = Vector3.ONE * pulse
 		elif mode == ProjMode.SEEKER:
 			_halo_mesh.rotation.z = _spin_t * 8.0
@@ -214,7 +270,12 @@ func _physics_process(delta: float) -> void:
 	var q := PhysicsRayQueryParameters3D.create(global_position, next_pos, 1)
 	q.collide_with_areas = false
 	q.collide_with_bodies = true
-	if not space.intersect_ray(q).is_empty():
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		if mode == ProjMode.MORTAR:
+			var h_pos: Vector3 = hit["position"]
+			var h_n: Vector3 = hit["normal"]
+			_detonate_mortar(h_pos + h_n * 0.45)
 		queue_free()
 		return
 
@@ -254,6 +315,10 @@ func _check_player_hit() -> void:
 		var local_p := global_transform.affine_inverse() * p_center
 		if absf(local_p.x) <= _blade_half_w + 0.32 and absf(local_p.y) <= _blade_half_h + 0.40 and absf(local_p.z) <= 0.95:
 			_player.take_damage(damage, global_position, knockback_force)
+			queue_free()
+	elif mode == ProjMode.MORTAR:
+		if global_position.distance_to(p_center) <= hit_radius + 0.55:
+			_detonate_mortar(global_position)
 			queue_free()
 	else:
 		if global_position.distance_to(p_center) <= hit_radius:

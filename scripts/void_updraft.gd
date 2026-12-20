@@ -34,7 +34,7 @@ func _rebuild_visuals() -> void:
 	_plane_mat = StandardMaterial3D.new()
 	_plane_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_plane_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_plane_mat.albedo_color = Color(0.14, 0.86, 1.0, 0.14)
+	_plane_mat.albedo_color = Color(0.76, 0.78, 0.80, 0.10)
 	_plane_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var plane := MeshInstance3D.new()
@@ -48,7 +48,7 @@ func _rebuild_visuals() -> void:
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(0.24, 0.96, 1.0, 0.34)
+	ring_mat.albedo_color = Color(0.80, 0.82, 0.84, 0.20)
 	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	for r_rad: float in [24.0, 48.0, 72.0]:

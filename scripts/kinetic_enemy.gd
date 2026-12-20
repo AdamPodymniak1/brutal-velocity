@@ -10,6 +10,9 @@ enum EnemyType {
 	STRIKER,
 	RAIL_SNIPER,
 	SWEEPER,
+	RUSHER,
+	BOMBARDIER,
+	INTERCEPTOR,
 }
 
 enum AIState {
@@ -21,9 +24,9 @@ enum AIState {
 	DEAD,
 }
 
-@export_enum("Striker (Fast Shot)", "Rail Sniper (Slow Laser)", "Sweeper (Burst Flanker)") var enemy_type: int = 0:
+@export_enum("Striker (Fast Shot)", "Rail Sniper (Slow Laser)", "Sweeper (Burst Flanker)", "Rusher (Melee Chaser)", "Bombardier (Mortar Siege)", "Interceptor (Blink Dash)") var enemy_type: int = 0:
 	set(v):
-		enemy_type = clampi(v, 0, 2)
+		enemy_type = clampi(v, 0, 5)
 		if is_inside_tree():
 			_rebuild_visuals()
 
@@ -56,6 +59,13 @@ var _perch_index: int = 0
 var _spawn_order_slot: int = 0
 var _spawn_delay: float = 0.0
 var _spawn_anim_t: float = 0.0
+var _rusher_leap_cd: float = 0.0
+var _rusher_stun_timer: float = 0.0
+var _rusher_contact_cd: float = 0.0
+var _rusher_hit_this_lunge: bool = false
+var _interceptor_dash_timer: float = 0.0
+var _interceptor_mine_cd: float = 0.0
+var _interceptor_hit_this_dash: bool = false
 
 var _charge_duration: float = 0.85
 var _lock_duration: float = 0.18
@@ -105,7 +115,7 @@ func _apply_archetype_stats() -> void:
 			_move_speed = 7.5
 			_burst_count = 2
 			_cooldown_duration = 0.95
-			_base_color = Color(1.0, 0.78, 0.18)
+			_base_color = Color(0.86, 0.66, 0.26)
 		EnemyType.SWEEPER:
 			max_hp = 95.0
 			_charge_duration = 0.45
@@ -116,7 +126,40 @@ func _apply_archetype_stats() -> void:
 			_move_speed = 14.5
 			_burst_count = 5
 			_cooldown_duration = 0.80
-			_base_color = Color(0.86, 0.30, 1.0)
+			_base_color = Color(0.66, 0.42, 0.78)
+		EnemyType.RUSHER:
+			max_hp = 75.0
+			_charge_duration = 0.30
+			_lock_duration = 0.38
+			_track_rate_rad = 5.5
+			_shot_damage = 22.0
+			_aggro_range = 175.0
+			_move_speed = 15.5
+			_burst_count = 1
+			_cooldown_duration = 0.82
+			_base_color = Color(0.86, 0.22, 0.24)
+		EnemyType.BOMBARDIER:
+			max_hp = 125.0
+			_charge_duration = 0.86
+			_lock_duration = 0.16
+			_track_rate_rad = 1.40
+			_shot_damage = 24.0
+			_aggro_range = 175.0
+			_move_speed = 6.2
+			_burst_count = 2
+			_cooldown_duration = 1.25
+			_base_color = Color(0.46, 0.76, 0.30)
+		EnemyType.INTERCEPTOR:
+			max_hp = 90.0
+			_charge_duration = 0.62
+			_lock_duration = 0.48
+			_track_rate_rad = 2.60
+			_shot_damage = 24.0
+			_aggro_range = 170.0
+			_move_speed = 15.0
+			_burst_count = 1
+			_cooldown_duration = 1.05
+			_base_color = Color(0.28, 0.72, 0.78)
 		_:
 			max_hp = 85.0
 			_charge_duration = 0.56
@@ -127,7 +170,7 @@ func _apply_archetype_stats() -> void:
 			_move_speed = 12.2
 			_burst_count = 3
 			_cooldown_duration = 0.78
-			_base_color = Color(1.0, 0.28, 0.18)
+			_base_color = Color(0.84, 0.40, 0.22)
 	hp = max_hp
 
 
@@ -142,16 +185,16 @@ func _rebuild_visuals() -> void:
 	add_child(_visual_root)
 
 	_body_mat = StandardMaterial3D.new()
-	_body_mat.albedo_color = Color(0.14, 0.15, 0.19)
-	_body_mat.roughness = 0.45
-	_body_mat.metallic = 0.35
+	_body_mat.albedo_color = Color(0.19, 0.20, 0.22)
+	_body_mat.roughness = 0.82
+	_body_mat.metallic = 0.18
 
 	_eye_mat = StandardMaterial3D.new()
 	_eye_mat.albedo_color = _base_color
 	_eye_mat.emission_enabled = true
 	_eye_mat.emission = _base_color
-	_eye_mat.emission_energy_multiplier = 2.8
-	_eye_mat.roughness = 0.2
+	_eye_mat.emission_energy_multiplier = 1.45
+	_eye_mat.roughness = 0.52
 
 	var core := MeshInstance3D.new()
 	var cm := BoxMesh.new()
@@ -167,6 +210,22 @@ func _rebuild_visuals() -> void:
 		core.position = Vector3(0.0, 1.58, 0.0)
 		pm.size = Vector3(1.25, 0.48, 0.95)
 		pelvis.position = Vector3(0.0, 0.72, 0.0)
+	elif enemy_type == EnemyType.RUSHER:
+		cm.size = Vector3(1.05, 1.22, 1.65)
+		core.position = Vector3(0.0, 1.32, -0.15)
+		core.rotation_degrees = Vector3(-22.0, 0.0, 0.0)
+		pm.size = Vector3(0.88, 0.78, 0.95)
+		pelvis.position = Vector3(0.0, 0.48, 0.12)
+	elif enemy_type == EnemyType.BOMBARDIER:
+		cm.size = Vector3(2.10, 1.38, 1.62)
+		core.position = Vector3(0.0, 1.65, 0.0)
+		pm.size = Vector3(1.45, 0.68, 1.25)
+		pelvis.position = Vector3(0.0, 0.56, 0.0)
+	elif enemy_type == EnemyType.INTERCEPTOR:
+		cm.size = Vector3(0.92, 1.05, 2.35)
+		core.position = Vector3(0.0, 1.58, -0.10)
+		pm.size = Vector3(0.75, 0.45, 1.25)
+		pelvis.position = Vector3(0.0, 0.72, 0.15)
 	else:
 		cm.size = Vector3(1.25, 1.55, 1.15)
 		core.position = Vector3(0.0, 1.55, 0.0)
@@ -182,27 +241,72 @@ func _rebuild_visuals() -> void:
 
 	var eye := MeshInstance3D.new()
 	var em := BoxMesh.new()
-	em.size = Vector3(0.95, 0.34, 0.35) if enemy_type != EnemyType.RAIL_SNIPER else Vector3(0.55, 0.72, 0.45)
+	if enemy_type == EnemyType.RAIL_SNIPER:
+		em.size = Vector3(0.55, 0.72, 0.45)
+	elif enemy_type == EnemyType.RUSHER:
+		em.size = Vector3(0.86, 0.28, 0.55)
+	elif enemy_type == EnemyType.BOMBARDIER:
+		em.size = Vector3(1.35, 0.42, 0.42)
+	elif enemy_type == EnemyType.INTERCEPTOR:
+		em.size = Vector3(0.62, 0.34, 1.15)
+	else:
+		em.size = Vector3(0.95, 0.34, 0.35)
 	eye.mesh = em
 	eye.material_override = _eye_mat
 	if enemy_type == EnemyType.RAIL_SNIPER:
 		eye.position = Vector3(0.0, 2.38, -0.60)
 	elif enemy_type == EnemyType.SWEEPER:
 		eye.position = Vector3(0.0, 1.75, -0.64)
+	elif enemy_type == EnemyType.RUSHER:
+		eye.position = Vector3(0.0, 1.55, -0.96)
+	elif enemy_type == EnemyType.BOMBARDIER:
+		eye.position = Vector3(0.0, 1.85, -0.82)
+	elif enemy_type == EnemyType.INTERCEPTOR:
+		eye.position = Vector3(0.0, 1.70, -1.08)
 	else:
 		eye.position = Vector3(0.0, 1.88, -0.60)
 	_visual_root.add_child(eye)
 
-	for sx in [-1.0, 1.0]:
+	for sx: float in [-1.0, 1.0]:
 		var wing := MeshInstance3D.new()
 		var wm := BoxMesh.new()
-		wm.size = Vector3(0.28, 1.35, 0.82) if enemy_type != EnemyType.SWEEPER else Vector3(0.75, 0.36, 1.15)
-		wing.mesh = wm
-		wing.material_override = _body_mat
-		var wy := 1.65 if enemy_type == EnemyType.RAIL_SNIPER else 1.58
-		wing.position = Vector3(sx * (0.95 if enemy_type != EnemyType.SWEEPER else 1.25), wy, 0.10)
-		wing.rotation_degrees = Vector3(0.0, 0.0, sx * -14.0)
-		_visual_root.add_child(wing)
+		if enemy_type == EnemyType.RUSHER:
+			wm.size = Vector3(0.20, 0.32, 1.65)
+			wing.mesh = wm
+			wing.material_override = _eye_mat
+			wing.position = Vector3(sx * 0.78, 1.18, -0.88)
+			wing.rotation_degrees = Vector3(-16.0, sx * -12.0, 0.0)
+			_visual_root.add_child(wing)
+		elif enemy_type == EnemyType.BOMBARDIER:
+			wm.size = Vector3(0.46, 1.25, 0.46)
+			wing.mesh = wm
+			wing.material_override = _eye_mat
+			wing.position = Vector3(sx * 0.92, 2.48, 0.16)
+			wing.rotation_degrees = Vector3(-24.0, 0.0, sx * -10.0)
+			_visual_root.add_child(wing)
+		elif enemy_type == EnemyType.INTERCEPTOR:
+			wm.size = Vector3(1.45, 0.18, 1.65)
+			wing.mesh = wm
+			wing.material_override = _body_mat
+			wing.position = Vector3(sx * 1.15, 1.55, 0.15)
+			wing.rotation_degrees = Vector3(0.0, sx * 24.0, sx * -10.0)
+			_visual_root.add_child(wing)
+			var edge := MeshInstance3D.new()
+			var edg_m := BoxMesh.new()
+			edg_m.size = Vector3(1.48, 0.12, 0.24)
+			edge.mesh = edg_m
+			edge.material_override = _eye_mat
+			edge.position = Vector3(sx * 1.15, 1.56, -0.58)
+			edge.rotation_degrees = Vector3(0.0, sx * 24.0, sx * -10.0)
+			_visual_root.add_child(edge)
+		else:
+			wm.size = Vector3(0.28, 1.35, 0.82) if enemy_type != EnemyType.SWEEPER else Vector3(0.75, 0.36, 1.15)
+			wing.mesh = wm
+			wing.material_override = _body_mat
+			var wy := 1.65 if enemy_type == EnemyType.RAIL_SNIPER else 1.58
+			wing.position = Vector3(sx * (0.95 if enemy_type != EnemyType.SWEEPER else 1.25), wy, 0.10)
+			wing.rotation_degrees = Vector3(0.0, 0.0, sx * -14.0)
+			_visual_root.add_child(wing)
 
 	var hp_bg_mat := StandardMaterial3D.new()
 	hp_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -298,6 +402,13 @@ func _reset_internal_state() -> void:
 	_hit_flash = 0.0
 	_respawn_timer = 0.0
 	_shot_fx_timer = 0.0
+	_rusher_leap_cd = 0.0
+	_rusher_stun_timer = 0.0
+	_rusher_contact_cd = 0.0
+	_rusher_hit_this_lunge = false
+	_interceptor_dash_timer = 0.0
+	_interceptor_mine_cd = 0.0
+	_interceptor_hit_this_dash = false
 	_spawn_delay = 0.0
 	_spawn_anim_t = 0.0
 	if spawn_on_arena_enter:
@@ -349,6 +460,10 @@ func get_aim_target_pos() -> Vector3:
 	return global_position + Vector3(0.0, 1.55, 0.0)
 
 
+func get_archetype_color() -> Color:
+	return _base_color
+
+
 func get_threat_lock_level() -> float:
 	if not is_alive or not is_spawned or _player == null or not is_instance_valid(_player):
 		return 0.0
@@ -373,8 +488,12 @@ func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.Z
 	hp -= amount
 	_hit_flash = 0.14
 	if knockback.length_squared() > 0.01:
-		var kb_y := knockback.y * 0.55 if vertical_range > 0.1 else 0.0
-		velocity += Vector3(knockback.x * 0.92, kb_y, knockback.z * 0.92)
+		if enemy_type == EnemyType.RUSHER:
+			velocity += Vector3(knockback.x * 1.15, maxf(knockback.y * 0.65, 0.0) + 5.0, knockback.z * 1.15)
+			_rusher_stun_timer = 0.36
+		else:
+			var kb_y := knockback.y * 0.55 if vertical_range > 0.1 else 0.0
+			velocity += Vector3(knockback.x * 0.92, kb_y, knockback.z * 0.92)
 	if _hp_bar_bg != null and _hp_bar_fill != null:
 		_hp_bar_bg.visible = true
 		_hp_bar_fill.visible = true
@@ -401,6 +520,12 @@ func _die(hit_pos: Vector3, knockback: Vector3) -> void:
 		var ragdoll := ENEMY_RAGDOLL_SCRIPT.new() as Node3D
 		parent_node.add_child(ragdoll)
 		ragdoll.call(&"setup", enemy_type, spawn_xform, velocity, hit_pos, death_knock, _base_color)
+	if _player != null and is_instance_valid(_player):
+		var burst_pos := global_position + Vector3(0.0, 1.45, 0.0)
+		_player._spawn_fx_ring(burst_pos, Vector3.UP, _base_color, 0.42, 6.2)
+		_player._spawn_fx_ring(burst_pos, Vector3.RIGHT, Color(1.0, 0.94, 0.78), 0.30, 4.4)
+		_player._spawn_fx_spark_burst(burst_pos, _base_color, 12, 16.5, 0.13, 0.55, 0.70)
+		_player._spawn_fx_spark_burst(burst_pos, Color(1.0, 0.96, 0.85), 6, 12.0, 0.09, 0.42, 0.50)
 	if _visual_root != null:
 		_visual_root.visible = false
 	if _laser_root != null:
@@ -464,12 +589,19 @@ func _physics_process(delta: float) -> void:
 
 	_hover_t += delta
 	if _visual_root != null:
-		_visual_root.position.y = sin(_hover_t * 3.0) * 0.14
+		if enemy_type == EnemyType.RUSHER:
+			_visual_root.position.y = absf(sin(_hover_t * 14.0)) * 0.14 if is_on_floor() and velocity.length() > 3.0 else 0.0
+		else:
+			_visual_root.position.y = sin(_hover_t * 3.0) * 0.14
 
 	if _hit_flash > 0.0:
 		_hit_flash = maxf(0.0, _hit_flash - delta)
 		if _body_mat != null:
-			_body_mat.albedo_color = Color(0.95, 0.95, 0.98) if _hit_flash > 0.0 else Color(0.14, 0.15, 0.19)
+			_body_mat.albedo_color = Color(0.95, 0.95, 0.96) if _hit_flash > 0.0 else Color(0.19, 0.20, 0.22)
+
+	if enemy_type == EnemyType.RUSHER:
+		_process_rusher(delta)
+		return
 
 	var to_player := (_player.global_position + Vector3(0.0, 1.05, 0.0)) - _get_eye_pos()
 	var dist := to_player.length()
@@ -479,11 +611,24 @@ func _physics_process(delta: float) -> void:
 			_laser_root.visible = false
 		return
 
-	var proj_ref_spd := 30.0 if enemy_type == EnemyType.STRIKER else (28.0 if enemy_type == EnemyType.SWEEPER else 130.0)
-	var lead_t := clampf(dist / proj_ref_spd, 0.0, 0.48)
+	var proj_ref_spd := 25.0
+	if enemy_type == EnemyType.SWEEPER:
+		proj_ref_spd = 23.5
+	elif enemy_type == EnemyType.RAIL_SNIPER:
+		proj_ref_spd = 130.0
+	elif enemy_type == EnemyType.BOMBARDIER:
+		proj_ref_spd = 24.0
+	elif enemy_type == EnemyType.INTERCEPTOR:
+		proj_ref_spd = 36.0
+	var lead_t := clampf(dist / proj_ref_spd, 0.0, 0.44)
 	if enemy_type == EnemyType.RAIL_SNIPER:
 		lead_t = clampf(dist / 160.0, 0.0, 0.12)
-	var predicted_p := _player.global_position + Vector3(0.0, 1.02, 0.0) + _player.velocity * lead_t
+	elif enemy_type == EnemyType.BOMBARDIER:
+		lead_t = clampf(dist / 24.0, 0.0, 0.68)
+	elif enemy_type == EnemyType.INTERCEPTOR:
+		lead_t = clampf(dist / 36.0, 0.0, 0.30)
+	var true_p_vel := _player.velocity * _player.movement_time_scale
+	var predicted_p := _player.global_position + Vector3(0.0, 1.02, 0.0) + true_p_vel * lead_t
 	var to_player_lead := predicted_p - _get_eye_pos()
 
 	var flat_to_p := Vector3(to_player.x, 0.0, to_player.z)
@@ -538,31 +683,39 @@ func _physics_process(delta: float) -> void:
 				_burst_left = _burst_count
 				_burst_step = 0
 				_burst_cd = 0.0
+				_interceptor_dash_timer = _lock_duration
+				_interceptor_mine_cd = 0.04
+				_interceptor_hit_this_dash = false
 		AIState.LOCKED:
-			velocity = velocity.move_toward(Vector3.ZERO, 24.0 * delta)
-			move_and_slide()
-			_state_timer += delta
-			if enemy_type != EnemyType.RAIL_SNIPER and _burst_step > 0:
-				_aim_dir = _rotate_dir_toward(_aim_dir, to_player_lead.normalized(), 1.45 * delta)
-			_update_laser_visual(1.0, true)
-			if _state_timer >= _lock_duration:
-				_burst_cd -= delta
-				if _burst_cd <= 0.0:
-					_fire_bullet_hell_wave(_burst_step)
-					_burst_step += 1
-					_burst_left -= 1
-					if _burst_left <= 0:
-						_state = AIState.COOLDOWN
-						_state_timer = _get_coordinated_cooldown()
-						if _laser_root != null:
-							_laser_root.visible = false
-					else:
-						if enemy_type == EnemyType.STRIKER:
-							_burst_cd = 0.16
-						elif enemy_type == EnemyType.RAIL_SNIPER:
-							_burst_cd = 0.22
+			if enemy_type == EnemyType.INTERCEPTOR:
+				_process_interceptor_dash(delta)
+			else:
+				velocity = velocity.move_toward(Vector3.ZERO, 24.0 * delta)
+				move_and_slide()
+				_state_timer += delta
+				if enemy_type != EnemyType.RAIL_SNIPER and _burst_step > 0:
+					_aim_dir = _rotate_dir_toward(_aim_dir, to_player_lead.normalized(), 1.45 * delta)
+				_update_laser_visual(1.0, true)
+				if _state_timer >= _lock_duration:
+					_burst_cd -= delta
+					if _burst_cd <= 0.0:
+						_fire_bullet_hell_wave(_burst_step)
+						_burst_step += 1
+						_burst_left -= 1
+						if _burst_left <= 0:
+							_state = AIState.COOLDOWN
+							_state_timer = _get_coordinated_cooldown()
+							if _laser_root != null:
+								_laser_root.visible = false
 						else:
-							_burst_cd = 0.10
+							if enemy_type == EnemyType.STRIKER:
+								_burst_cd = 0.16
+							elif enemy_type == EnemyType.RAIL_SNIPER:
+								_burst_cd = 0.22
+							elif enemy_type == EnemyType.BOMBARDIER:
+								_burst_cd = 0.24
+							else:
+								_burst_cd = 0.10
 		AIState.COOLDOWN:
 			if enemy_type == EnemyType.RAIL_SNIPER:
 				velocity = velocity.move_toward(Vector3.ZERO, 18.0 * delta)
@@ -575,6 +728,140 @@ func _physics_process(delta: float) -> void:
 					_begin_reposition()
 				else:
 					_begin_aiming(to_player_lead.normalized())
+
+
+func _process_rusher(delta: float) -> void:
+	if global_position.y < _home_pos.y - 38.0:
+		_die(global_position, velocity)
+		return
+
+	if _rusher_leap_cd > 0.0:
+		_rusher_leap_cd = maxf(0.0, _rusher_leap_cd - delta)
+	if _rusher_stun_timer > 0.0:
+		_rusher_stun_timer = maxf(0.0, _rusher_stun_timer - delta)
+	if _rusher_contact_cd > 0.0:
+		_rusher_contact_cd = maxf(0.0, _rusher_contact_cd - delta)
+
+	var p_target := _player.global_position + Vector3(0.0, 0.95, 0.0)
+	var to_p := p_target - _get_eye_pos()
+	var dist := to_p.length()
+	var flat_to_p := Vector3(to_p.x, 0.0, to_p.z)
+	var flat_dist := flat_to_p.length()
+	var flat_dir := flat_to_p / maxf(flat_dist, 0.001)
+
+	if flat_dist > 0.08 and _state != AIState.LOCKED:
+		var target_yaw := atan2(-flat_dir.x, -flat_dir.z)
+		rotation.y = lerp_angle(rotation.y, target_yaw, clampf(12.0 * delta, 0.0, 1.0))
+
+	if dist > _aggro_range:
+		if _laser_root != null:
+			_laser_root.visible = false
+		velocity.y -= 28.0 * delta
+		velocity.x = lerpf(velocity.x, 0.0, clampf(6.0 * delta, 0.0, 1.0))
+		velocity.z = lerpf(velocity.z, 0.0, clampf(6.0 * delta, 0.0, 1.0))
+		move_and_slide()
+		return
+
+	match _state:
+		AIState.AIMING:
+			velocity.y -= 28.0 * delta
+			velocity.x = lerpf(velocity.x, flat_dir.x * 5.0, clampf(10.0 * delta, 0.0, 1.0))
+			velocity.z = lerpf(velocity.z, flat_dir.z * 5.0, clampf(10.0 * delta, 0.0, 1.0))
+			move_and_slide()
+			_state_timer += delta
+			_aim_dir = to_p.normalized()
+			_update_laser_visual(clampf(_state_timer / maxf(_charge_duration, 0.05), 0.0, 1.0), false)
+			if _state_timer >= _charge_duration:
+				_state = AIState.LOCKED
+				_state_timer = 0.0
+				_rusher_hit_this_lunge = false
+				if _laser_root != null:
+					_laser_root.visible = false
+				var lunge_v := _aim_dir * 25.5
+				lunge_v.y = clampf(lunge_v.y + 4.4, 3.2, 15.0)
+				velocity = lunge_v
+		AIState.LOCKED:
+			velocity.y -= 22.0 * delta
+			move_and_slide()
+			_state_timer += delta
+			if not _rusher_hit_this_lunge and global_position.distance_to(_player.global_position) <= 2.35:
+				_rusher_hit_this_lunge = true
+				_player.take_damage(_shot_damage, global_position, 9.0)
+				_state = AIState.COOLDOWN
+				_state_timer = _cooldown_duration
+				return
+			if _state_timer >= _lock_duration or (is_on_wall() and _state_timer > 0.12):
+				_state = AIState.COOLDOWN
+				_state_timer = _cooldown_duration
+		AIState.COOLDOWN:
+			if _laser_root != null:
+				_laser_root.visible = false
+			velocity.y -= 28.0 * delta
+			velocity.x = lerpf(velocity.x, 0.0, clampf(8.0 * delta, 0.0, 1.0))
+			velocity.z = lerpf(velocity.z, 0.0, clampf(8.0 * delta, 0.0, 1.0))
+			move_and_slide()
+			_state_timer -= delta
+			if _state_timer <= 0.0:
+				_state = AIState.IDLE
+		_:
+			if _laser_root != null:
+				_laser_root.visible = false
+			velocity.y -= 28.0 * delta
+			var steer_rate := 2.4 if _rusher_stun_timer > 0.0 else (11.5 if is_on_floor() else 4.2)
+			var want_spd := _move_speed * (1.12 if flat_dist > 20.0 else 1.0)
+			velocity.x = lerpf(velocity.x, flat_dir.x * want_spd, clampf(steer_rate * delta, 0.0, 1.0))
+			velocity.z = lerpf(velocity.z, flat_dir.z * want_spd, clampf(steer_rate * delta, 0.0, 1.0))
+			if is_on_floor() and _rusher_leap_cd <= 0.0 and _rusher_stun_timer <= 0.0:
+				var probe_start := global_position + flat_dir * 2.2 + Vector3(0.0, 0.65, 0.0)
+				var probe_end := probe_start + Vector3(0.0, -4.0, 0.0)
+				var space := get_world_3d().direct_space_state
+				var pq := PhysicsRayQueryParameters3D.create(probe_start, probe_end, 1)
+				pq.collide_with_areas = false
+				pq.collide_with_bodies = true
+				var ground_ahead := not space.intersect_ray(pq).is_empty()
+				var dy_p := _player.global_position.y - global_position.y
+				if (not ground_ahead and flat_dist > 3.5) or is_on_wall() or (dy_p > 2.4 and flat_dist < 28.0):
+					var jump_y := clampf(14.5 + maxf(dy_p, 0.0) * 0.95, 14.5, 22.0)
+					velocity.y = jump_y
+					velocity.x = flat_dir.x * maxf(Vector2(velocity.x, velocity.z).length(), 18.0)
+					velocity.z = flat_dir.z * maxf(Vector2(velocity.x, velocity.z).length(), 18.0)
+					_rusher_leap_cd = 0.76
+			move_and_slide()
+			if _rusher_contact_cd <= 0.0 and global_position.distance_to(_player.global_position) <= 1.85:
+				_rusher_contact_cd = 0.95
+				_player.take_damage(_shot_damage * 0.75, global_position, 7.2)
+			if dist <= 11.5 and _rusher_stun_timer <= 0.0:
+				_state = AIState.AIMING
+				_state_timer = 0.0
+				_aim_dir = to_p.normalized()
+
+
+func _process_interceptor_dash(delta: float) -> void:
+	if _laser_root != null:
+		_laser_root.visible = false
+	_interceptor_dash_timer -= delta
+	_interceptor_mine_cd -= delta
+	velocity = _aim_dir * 36.0
+	var flat_d := Vector3(_aim_dir.x, 0.0, _aim_dir.z)
+	if flat_d.length_squared() > 0.01:
+		rotation.y = atan2(-flat_d.x, -flat_d.z)
+	move_and_slide()
+
+	if _interceptor_mine_cd <= 0.0:
+		_interceptor_mine_cd = 0.11
+		var up_ref := Vector3.UP if absf(_aim_dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+		var side_v := _aim_dir.cross(up_ref).normalized()
+		var drift := side_v * (4.2 if (int(round(_hover_t * 20.0)) % 2 == 0) else -4.2)
+		_spawn_enemy_orb(global_position + Vector3(0.0, 1.2, 0.0), drift, _base_color, 18.0, 1.0, 3.8, EnemyProjectile.ProjMode.ORB, 4.5)
+
+	if not _interceptor_hit_this_dash and global_position.distance_to(_player.global_position) <= 2.45:
+		_interceptor_hit_this_dash = true
+		_player.take_damage(_shot_damage, global_position, 9.5)
+
+	if _interceptor_dash_timer <= 0.0 or is_on_wall():
+		velocity = velocity * 0.25
+		_state = AIState.COOLDOWN
+		_state_timer = _get_coordinated_cooldown()
 
 
 func _sample_deterministic_orbit_pos(t: float) -> Vector3:
@@ -658,7 +945,7 @@ func _update_laser_visual(charge_t: float, is_locked: bool) -> void:
 	if _laser_root == null or _laser_mesh == null:
 		return
 	var origin := _get_eye_pos()
-	var max_len := _aggro_range + 10.0
+	var max_len := 14.0 if enemy_type == EnemyType.RUSHER else (_aggro_range + 10.0)
 	var end_pt := origin + _aim_dir * max_len
 
 	var space := get_world_3d().direct_space_state
@@ -690,11 +977,11 @@ func _update_laser_visual(charge_t: float, is_locked: bool) -> void:
 		var pulse := 0.5 + 0.5 * sin(_hover_t * 54.0)
 		_laser_mat.albedo_color = Color(1.0, 0.14, 0.20, 0.95).lerp(Color(1.0, 0.96, 0.96, 0.98), pulse * 0.65)
 	elif charge_t < 0.55:
-		var col_a := Color(0.20, 0.92, 1.0, 0.58) if enemy_type != EnemyType.RAIL_SNIPER else Color(1.0, 0.82, 0.24, 0.62)
+		var col_a := Color(0.76, 0.78, 0.80, 0.48) if enemy_type != EnemyType.RAIL_SNIPER else Color(0.84, 0.76, 0.52, 0.55)
 		_laser_mat.albedo_color = col_a
 	else:
 		var warn_t := clampf((charge_t - 0.55) / 0.45, 0.0, 1.0)
-		_laser_mat.albedo_color = Color(1.0, 0.54, 0.14, 0.78).lerp(Color(1.0, 0.16, 0.18, 0.92), warn_t)
+		_laser_mat.albedo_color = Color(0.84, 0.56, 0.34, 0.72).lerp(Color(0.88, 0.22, 0.20, 0.90), warn_t)
 
 
 func _spawn_enemy_orb(origin: Vector3, vel: Vector3, col: Color, dmg: float, orb_scale: float, max_life: float = 6.5, p_mode: EnemyProjectile.ProjMode = EnemyProjectile.ProjMode.ORB, knock: float = 5.5) -> void:
@@ -749,34 +1036,50 @@ func _fire_bullet_hell_wave(step_idx: int) -> void:
 	match enemy_type:
 		EnemyType.STRIKER:
 			if step_idx == 0:
-				_spawn_enemy_orb(origin + fwd * 1.1, fwd * 29.0, Color(1.0, 0.34, 0.16), _shot_damage, 1.0, 6.2, EnemyProjectile.ProjMode.BLADE, 5.0)
+				_spawn_enemy_orb(origin + fwd * 1.1, fwd * 24.5, Color(0.82, 0.34, 0.26), _shot_damage, 1.0, 6.2, EnemyProjectile.ProjMode.BLADE, 5.0)
 				for deg_off: float in [-20.0, 20.0]:
 					var d := fwd.rotated(local_up, deg_to_rad(deg_off)).normalized()
-					_spawn_enemy_orb(origin + d * 0.9, d * 27.5, _base_color, _shot_damage * 0.88, 1.0, 6.2, EnemyProjectile.ProjMode.ORB, 3.8)
+					_spawn_enemy_orb(origin + d * 0.9, d * 23.0, _base_color, _shot_damage * 0.88, 1.0, 6.2, EnemyProjectile.ProjMode.ORB, 3.8)
 			elif step_idx == 1:
 				for deg_off: float in [-18.0, -6.0, 6.0, 18.0]:
 					var d := fwd.rotated(right, deg_to_rad(deg_off)).normalized()
-					_spawn_enemy_orb(origin + d * 0.9, d * 28.0, Color(1.0, 0.48, 0.16), _shot_damage * 0.88, 1.0, 6.2, EnemyProjectile.ProjMode.ORB, 3.8)
+					_spawn_enemy_orb(origin + d * 0.9, d * 23.5, Color(0.82, 0.48, 0.32), _shot_damage * 0.88, 1.0, 6.2, EnemyProjectile.ProjMode.ORB, 3.8)
 			else:
-				_spawn_enemy_orb(origin + fwd * 1.1, fwd * 31.0, Color(1.0, 0.24, 0.28), _shot_damage, 1.05, 6.2, EnemyProjectile.ProjMode.BLADE, 5.4)
+				_spawn_enemy_orb(origin + fwd * 1.1, fwd * 26.0, Color(0.84, 0.28, 0.26), _shot_damage, 1.05, 6.2, EnemyProjectile.ProjMode.BLADE, 5.4)
 		EnemyType.RAIL_SNIPER:
 			if step_idx == 0:
 				_fire_sniper_scorch_beam(origin, fwd)
 				var ring_y := _player.global_position.y + 0.9 if (_player != null and is_instance_valid(_player)) else origin.y
 				var ring_spawn := Vector3(origin.x, lerpf(origin.y, ring_y, 0.55), origin.z)
-				_spawn_enemy_orb(ring_spawn, Vector3.ZERO, Color(1.0, 0.68, 0.14), 22.0, 1.0, 4.2, EnemyProjectile.ProjMode.RING, 5.4)
+				_spawn_enemy_orb(ring_spawn, Vector3.ZERO, Color(0.84, 0.72, 0.44), 22.0, 1.0, 4.2, EnemyProjectile.ProjMode.RING, 5.4)
 			else:
-				_spawn_enemy_orb(origin + fwd * 1.1, fwd * 34.0, _base_color, 24.0, 1.15, 6.2, EnemyProjectile.ProjMode.BLADE, 5.8)
+				_spawn_enemy_orb(origin + fwd * 1.1, fwd * 28.5, _base_color, 24.0, 1.15, 6.2, EnemyProjectile.ProjMode.BLADE, 5.8)
+		EnemyType.BOMBARDIER:
+			var target_pt := (_player.global_position + Vector3(0.0, 0.6, 0.0)) if (_player != null and is_instance_valid(_player)) else (origin + fwd * 30.0)
+			if _player != null and is_instance_valid(_player):
+				var lead_m := clampf(origin.distance_to(target_pt) / 24.0, 0.2, 0.72)
+				target_pt += (_player.velocity * _player.movement_time_scale) * lead_m
+			if step_idx > 0:
+				target_pt += right * (5.5 if (_spawn_order_slot % 2 == 0) else -5.5)
+			var dxz := Vector3(target_pt.x - origin.x, 0.0, target_pt.z - origin.z)
+			var h_dist := dxz.length()
+			var flight_t := clampf(h_dist / 24.0, 0.80, 2.30)
+			var g_m := 24.0
+			var vy := ((target_pt.y - origin.y) + 0.5 * g_m * flight_t * flight_t) / flight_t
+			var vxz := dxz / flight_t
+			var launch_v := Vector3(vxz.x, clampf(vy, 11.0, 34.0), vxz.z)
+			var muzzle := origin + Vector3(0.0, 1.15, 0.0) + right * (0.9 if step_idx == 0 else -0.9)
+			_spawn_enemy_orb(muzzle, launch_v, _base_color, _shot_damage, 1.15, 5.5, EnemyProjectile.ProjMode.MORTAR, 6.8)
 		EnemyType.SWEEPER:
 			if step_idx == 0 or step_idx == 3:
 				for side: float in [-1.0, 1.0]:
 					var d := (fwd + right * (side * 0.34) + local_up * 0.16).normalized()
-					_spawn_enemy_orb(origin + d * 1.0, d * 15.0, Color(0.95, 0.26, 1.0), _shot_damage, 1.0, 6.5, EnemyProjectile.ProjMode.SEEKER, 4.5)
+					_spawn_enemy_orb(origin + d * 1.0, d * 13.0, Color(0.76, 0.68, 0.76), _shot_damage, 1.0, 6.5, EnemyProjectile.ProjMode.SEEKER, 4.5)
 			else:
 				var t := (float(step_idx) / maxf(float(_burst_count - 1), 1.0)) * 2.0 - 1.0
 				var sweep_rad := deg_to_rad(t * 28.0)
 				var base_d := fwd.rotated(local_up, sweep_rad).normalized()
 				var d_hi := (base_d + local_up * 0.12).normalized()
 				var d_lo := (base_d - local_up * 0.08).normalized()
-				_spawn_enemy_orb(origin + d_hi * 0.9, d_hi * 27.0, _base_color, _shot_damage, 1.0, 6.0, EnemyProjectile.ProjMode.ORB, 3.6)
-				_spawn_enemy_orb(origin + d_lo * 0.9, d_lo * 28.0, Color(0.68, 0.32, 1.0), _shot_damage, 1.0, 6.0, EnemyProjectile.ProjMode.ORB, 3.6)
+				_spawn_enemy_orb(origin + d_hi * 0.9, d_hi * 23.0, _base_color, _shot_damage, 1.0, 6.0, EnemyProjectile.ProjMode.ORB, 3.6)
+				_spawn_enemy_orb(origin + d_lo * 0.9, d_lo * 23.5, Color(0.68, 0.66, 0.72), _shot_damage, 1.0, 6.0, EnemyProjectile.ProjMode.ORB, 3.6)

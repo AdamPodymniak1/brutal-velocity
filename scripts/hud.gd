@@ -21,14 +21,14 @@ var _pickup_anims: Array[Dictionary] = []
 var _hp_ghost: float = 100.0
 var _hud_clock: float = 0.0
 
-const COL_BG := Color(0.06, 0.07, 0.09, 0.68)
-const COL_HEAVY := Color(0.84, 0.74, 0.60, 0.95)
-const COL_FLOW := Color(0.24, 0.86, 1.0, 0.95)
-const COL_OVERDRIVE := Color(1.0, 0.82, 0.32, 0.98)
-const COL_OVERCAP := Color(0.88, 1.0, 0.22, 0.98)
-const COL_CAP_WARN := Color(1.0, 0.34, 0.16, 0.98)
-const COL_TEXT := Color(0.94, 0.95, 0.97, 0.95)
-const COL_MUTED := Color(0.65, 0.68, 0.74, 0.85)
+const COL_BG := Color(0.08, 0.09, 0.10, 0.74)
+const COL_HEAVY := Color(0.72, 0.68, 0.60, 0.94)
+const COL_FLOW := Color(0.34, 0.74, 0.76, 0.96)
+const COL_OVERDRIVE := Color(0.88, 0.68, 0.30, 0.98)
+const COL_OVERCAP := Color(0.46, 0.82, 0.52, 0.98)
+const COL_CAP_WARN := Color(0.84, 0.30, 0.24, 0.98)
+const COL_TEXT := Color(0.92, 0.93, 0.92, 0.96)
+const COL_MUTED := Color(0.62, 0.65, 0.68, 0.88)
 
 
 func _ready() -> void:
@@ -196,9 +196,11 @@ func _draw() -> void:
 	_draw_crosshair_hp_indicator(center)
 	_draw_wall_cap_meter(center)
 	_draw_grapple_assist_lock(center)
+	_draw_enemy_target_markers(sz, center)
 	_draw_gun_lock_reticle()
 	_draw_hitmarker(center)
 	_draw_kinetic_callout(center)
+	_draw_arena_clear_pulse(sz, center)
 	_draw_perk_inventory_left(sz)
 	_draw_perk_pickup_anims(sz, center)
 	if _player.dash_slowmo_active:
@@ -226,13 +228,14 @@ func _draw_crosshair_and_arc(center: Vector2) -> void:
 	if _player.wall_cap_drag > 0.1:
 		col = col.lerp(COL_CAP_WARN, _player.wall_cap_drag)
 
-	var gap := lerpf(4.5, 11.0, clampf(spd / 28.0, 0.0, 1.0))
-	var tick := 5.0
-	draw_circle(center, 1.8, Color(1, 1, 1, 0.9))
-	draw_line(center + Vector2(-gap - tick, 0), center + Vector2(-gap, 0), col, 1.6, true)
-	draw_line(center + Vector2(gap, 0), center + Vector2(gap + tick, 0), col, 1.6, true)
-	draw_line(center + Vector2(0, -gap - tick), center + Vector2(0, -gap), col, 1.6, true)
-	draw_line(center + Vector2(0, gap), center + Vector2(0, gap + tick), col, 1.6, true)
+	var gap := lerpf(4.5, 11.0, clampf(spd / 28.0, 0.0, 1.0)) + _player.crosshair_bloom * 12.5
+	var tick := 5.0 + _player.crosshair_bloom * 3.5
+	var tick_w := 1.6 + _player.crosshair_bloom * 1.1
+	draw_circle(center, 1.8 + _player.crosshair_bloom * 0.7, Color(1, 1, 1, 0.92))
+	draw_line(center + Vector2(-gap - tick, 0), center + Vector2(-gap, 0), col, tick_w, true)
+	draw_line(center + Vector2(gap, 0), center + Vector2(gap + tick, 0), col, tick_w, true)
+	draw_line(center + Vector2(0, -gap - tick), center + Vector2(0, -gap), col, tick_w, true)
+	draw_line(center + Vector2(0, gap), center + Vector2(0, gap + tick), col, tick_w, true)
 
 	if _player.grapple_mode != PlayerController.GrappleMode.NONE or _player.grapple_target_in_range:
 		var r := 15.0 if _player.grapple_mode == PlayerController.GrappleMode.NONE else 18.0
@@ -528,6 +531,80 @@ func _draw_spatial_echo_marker() -> void:
 	draw_string(_font, screen_pt + Vector2(-46.0, 26.0), "ECHO %dm" % dist, HORIZONTAL_ALIGNMENT_CENTER, 92, 11, col)
 
 
+func _draw_enemy_target_markers(sz: Vector2, center: Vector2) -> void:
+	if _player.camera == null:
+		return
+	var cam := _player.camera
+	var cam_pos := cam.global_position
+	var live_list: Array[KineticEnemy] = []
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		if cam_pos.distance_to(e.global_position) <= 165.0:
+			live_list.append(e)
+
+	if live_list.is_empty():
+		return
+
+	var show_edge_hints := live_list.size() <= 6
+	var show_edge_dist := live_list.size() <= 3
+	var margin := 48.0
+	for e in live_list:
+		var pt := e.get_aim_target_pos() + Vector3(0.0, 1.65, 0.0)
+		var dist := cam_pos.distance_to(pt)
+		var col := e.get_archetype_color()
+		var behind := cam.is_position_behind(pt)
+		var sp := cam.unproject_position(pt)
+		var on_screen := (not behind and sp.x >= 20.0 and sp.x <= sz.x - 20.0 and sp.y >= 20.0 and sp.y <= sz.y - 20.0)
+
+		if on_screen:
+			var a := clampf(smoothstep(9.0, 22.0, dist) * 0.92, 0.42, 0.96)
+			var mc := Color(col.r, col.g, col.b, a)
+			var bg_c := Color(0.03, 0.04, 0.06, a * 0.85)
+			var r := 8.5 if dist > 38.0 else 11.0
+			var pts := PackedVector2Array([
+				sp + Vector2(0.0, -r),
+				sp + Vector2(r, 0.0),
+				sp + Vector2(0.0, r),
+				sp + Vector2(-r, 0.0),
+				sp + Vector2(0.0, -r),
+			])
+			draw_polyline(pts, bg_c, 4.2, true)
+			draw_polyline(pts, mc, 2.2, true)
+			draw_circle(sp, 2.5, mc)
+			if dist > 26.0:
+				var d_txt := "%dm" % int(round(dist))
+				draw_string(_font, sp + Vector2(-23.0, -r - 4.0), d_txt, HORIZONTAL_ALIGNMENT_CENTER, 48, 11, bg_c)
+				draw_string(_font, sp + Vector2(-24.0, -r - 5.0), d_txt, HORIZONTAL_ALIGNMENT_CENTER, 48, 11, mc)
+		elif show_edge_hints:
+			var dir2 := (sp - center)
+			if behind:
+				dir2 = -dir2
+			if dir2.length_squared() < 0.01:
+				dir2 = Vector2(0.0, -1.0)
+			dir2 = dir2.normalized()
+			var max_x := sz.x * 0.5 - margin
+			var max_y := sz.y * 0.5 - margin
+			var tx := max_x / maxf(absf(dir2.x), 0.0001)
+			var ty := max_y / maxf(absf(dir2.y), 0.0001)
+			var edge_pos := center + dir2 * minf(tx, ty)
+			var perp := Vector2(-dir2.y, dir2.x)
+			var tip_bg := edge_pos + dir2 * 13.5
+			var b1_bg := edge_pos - dir2 * 6.5 + perp * 9.5
+			var b2_bg := edge_pos - dir2 * 6.5 - perp * 9.5
+			draw_colored_polygon(PackedVector2Array([tip_bg, b1_bg, b2_bg]), Color(0.03, 0.04, 0.06, 0.85))
+			var tip := edge_pos + dir2 * 11.0
+			var b1 := edge_pos - dir2 * 4.5 + perp * 7.5
+			var b2 := edge_pos - dir2 * 4.5 - perp * 7.5
+			draw_colored_polygon(PackedVector2Array([tip, b1, b2]), Color(col.r, col.g, col.b, 0.94))
+			if show_edge_dist:
+				var lbl_p := edge_pos - dir2 * 18.0
+				var d_str := "%dm" % int(round(dist))
+				draw_string(_font, lbl_p + Vector2(-23.0, 5.0), d_str, HORIZONTAL_ALIGNMENT_CENTER, 48, 11, Color(0.03, 0.04, 0.06, 0.90))
+				draw_string(_font, lbl_p + Vector2(-24.0, 4.0), d_str, HORIZONTAL_ALIGNMENT_CENTER, 48, 11, Color(col.r, col.g, col.b, 0.96))
+
+
 func _draw_gun_lock_reticle() -> void:
 	if _player.gun_lock_enemy == null or not is_instance_valid(_player.gun_lock_enemy) or _player.camera == null:
 		return
@@ -550,15 +627,75 @@ func _draw_gun_lock_reticle() -> void:
 func _draw_hitmarker(center: Vector2) -> void:
 	if _player.hitmarker_timer <= 0.0:
 		return
-	var a := clampf(_player.hitmarker_timer / 0.16, 0.0, 1.0)
-	var col := Color(1.0, 0.24, 0.24, a) if _player.hitmarker_kill else Color(1.0, 1.0, 1.0, a)
-	var d1 := 6.0
-	var d2 := 14.0 if _player.hitmarker_kill else 11.0
-	var w := 2.6 if _player.hitmarker_kill else 1.8
+	var max_t := 0.32 if _player.hitmarker_kill else 0.16
+	var p := clampf(1.0 - (_player.hitmarker_timer / max_t), 0.0, 1.0)
+	var a := clampf(_player.hitmarker_timer / (0.20 if _player.hitmarker_kill else 0.14), 0.0, 1.0)
+	var col := Color(1.0, 0.24, 0.28, a) if _player.hitmarker_kill else Color(1.0, 0.96, 0.86, a)
+	var expand := p * (8.0 if _player.hitmarker_kill else 3.5)
+	var d1 := 6.0 + expand * 0.45
+	var d2 := (17.5 if _player.hitmarker_kill else 12.0) + expand
+	var w := 3.2 if _player.hitmarker_kill else 2.0
 	draw_line(center + Vector2(-d2, -d2), center + Vector2(-d1, -d1), col, w, true)
 	draw_line(center + Vector2(d2, -d2), center + Vector2(d1, -d1), col, w, true)
 	draw_line(center + Vector2(-d2, d2), center + Vector2(-d1, d1), col, w, true)
 	draw_line(center + Vector2(d2, d2), center + Vector2(d1, d1), col, w, true)
+	if _player.hitmarker_kill:
+		var gold := Color(1.0, 0.86, 0.28, a * 0.88)
+		var ring_r := lerpf(10.0, 30.0, p)
+		draw_arc(center, ring_r, 0.0, TAU, 28, gold, 2.2 * a, true)
+		var d3 := d2 + 5.0
+		var d4 := d2 + 10.0
+		draw_line(center + Vector2(-d4, -d4), center + Vector2(-d3, -d3), gold, 2.0, true)
+		draw_line(center + Vector2(d4, -d4), center + Vector2(d3, -d3), gold, 2.0, true)
+		draw_line(center + Vector2(-d4, d4), center + Vector2(-d3, d3), gold, 2.0, true)
+		draw_line(center + Vector2(d4, d4), center + Vector2(d3, d3), gold, 2.0, true)
+
+
+func _draw_arena_clear_pulse(sz: Vector2, center: Vector2) -> void:
+	var t_rem := _player.arena_clear_banner_timer
+	if t_rem <= 0.0:
+		return
+	var total := 1.85
+	var p := clampf(1.0 - (t_rem / total), 0.0, 1.0)
+	var ease_p := 1.0 - pow(1.0 - p, 3.0)
+	var alpha := clampf((1.0 - p) * 1.45, 0.0, 1.0)
+	var jade := Color(0.52, 0.92, 0.76, alpha * 0.85)
+	var bone := Color(0.92, 0.90, 0.82, alpha * 0.65)
+
+	var r1 := lerpf(28.0, minf(sz.x, sz.y) * 0.56, ease_p)
+	var r2 := lerpf(16.0, minf(sz.x, sz.y) * 0.38, ease_p)
+	var d1 := PackedVector2Array([
+		center + Vector2(0.0, -r1),
+		center + Vector2(r1, 0.0),
+		center + Vector2(0.0, r1),
+		center + Vector2(-r1, 0.0),
+		center + Vector2(0.0, -r1),
+	])
+	var d2 := PackedVector2Array([
+		center + Vector2(0.0, -r2),
+		center + Vector2(r2, 0.0),
+		center + Vector2(0.0, r2),
+		center + Vector2(-r2, 0.0),
+		center + Vector2(0.0, -r2),
+	])
+	draw_polyline(d1, jade, lerpf(3.6, 1.0, p), true)
+	draw_polyline(d2, bone, lerpf(2.2, 0.8, p), true)
+	draw_arc(center, r2 * 0.82, 0.0, TAU, 48, Color(0.52, 0.92, 0.76, alpha * 0.45), lerpf(2.5, 0.8, p), true)
+
+	var inset := lerpf(85.0, 26.0, ease_p)
+	var blen := 34.0
+	var corners: Array[Vector2] = [
+		Vector2(inset, inset),
+		Vector2(sz.x - inset, inset),
+		Vector2(inset, sz.y - inset),
+		Vector2(sz.x - inset, sz.y - inset),
+	]
+	for idx in range(4):
+		var c: Vector2 = corners[idx]
+		var sx: float = 1.0 if (idx == 0 or idx == 2) else -1.0
+		var sy: float = 1.0 if (idx == 0 or idx == 1) else -1.0
+		draw_line(c, c + Vector2(sx * blen, 0.0), jade, 2.4, true)
+		draw_line(c, c + Vector2(0.0, sy * blen), jade, 2.4, true)
 
 
 func _dir_arrow_symbol(dir_name: String) -> String:
