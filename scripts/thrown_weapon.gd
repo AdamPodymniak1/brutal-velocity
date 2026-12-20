@@ -1,0 +1,68 @@
+class_name ThrownWeapon
+extends RigidBody3D
+
+
+var _life: float = 3.2
+var _has_hit_enemy: bool = false
+var _owner_player: PlayerController
+
+
+func setup(
+	model_path: String,
+	model_scale: float,
+	start_xform: Transform3D,
+	throw_vel: Vector3,
+	spin_vel: Vector3,
+	p_owner: PlayerController
+) -> void:
+	_owner_player = p_owner
+	collision_layer = 0
+	collision_mask = 1
+	mass = 1.4
+	gravity_scale = 1.45
+	linear_damp = 0.08
+	angular_damp = 0.12
+	var pm := PhysicsMaterial.new()
+	pm.bounce = 0.42
+	pm.friction = 0.55
+	physics_material_override = pm
+	transform = start_xform
+
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.22, 0.24, 0.58)
+	col.shape = bs
+	add_child(col)
+
+	if ResourceLoader.exists(model_path):
+		var packed := ResourceLoader.load(model_path) as PackedScene
+		if packed != null:
+			var inst := packed.instantiate() as Node3D
+			if inst != null:
+				inst.scale = Vector3.ONE * model_scale
+				add_child(inst)
+
+	linear_velocity = throw_vel
+	angular_velocity = spin_vel
+
+
+func _physics_process(delta: float) -> void:
+	_life -= delta
+	if _life <= 0.0:
+		queue_free()
+		return
+
+	if not _has_hit_enemy and linear_velocity.length() > 7.0:
+		for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+			var e := n as KineticEnemy
+			if e == null or not e.is_alive or not e.is_spawned:
+				continue
+			if global_position.distance_to(e.get_aim_target_pos()) <= 1.75:
+				_has_hit_enemy = true
+				var dir := linear_velocity.normalized()
+				var killed := e.take_damage(42.0, global_position, dir * 16.0)
+				if _owner_player != null and is_instance_valid(_owner_player):
+					_owner_player.notify_enemy_hit(killed)
+				linear_velocity = (-dir * 8.0) + Vector3(0.0, 5.0, 0.0)
+				angular_velocity += Vector3(12.0, 8.0, -10.0)
+				break

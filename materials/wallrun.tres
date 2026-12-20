@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://dxy6ve6febh5b"]
+
+[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_g8bwk"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_g8bwk")
+shader_parameter/base_color = Color(0.28, 0.25, 0.23, 1)
+shader_parameter/grid_color = Color(0.16, 0.15, 0.14, 1)
+shader_parameter/major_grid_color = Color(0.1, 0.09, 0.08, 1)
+shader_parameter/accent_color = Color(0.95, 0.56, 0.14, 1)
+shader_parameter/grid_scale = 1.0
+shader_parameter/roughness_base = 0.65
+shader_parameter/metallic_base = 0.1
+shader_parameter/emission_boost = 1.35
+shader_parameter/surface_mode = 1

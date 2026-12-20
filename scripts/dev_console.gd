@@ -1,0 +1,536 @@
+class_name DevConsole
+extends CanvasLayer
+
+
+@export var player_path: NodePath
+
+var _player: PlayerController
+var _is_open: bool = false
+var _panel: PanelContainer
+var _output: RichTextLabel
+var _cmd_input: LineEdit
+var _chip_flow: HFlowContainer
+var _chip_scroll: ScrollContainer
+var _history: Array[String] = []
+var _history_idx: int = -1
+
+const LOCATIONS: Array[Dictionary] = [
+	{"id": "sandbox_spawn", "label": "Sandbox: Spawn Plaza", "pos": Vector3(0.0, 1.3, 8.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_perks", "label": "Sandbox: Perk Gallery", "pos": Vector3(0.0, 1.3, 3.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_runway", "label": "Sandbox: Lane 1 Runway", "pos": Vector3(0.0, 1.3, -10.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_slide", "label": "Sandbox: Lane 2 Slide & Chute", "pos": Vector3(24.0, 1.3, -6.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_rails", "label": "Sandbox: Lane 3 Rails & Grapple", "pos": Vector3(54.0, 1.3, -6.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_wallcap", "label": "Sandbox: Lane 4 Wall-Run Cap", "pos": Vector3(-24.0, 1.3, -6.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_wallkick", "label": "Sandbox: Lane 5 Wall-Kick Corridor", "pos": Vector3(-50.0, 1.3, -6.0), "yaw": 0.0, "course": false},
+	{"id": "c1_start", "label": "Course 1: Start Gate", "pos": Vector3(-260.0, 1.3, -112.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch2_dam", "label": "Course 1 Ch 2: Under-Dam Dive", "pos": Vector3(-260.0, -17.5, -366.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch2_ricochet", "label": "Course 1 Ch 2: Pinball Ricochet", "pos": Vector3(-304.0, -27.2, -472.0), "yaw": 90.0, "course": true},
+	{"id": "c1_ch3_rails", "label": "Course 1 Ch 3: Broken Railways", "pos": Vector3(-422.0, -28.2, -506.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch4_core", "label": "Course 1 Ch 4: Citadel Core", "pos": Vector3(-458.0, -52.2, -718.0), "yaw": 0.0, "course": true},
+	{"id": "c1_cp1", "label": "Course 1: Checkpoint 1 (Stage 2)", "pos": Vector3(-458.0, -44.5, -988.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch6_srails", "label": "Course 1 Ch 6: Broken S-Rails", "pos": Vector3(-458.0, -63.2, -1240.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch7_furnace", "label": "Course 1 Ch 7: Slam Furnace", "pos": Vector3(-608.0, -71.7, -1366.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch8_crucible", "label": "Course 1 Ch 8: Crucible Finale", "pos": Vector3(-608.0, -85.2, -1570.0), "yaw": 0.0, "course": true},
+	{"id": "c1_cp2", "label": "Course 1: Checkpoint 2 (Stage 3)", "pos": Vector3(-608.0, -74.5, -1788.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch9_tunnel", "label": "Course 1 Ch 9: Colonnade Tunnel", "pos": Vector3(-608.0, -74.5, -1820.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch10_switchyard", "label": "Course 1 Ch 10: Rail Switchyard", "pos": Vector3(-608.0, -118.7, -2074.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch11_tower", "label": "Course 1 Ch 11: Vertical Slam-Tower", "pos": Vector3(-608.0, -124.7, -2324.0), "yaw": 0.0, "course": true},
+	{"id": "c1_ch12_slalom", "label": "Course 1 Ch 12: Rail-Slalom Skyway", "pos": Vector3(-502.0, -133.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
+	{"id": "c1_finish", "label": "Course 1: Finish Monument", "pos": Vector3(-154.0, -123.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
+	{"id": "c2_start", "label": "Course 2: Start Gate (Overclock Citadel)", "pos": Vector3(260.0, 1.3, -112.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_ch2_helix", "label": "Course 2 Ch 2: Helix Rail & Side-Dash", "pos": Vector3(260.0, -25.2, -370.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_ch3_cascade", "label": "Course 2 Ch 3: Aerial Bounce Cascade", "pos": Vector3(304.0, -36.2, -568.0), "yaw": -90.0, "course": true, "cid": 2},
+	{"id": "c2_ch4_meteor", "label": "Course 2 Ch 4: Open-Air Meteor Anvil", "pos": Vector3(446.0, -37.7, -606.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_cp1_splitrails", "label": "Course 2: CP 1 / Ch 5 Split Rails & Needle", "pos": Vector3(446.0, -37.7, -724.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_ch6_elevator", "label": "Course 2 Ch 6: Kinetic Sky-Elevator", "pos": Vector3(446.0, -36.7, -988.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_ch7_finale", "label": "Course 2 Ch 7: Overclock Symphony Finale", "pos": Vector3(446.0, -34.7, -1208.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_seg2_cp2", "label": "Course 2: CP 2 / Seg 2 Ch 8 Chrono Well", "pos": Vector3(276.0, -51.2, -1364.0), "yaw": 90.0, "course": true, "cid": 2},
+	{"id": "c2_ch9_ricochet", "label": "Course 2 Ch 9: Pinball Ricochet Canyon", "pos": Vector3(140.0, -51.2, -1424.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_ch10_syphon", "label": "Course 2 Ch 10: Skyscraper Syphon", "pos": Vector3(248.0, -70.2, -1596.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_ch11_skyforge", "label": "Course 2 Ch 11: Sky-Forge Abyss (Conjure+Stomp)", "pos": Vector3(140.0, -63.7, -1944.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_cp3_recoil", "label": "Course 2: CP 3 / Ch 12 Recoil Canyon", "pos": Vector3(140.0, -54.7, -2045.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_ch13_finale", "label": "Course 2 Ch 13: Grand Quantum Gauntlet", "pos": Vector3(184.0, -58.7, -2434.0), "yaw": -90.0, "course": true, "cid": 2},
+	{"id": "c2_finish", "label": "Course 2: Grand Finish Monument", "pos": Vector3(266.0, -47.7, -2608.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c3_start", "label": "Course 3: Start Gate (Killbox Corridor)", "pos": Vector3(780.0, 1.3, -112.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_arena1", "label": "Course 3: Arena 1 (Suspended Orbital)", "pos": Vector3(780.0, -17.7, -323.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_cp1_track2", "label": "Course 3: CP 1 / Track 2 (Hyper-Rail Canyon)", "pos": Vector3(780.0, -26.7, -474.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_cp2_arena2", "label": "Course 3: CP 2 / Arena 2 (Shattered Helix)", "pos": Vector3(780.0, -32.7, -1036.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_cp3_track3", "label": "Course 3: CP 3 / Track 3 (Velocity Gauntlet)", "pos": Vector3(780.0, -32.7, -1226.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_cp4_arena3", "label": "Course 3: CP 4 / Arena 3 (Monolith Archipelago)", "pos": Vector3(780.0, -32.7, -1866.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_finish", "label": "Course 3: Killbox Finish Monument", "pos": Vector3(780.0, -45.7, -2180.0), "yaw": 0.0, "course": true, "cid": 3},
+]
+
+const PERK_ENTRIES: Array[Dictionary] = [
+	{"id": "pull_grapple", "type": 0, "label": "Pull Grapple / Vortex SMG", "desc": "[SHIFT] Zip-Pull | [LMB] 36-rd Auto SMG (3 reloads, 5x ↑↓)"},
+	{"id": "side_dash", "type": 1, "label": "Side Dash / Bolt Sniper", "desc": "[SHIFT] 90° Dash | [LMB] 155 DMG Sniper (4 reloads, ↑→↓←)"},
+	{"id": "great_stomp", "type": 2, "label": "Great Stomp / Kinetic Shotgun", "desc": "[SHIFT] Super Stomp | [LMB] 2-rd Pump Shotgun (3 reloads, ↓↑)"},
+	{"id": "acceleration", "type": 3, "label": "Acceleration / Grapple Rocket", "desc": "[SHIFT] +10 m/s | [LMB] 1-Shot Grappleable Rocket (185 AoE)"},
+	{"id": "repulsion_blast", "type": 4, "label": "Repulsion / Breach Double-Barrel", "desc": "[SHIFT] Recoil Blast | [LMB] 1-Shot Mega-Kick (4 reloads, ↓→↑)"},
+	{"id": "velocity_converter", "type": 5, "label": "Converter / Grav-Orb Launcher", "desc": "[SHIFT] Sky Launch | [LMB] 1-Shot Grappleable Vortex Orb (170 AoE)"},
+	{"id": "spatial_echo", "type": 6, "label": "Spatial Echo / Ricochet Needler", "desc": "[SHIFT] Rewind Pos | [LMB] 8-rd Homing Needler (3 reloads, ←→←→)"},
+	{"id": "kinetic_ricochet", "type": 7, "label": "Ricochet / Orbital Cannon", "desc": "[SHIFT] 118% Bounce | [LMB] 280 DMG Blast Beam (2 reloads, ←↓→↑↓↑)"},
+	{"id": "concrete_conjure", "type": 8, "label": "Conjure / Railgun Sniper", "desc": "[SHIFT] Mid-Air Slab | [LMB] 200 DMG Piercing Rail (3 reloads, ↓←→↓↑)"},
+]
+
+const UNLOCK_ENTRIES: Array[Dictionary] = [
+	{"id": "grapple", "label": "Infinite Tether Grapple [RMB]"},
+	{"id": "double_jump", "label": "Rechargeable Double Jump [SPACE]"},
+]
+
+
+func _ready() -> void:
+	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	if player_path != NodePath():
+		_player = get_node_or_null(player_path) as PlayerController
+	if _player == null:
+		_player = get_tree().root.find_child("Player", true, false) as PlayerController
+	_build_ui()
+	_panel.visible = false
+	_log_line("[color=#3cd8ff]BRUTAL VELOCITY DEV CONSOLE[/color]  —  Type [color=#ffd152]tp[/color], [color=#ffd152]give[/color], [color=#ffd152]unlock[/color], [color=#ffd152]lock[/color], [color=#ffd152]unlocks[/color], or [color=#ffd152]help[/color].")
+
+
+func _build_ui() -> void:
+	_panel = PanelContainer.new()
+	_panel.anchor_left = 0.06
+	_panel.anchor_right = 0.94
+	_panel.anchor_top = 0.03
+	_panel.anchor_bottom = 0.62
+	_panel.offset_left = 0.0
+	_panel.offset_right = 0.0
+	_panel.offset_top = 0.0
+	_panel.offset_bottom = 0.0
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.06, 0.09, 0.93)
+	style.border_color = Color(0.20, 0.85, 1.0, 0.90)
+	style.set_border_width_all(2)
+	style.set_content_margin_all(12)
+	style.corner_radius_top_left = 4
+	style.corner_radius_top_right = 4
+	style.corner_radius_bottom_left = 4
+	style.corner_radius_bottom_right = 4
+	_panel.add_theme_stylebox_override(&"panel", style)
+	add_child(_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override(&"separation", 8)
+	_panel.add_child(vbox)
+
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override(&"separation", 8)
+	vbox.add_child(top_bar)
+
+	var title := Label.new()
+	title.text = "DEV CONSOLE  [` / ~ / ESC to close]"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_color_override(&"font_color", Color(0.24, 0.88, 1.0))
+	top_bar.add_child(title)
+
+	for btn_def in [
+		["TP List", "tp"],
+		["Give Perks", "give"],
+		["Unlocks", "unlocks"],
+		["Clear Perks", "clear_perks"],
+		["Help", "help"],
+		["Clear Log", "clear"],
+	]:
+		var qb := Button.new()
+		qb.text = btn_def[0]
+		var cmd_str: String = btn_def[1]
+		qb.pressed.connect(_on_quick_command.bind(cmd_str))
+		top_bar.add_child(qb)
+
+	_output = RichTextLabel.new()
+	_output.bbcode_enabled = true
+	_output.scroll_following = true
+	_output.selection_enabled = true
+	_output.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_output.custom_minimum_size = Vector2(0.0, 140.0)
+	vbox.add_child(_output)
+
+	_chip_scroll = ScrollContainer.new()
+	_chip_scroll.custom_minimum_size = Vector2(0.0, 118.0)
+	_chip_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(_chip_scroll)
+
+	_chip_flow = HFlowContainer.new()
+	_chip_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chip_flow.add_theme_constant_override(&"h_separation", 6)
+	_chip_flow.add_theme_constant_override(&"v_separation", 6)
+	_chip_scroll.add_child(_chip_flow)
+
+	var input_row := HBoxContainer.new()
+	input_row.add_theme_constant_override(&"separation", 8)
+	vbox.add_child(input_row)
+
+	var prompt := Label.new()
+	prompt.text = ">"
+	prompt.add_theme_color_override(&"font_color", Color(1.0, 0.82, 0.32))
+	input_row.add_child(prompt)
+
+	_cmd_input = LineEdit.new()
+	_cmd_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd_input.placeholder_text = "Type 'tp <location>', 'give <perk>', 'tp' for location list, or 'give' for perk list..."
+	_cmd_input.text_submitted.connect(_on_command_submitted)
+	_cmd_input.text_changed.connect(_on_input_changed)
+	_cmd_input.gui_input.connect(_on_input_gui_input)
+	input_row.add_child(_cmd_input)
+
+	var run_btn := Button.new()
+	run_btn.text = "RUN"
+	run_btn.pressed.connect(func() -> void: _on_command_submitted(_cmd_input.text))
+	input_row.add_child(run_btn)
+
+	_refresh_chips("")
+
+
+func _input(event: InputEvent) -> void:
+	var is_tilde := false
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.physical_keycode == KEY_QUOTELEFT or ke.keycode == KEY_QUOTELEFT or ke.unicode == 96 or ke.unicode == 126:
+				is_tilde = true
+			elif _is_open and ke.keycode == KEY_ESCAPE:
+				_set_open(false)
+				get_viewport().set_input_as_handled()
+				return
+	if is_tilde:
+		_set_open(not _is_open)
+		get_viewport().set_input_as_handled()
+
+
+func _set_open(open_state: bool) -> void:
+	_is_open = open_state
+	_panel.visible = _is_open
+	if _player != null:
+		_player.console_open = _is_open
+	if _is_open:
+		Engine.time_scale = 1.0
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_cmd_input.text = ""
+		_cmd_input.grab_focus()
+		_refresh_chips("")
+	else:
+		_cmd_input.release_focus()
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if _player != null:
+			_player.notify_mouse_recaptured()
+
+
+func _on_quick_command(cmd: String) -> void:
+	_execute_command(cmd)
+	_cmd_input.grab_focus()
+
+
+func _on_input_gui_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var ke := event as InputEventKey
+	if not ke.pressed:
+		return
+	if ke.keycode == KEY_UP:
+		if not _history.is_empty():
+			_history_idx = maxi(0, _history_idx - 1) if _history_idx > 0 else (_history.size() - 1)
+			_cmd_input.text = _history[_history_idx]
+			_cmd_input.caret_column = _cmd_input.text.length()
+			_refresh_chips(_cmd_input.text)
+		get_viewport().set_input_as_handled()
+	elif ke.keycode == KEY_DOWN:
+		if not _history.is_empty() and _history_idx >= 0:
+			_history_idx += 1
+			if _history_idx >= _history.size():
+				_history_idx = -1
+				_cmd_input.text = ""
+			else:
+				_cmd_input.text = _history[_history_idx]
+				_cmd_input.caret_column = _cmd_input.text.length()
+			_refresh_chips(_cmd_input.text)
+		get_viewport().set_input_as_handled()
+	elif ke.keycode == KEY_TAB:
+		_try_autocomplete()
+		get_viewport().set_input_as_handled()
+
+
+func _on_input_changed(new_text: String) -> void:
+	var cleaned := new_text.replace("`", "").replace("~", "")
+	if cleaned != new_text:
+		_cmd_input.text = cleaned
+		_cmd_input.caret_column = cleaned.length()
+	_refresh_chips(cleaned)
+
+
+func _try_autocomplete() -> void:
+	var raw := _cmd_input.text.strip_edges().to_lower()
+	if raw.begins_with("tp "):
+		var q := raw.substr(3).strip_edges()
+		for loc in LOCATIONS:
+			var lid: String = str(loc["id"])
+			if q.is_empty() or lid.begins_with(q) or lid.contains(q):
+				_cmd_input.text = "tp " + lid
+				_cmd_input.caret_column = _cmd_input.text.length()
+				return
+	elif raw.begins_with("give "):
+		var q := raw.substr(5).strip_edges()
+		for pe in PERK_ENTRIES:
+			var pid: String = str(pe["id"])
+			if q.is_empty() or pid.begins_with(q) or pid.contains(q):
+				_cmd_input.text = "give " + pid
+				_cmd_input.caret_column = _cmd_input.text.length()
+				return
+	elif raw.begins_with("unlock ") or raw.begins_with("lock "):
+		var verb := "unlock " if raw.begins_with("unlock ") else "lock "
+		var q := raw.substr(verb.length()).strip_edges()
+		for ue in UNLOCK_ENTRIES:
+			var uid: String = str(ue["id"])
+			if q.is_empty() or uid.begins_with(q) or uid.contains(q):
+				_cmd_input.text = verb + uid
+				_cmd_input.caret_column = _cmd_input.text.length()
+				return
+
+
+func _refresh_chips(text: String) -> void:
+	for child in _chip_flow.get_children():
+		child.queue_free()
+
+	var lower := text.strip_edges().to_lower()
+	if lower.begins_with("unlock") or lower.begins_with("lock"):
+		var g_on := _player.grapple_unlocked if _player != null else true
+		var dj_on := _player.double_jump_unlocked if _player != null else true
+		_add_chip("UNLOCK GRAPPLE" + (" [ON]" if g_on else ""), "unlock grapple", Color(0.24, 1.0, 0.65))
+		_add_chip("LOCK GRAPPLE" + (" [OFF]" if not g_on else ""), "lock grapple", Color(1.0, 0.36, 0.28))
+		_add_chip("UNLOCK DOUBLE JUMP" + (" [ON]" if dj_on else ""), "unlock double_jump", Color(0.24, 0.94, 1.0))
+		_add_chip("LOCK DOUBLE JUMP" + (" [OFF]" if not dj_on else ""), "lock double_jump", Color(1.0, 0.36, 0.28))
+		_add_chip("UNLOCK ALL", "unlock all", Color(1.0, 0.84, 0.28))
+		_add_chip("LOCK ALL", "lock all", Color(1.0, 0.44, 0.36))
+		return
+
+	if lower.begins_with("give"):
+		var q := lower.substr(4).strip_edges()
+		for i in range(PERK_ENTRIES.size()):
+			var pe := PERK_ENTRIES[i]
+			var pid: String = str(pe["id"])
+			var plbl: String = str(pe["label"])
+			if q.is_empty() or pid.contains(q) or plbl.to_lower().contains(q) or str(i + 1) == q:
+				_add_chip("%d. %s" % [i + 1, plbl], "give " + pid, PlayerController.get_perk_color(int(pe["type"])))
+		_add_chip("ALL PERKS", "give all", Color(0.92, 0.94, 0.98))
+		return
+
+	var filter_tp := ""
+	if lower.begins_with("tp"):
+		filter_tp = lower.substr(2).strip_edges()
+	elif not lower.is_empty() and not lower.begins_with("help") and not lower.begins_with("clear"):
+		filter_tp = lower
+
+	for i in range(LOCATIONS.size()):
+		var loc := LOCATIONS[i]
+		var lid: String = str(loc["id"])
+		var lbl: String = str(loc["label"])
+		if filter_tp.is_empty() or lid.contains(filter_tp) or lbl.to_lower().contains(filter_tp) or str(i + 1) == filter_tp:
+			var cid: int = int(loc.get("cid", 1))
+			var col := Color(0.24, 0.88, 1.0)
+			if bool(loc["course"]):
+				if cid == 3:
+					col = Color(1.0, 0.32, 0.30)
+				elif cid == 2:
+					col = Color(0.86, 0.42, 1.0)
+				else:
+					col = Color(1.0, 0.80, 0.30)
+			_add_chip("%d. %s" % [i + 1, lid], "tp " + lid, col)
+
+
+func _add_chip(caption: String, cmd: String, accent: Color) -> void:
+	var btn := Button.new()
+	btn.text = caption
+	btn.add_theme_color_override(&"font_color", accent)
+	btn.pressed.connect(func() -> void:
+		_execute_command(cmd)
+		if cmd.begins_with("tp "):
+			_set_open(false)
+		else:
+			_cmd_input.grab_focus()
+	)
+	_chip_flow.add_child(btn)
+
+
+func _on_command_submitted(raw_text: String) -> void:
+	var trimmed := raw_text.strip_edges()
+	_cmd_input.text = ""
+	if trimmed.is_empty():
+		return
+	if _history.is_empty() or _history[_history.size() - 1] != trimmed:
+		_history.append(trimmed)
+	_history_idx = -1
+	_execute_command(trimmed)
+	_refresh_chips("")
+
+
+func _execute_command(raw_cmd: String) -> void:
+	var trimmed := raw_cmd.strip_edges()
+	_log_line("[color=#8fa0b5]> " + trimmed + "[/color]")
+	var parts := trimmed.split(" ", false)
+	if parts.is_empty():
+		return
+	var cmd := parts[0].to_lower()
+	var arg := parts[1].to_lower() if parts.size() >= 2 else ""
+
+	match cmd:
+		"help":
+			_log_line("[color=#3cd8ff]Commands:[/color]")
+			_log_line("  [color=#ffd152]tp[/color] — show all Sandbox & Course teleport locations (clickable buttons below)")
+			_log_line("  [color=#ffd152]tp <name|number>[/color] — teleport to a segment (e.g. [color=#c8d2dc]tp c3_arena1[/color] or [color=#c8d2dc]tp 17[/color])")
+			_log_line("  [color=#ffd152]give[/color] — show all perks (clickable buttons below)")
+			_log_line("  [color=#ffd152]give <perk|number|all>[/color] — give perk (e.g. [color=#c8d2dc]give side_dash[/color], [color=#c8d2dc]give 4[/color], [color=#c8d2dc]give all[/color])")
+			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
+			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
+			_log_line("  [color=#ffd152]clear_perks[/color] — clear held perks   |   [color=#ffd152]clear[/color] — clear console log")
+		"clear":
+			_output.clear()
+		"clear_perks":
+			if _player != null:
+				_player.clear_perks()
+				_log_line("[color=#ffd152]Cleared all held perks.[/color]")
+		"tp":
+			_handle_tp(arg)
+		"give":
+			_handle_give(arg)
+		"unlocks":
+			_handle_unlock_status()
+		"unlock":
+			_handle_unlock_toggle(arg, true)
+		"lock":
+			_handle_unlock_toggle(arg, false)
+		_:
+			_log_line("[color=#ff5a36]Unknown command:[/color] '%s'. Type [color=#ffd152]help[/color]." % cmd)
+
+
+func _handle_unlock_status() -> void:
+	if _player == null:
+		_log_line("[color=#ff5a36]Player not found.[/color]")
+		return
+	var g_str := "[color=#66ff99]UNLOCKED[/color]" if _player.grapple_unlocked else "[color=#ff5a36]LOCKED[/color]"
+	var dj_str := "[color=#66ff99]UNLOCKED[/color]" if _player.double_jump_unlocked else "[color=#ff5a36]LOCKED[/color]"
+	_log_line("[color=#3cd8ff]Permanent Unlocks (saved across sessions):[/color]")
+	_log_line("  1. [color=#ffd152]grapple[/color]      — Infinite Tether Grapple [RMB]:  " + g_str)
+	_log_line("  2. [color=#ffd152]double_jump[/color]  — Rechargeable Double Jump [SPACE]:  " + dj_str)
+	_log_line("  Use [color=#ffd152]unlock <grapple|double_jump|all>[/color] or [color=#ffd152]lock <grapple|double_jump|all>[/color].")
+	_refresh_chips("unlocks")
+
+
+func _handle_unlock_toggle(arg: String, state: bool) -> void:
+	if arg.is_empty() or arg == "list":
+		_handle_unlock_status()
+		return
+	if _player == null:
+		_log_line("[color=#ff5a36]Player not found.[/color]")
+		return
+	var norm := arg.replace("-", "_")
+	var verb := "[color=#66ff99]Unlocked[/color]" if state else "[color=#ff5a36]Locked[/color]"
+	if norm == "all":
+		_player.set_ability_unlocked("grapple", state)
+		_player.set_ability_unlocked("double_jump", state)
+		_log_line(verb + " permanent abilities: [color=#ffd152]grapple[/color] and [color=#ffd152]double_jump[/color].")
+	elif norm == "grapple" or norm == "tether" or norm == "hook" or norm == "1":
+		_player.set_ability_unlocked("grapple", state)
+		_log_line(verb + " permanent ability: [color=#ffd152]grapple[/color] (Infinite Tether Grapple [RMB]).")
+	elif norm == "double_jump" or norm == "doublejump" or norm == "dj" or norm == "jump" or norm == "2":
+		_player.set_ability_unlocked("double_jump", state)
+		_log_line(verb + " permanent ability: [color=#ffd152]double_jump[/color] (Rechargeable Double Jump [SPACE]).")
+	else:
+		_log_line("[color=#ff5a36]Unknown ability:[/color] '%s'. Use [color=#ffd152]grapple[/color], [color=#ffd152]double_jump[/color], or [color=#ffd152]all[/color]." % arg)
+		return
+	_refresh_chips("unlocks")
+
+
+func _handle_tp(arg: String) -> void:
+	if arg.is_empty() or arg == "list":
+		_log_line("[color=#3cd8ff]Teleport Locations (type 'tp <id|number>' or click a button below):[/color]")
+		for i in range(LOCATIONS.size()):
+			var loc := LOCATIONS[i]
+			var tag := "[color=#ffd152]" if bool(loc["course"]) else "[color=#3cd8ff]"
+			_log_line("  %2d. %s%s[/color]  —  %s" % [i + 1, tag, str(loc["id"]), str(loc["label"])])
+		_refresh_chips("tp")
+		return
+
+	if _player == null:
+		_log_line("[color=#ff5a36]Player not found.[/color]")
+		return
+
+	var matched: Dictionary = {}
+	if arg.is_valid_int():
+		var idx := int(arg) - 1
+		if idx >= 0 and idx < LOCATIONS.size():
+			matched = LOCATIONS[idx]
+	else:
+		for loc in LOCATIONS:
+			var lid: String = str(loc["id"])
+			if lid == arg:
+				matched = loc
+				break
+		if matched.is_empty():
+			for loc in LOCATIONS:
+				var lid: String = str(loc["id"])
+				var lbl: String = str(loc["label"]).to_lower()
+				if lid.contains(arg) or lbl.contains(arg):
+					matched = loc
+					break
+
+	if matched.is_empty():
+		_log_line("[color=#ff5a36]Unknown location:[/color] '%s'. Type [color=#ffd152]tp[/color] for the full list." % arg)
+		return
+
+	var pos: Vector3 = matched["pos"]
+	var yaw: float = float(matched["yaw"])
+	var lbl: String = str(matched["label"])
+	var is_course: bool = bool(matched["course"])
+	var cid: int = int(matched.get("cid", 1))
+	_player.teleport_to_location(pos, yaw, lbl.to_upper(), is_course, cid)
+	_log_line("[color=#66ff99]Teleported to[/color] %s  (%.1f, %.1f, %.1f)" % [lbl, pos.x, pos.y, pos.z])
+
+
+func _handle_give(arg: String) -> void:
+	if arg.is_empty() or arg == "list":
+		_log_line("[color=#3cd8ff]Available Perks (type 'give <name|number|all>' or click a button below):[/color]")
+		for i in range(PERK_ENTRIES.size()):
+			var pe := PERK_ENTRIES[i]
+			_log_line("  %d. [color=#ffd152]%s[/color]  —  %s (%s)" % [i + 1, str(pe["id"]), str(pe["label"]), str(pe["desc"])])
+		_log_line("  *  [color=#ffd152]all[/color]  —  Grant all 9 perks")
+		_refresh_chips("give")
+		return
+
+	if _player == null:
+		_log_line("[color=#ff5a36]Player not found.[/color]")
+		return
+
+	if arg == "all":
+		for pe in PERK_ENTRIES:
+			_player.collect_perk(int(pe["type"]))
+		_log_line("[color=#66ff99]Granted all 9 perks![/color]")
+		return
+
+	var matched: Dictionary = {}
+	if arg.is_valid_int():
+		var idx := int(arg) - 1
+		if idx >= 0 and idx < PERK_ENTRIES.size():
+			matched = PERK_ENTRIES[idx]
+	else:
+		var norm := arg.replace("-", "_")
+		for pe in PERK_ENTRIES:
+			var pid: String = str(pe["id"])
+			var lbl: String = str(pe["label"]).to_lower().replace(" ", "_")
+			if pid == norm or lbl == norm or pid.contains(norm) or lbl.contains(norm):
+				matched = pe
+				break
+
+	if matched.is_empty():
+		_log_line("[color=#ff5a36]Unknown perk:[/color] '%s'. Type [color=#ffd152]give[/color] for the list." % arg)
+		return
+
+	var p_type: int = int(matched["type"])
+	_player.collect_perk(p_type)
+	_log_line("[color=#66ff99]Granted perk:[/color] %s" % str(matched["label"]))
+
+
+func _log_line(bbcode: String) -> void:
+	_output.append_text(bbcode + "\n")

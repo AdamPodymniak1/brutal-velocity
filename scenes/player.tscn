@@ -1,0 +1,64 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/player_controller.gd" id="1_player"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.42
+height = 1.8
+
+[node name="Player" type="CharacterBody3D"]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Head" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.58, 0)
+
+[node name="Camera3D" type="Camera3D" parent="Head"]
+current = true
+fov = 78.0
+near = 0.05
+far = 700.0
+
+[node name="MantleLow" type="RayCast3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.78, 0)
+target_position = Vector3(0, 0, -0.92)
+collision_mask = 1
+
+[node name="MantleHigh" type="RayCast3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+target_position = Vector3(0, 0, -0.98)
+collision_mask = 1
+
+[node name="MantleDown" type="RayCast3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, -0.82)
+target_position = Vector3(0, -1.75, 0)
+collision_mask = 1
+
+[node name="WallRays" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+
+[node name="RayLeft" type="RayCast3D" parent="WallRays"]
+target_position = Vector3(-0.92, 0, 0)
+collision_mask = 1
+
+[node name="RayLeftFwd" type="RayCast3D" parent="WallRays"]
+target_position = Vector3(-0.8, 0, -0.58)
+collision_mask = 1
+
+[node name="RayRight" type="RayCast3D" parent="WallRays"]
+target_position = Vector3(0.92, 0, 0)
+collision_mask = 1
+
+[node name="RayRightFwd" type="RayCast3D" parent="WallRays"]
+target_position = Vector3(0.8, 0, -0.58)
+collision_mask = 1
+
+[node name="CeilingRay" type="RayCast3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+target_position = Vector3(0, 1.45, 0)
+collision_mask = 1

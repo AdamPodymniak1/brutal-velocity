@@ -1,0 +1,4082 @@
+class_name PlayerController
+extends CharacterBody3D
+
+
+const THROWN_WEAPON_SCRIPT := preload("res://scripts/thrown_weapon.gd")
+const UNLOCKS_CONFIG_PATH: String = "user://brutal_velocity_unlocks.cfg"
+
+
+signal kinetic_event(label: String, speed_bonus: float, intensity: float, world_pos: Vector3)
+signal shockwave_triggered(intensity: float, world_pos: Vector3)
+signal footstep_triggered(intensity: float, is_wall: bool)
+signal course_started()
+signal course_checkpoint(index: int, total: int, split_time: float, speed: float)
+signal course_finished(final_time: float, peak_speed: float, max_chain: int)
+signal zone_changed(zone_name: String)
+signal perk_collected(perk_type: int, perk_name: String, perk_sub: String, perk_color: Color, slot_index: int)
+signal perk_used(perk_type: int, perk_name: String, perk_color: Color)
+signal perk_switched(active_index: int, perk_type: int)
+signal weapon_sfx_requested(sfx_key: String, vol_db: float, pitch_base: float, sub_thump: float)
+signal player_damaged(amount: float, from_pos: Vector3)
+
+enum MoveState {
+	IDLE,
+	HEAVY_ACCEL,
+	FLOW_RUN,
+	SLIDING,
+	AIRBORNE,
+	SLAM_DIVE,
+	WALL_RUN,
+	VAULTING,
+	RAIL_GRIND,
+	GRAPPLE_TETHER,
+	GRAPPLE_PULL,
+}
+
+enum GrappleMode {
+	NONE,
+	TETHER,
+	PULL,
+}
+
+enum PerkType {
+	PULL_GRAPPLE,
+	SIDE_DASH,
+	GREAT_STOMP,
+	ACCELERATION,
+	REPULSION_BLAST,
+	VELOCITY_CONVERTER,
+	SPATIAL_ECHO,
+	KINETIC_RICOCHET,
+	CONCRETE_CONJURE,
+}
+
+@export_group("Camera & Feel")
+@export var mouse_sensitivity: float = 0.0022
+@export var base_fov: float = 78.0
+@export var max_fov: float = 105.0
+@export var stand_eye_height: float = 1.58
+@export var slide_eye_height: float = 0.74
+@export var stand_collider_height: float = 1.80
+@export var slide_collider_height: float = 0.88
+
+@export_group("Heavy-to-Flow Movement")
+@export var base_run_speed: float = 10.8
+@export var flow_threshold: float = 8.8
+@export var overdrive_threshold: float = 18.0
+@export var max_hard_speed: float = 42.0
+@export var heavy_start_accel: float = 6.8
+@export var flow_ground_accel: float = 19.0
+@export var heavy_ramp_duration: float = 0.78
+@export var heavy_friction: float = 11.5
+@export var back_brake_ground: float = 72.0
+@export var back_brake_air: float = 58.0
+@export var flow_momentum_decay: float = 2.6
+@export var air_accel: float = 26.0
+@export var air_strafe_wish_cap: float = 5.6
+@export var air_redirect_strength: float = 6.8
+
+@export_group("Jumping & Kinetic Bounce")
+@export var gravity: float = 25.0
+@export var jump_velocity: float = 9.4
+@export var double_jump_velocity: float = 11.4
+@export var air_jumps_max: int = 1
+@export var coyote_time: float = 0.14
+@export var jump_buffer_time: float = 0.16
+@export var bounce_grace_window: float = 0.17
+@export var bounce_flat_bonus: float = 0.25
+@export var bounce_flat_soft_cap: float = 16.0
+@export var bounce_fall_conversion: float = 0.14
+
+@export_group("Ground Slam")
+@export var slam_initial_down_speed: float = 13.5
+@export var slam_accel_base: float = 56.0
+@export var slam_accel_ramp: float = 98.0
+@export var slam_max_fall_speed: float = 62.0
+@export var slam_fall_conversion: float = 0.24
+
+@export_group("Sliding & Slopes")
+@export var slide_min_speed: float = 5.2
+@export var slide_kick_speed: float = 1.35
+@export var slide_kick_soft_cap: float = 14.5
+@export var slide_boost_cooldown_time: float = 1.45
+@export var slide_flat_friction: float = 3.3
+@export var slide_uphill_friction: float = 16.0
+@export var slope_slide_accel: float = 17.5
+@export var slide_steer_rate: float = 3.4
+
+@export_group("Wall Running & Speed Cap")
+@export var wallrun_min_speed: float = 6.2
+@export var wallrun_entry_boost: float = 0.45
+@export var wallrun_entry_soft_cap: float = 14.0
+@export var wallrun_cap_delay: float = 0.85
+@export var wallrun_cap_ramp: float = 1.05
+@export var wallrun_speed_cap: float = 11.8
+@export var wallrun_cap_decel: float = 20.0
+@export var wallrun_max_duration: float = 3.2
+@export var wallrun_gravity_start: float = 1.6
+@export var wallrun_gravity_end: float = 9.5
+@export var wall_kick_up: float = 9.2
+@export var wall_kick_out: float = 8.4
+@export var wall_kick_forward_bonus: float = 1.15
+@export var wall_kick_soft_cap: float = 26.0
+@export var wall_regrab_cooldown: float = 0.42
+
+@export_group("Grind Rails")
+@export var rail_min_speed: float = 11.2
+@export var rail_down_accel: float = 9.0
+@export var rail_jump_bonus: float = 0.55
+@export var rail_regrab_cooldown: float = 0.34
+
+@export_group("Grappling Hook")
+@export var grapple_max_range: float = 54.0
+@export var grapple_ideal_rope_len: float = 9.8
+@export var grapple_reel_speed: float = 14.0
+@export var grapple_swing_target_speed: float = 15.0
+@export var grapple_swing_max_speed: float = 26.5
+@export var grapple_tether_steer_accel: float = 11.5
+@export var grapple_ricochet_bonus: float = 1.45
+
+@onready var head: Node3D = $Head
+@onready var camera: Camera3D = $Head/Camera3D
+@onready var collider: CollisionShape3D = $CollisionShape3D
+@onready var ray_wall_left: RayCast3D = $WallRays/RayLeft
+@onready var ray_wall_left_fwd: RayCast3D = $WallRays/RayLeftFwd
+@onready var ray_wall_right: RayCast3D = $WallRays/RayRight
+@onready var ray_wall_right_fwd: RayCast3D = $WallRays/RayRightFwd
+@onready var ray_ceiling: RayCast3D = $CeilingRay
+@onready var ray_mantle_low: RayCast3D = $Head/MantleLow
+@onready var ray_mantle_high: RayCast3D = $Head/MantleHigh
+@onready var ray_mantle_down: RayCast3D = $Head/MantleDown
+
+var state: MoveState = MoveState.IDLE
+var horiz_speed: float = 0.0
+var speed_norm: float = 0.0
+var heavy_factor: float = 0.0
+var flow_factor: float = 0.0
+var slide_factor: float = 0.0
+var slam_factor: float = 0.0
+var rail_factor: float = 0.0
+var grapple_mode: GrappleMode = GrappleMode.NONE
+var grapple_point: Vector3 = Vector3.ZERO
+var grapple_target_pos: Vector3 = Vector3.ZERO
+var grapple_target_in_range: bool = false
+var grapple_using_assist: bool = false
+var grapple_target_dist: float = 0.0
+var wall_side: float = 0.0
+var wall_cap_drag: float = 0.0
+var wall_sweetspot_ratio: float = 0.0
+var bounce_chain: int = 0
+var max_bounce_chain: int = 0
+var peak_speed: float = 0.0
+var speed_history: PackedFloat32Array = PackedFloat32Array()
+
+var sandbox_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.5, 0.0))
+var course_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(-260.0, 1.5, -112.0))
+var course_2_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(260.0, 1.5, -112.0))
+var course_3_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(780.0, 1.5, -112.0))
+var active_respawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.5, 0.0))
+var current_zone: String = "PROVING GROUNDS"
+var active_course_id: int = 1
+var course_active: bool = false
+var course_timer: float = 0.0
+var course_best_time: float = -1.0
+var course_best_times: Dictionary = {1: -1.0, 2: -1.0, 3: -1.0}
+var current_checkpoint: int = -1
+var total_checkpoints: int = 1
+var course_peak_speed: float = 0.0
+var course_max_chain: int = 0
+
+var perks: Array[Dictionary] = []
+var active_perk_index: int = 0
+var console_open: bool = false
+var dash_slowmo_active: bool = false
+var dash_slowmo_ratio: float = 0.0
+var great_stomp_active: bool = false
+var speed_cap_override: float = 42.0
+var ricochet_timer: float = 0.0
+var ricochet_duration: float = 3.5
+var echo_target_pos: Vector3 = Vector3.ZERO
+var echo_ready: bool = false
+
+var player_hp: float = 100.0
+var player_max_hp: float = 100.0
+var damage_flash: float = 0.0
+var heal_flash: float = 0.0
+var hp_hud_alpha: float = 0.0
+var damage_indicators: Array[Dictionary] = []
+var air_jumps_left: int = 1
+var grapple_unlocked: bool = true
+var double_jump_unlocked: bool = true
+var hitmarker_timer: float = 0.0
+var hitmarker_kill: bool = false
+var reload_active: bool = false
+var reload_steps: Array[String] = []
+var reload_step_idx: int = 0
+var reload_step_progress: float = 0.0
+var reload_step_threshold: float = 64.0
+var gun_lock_enemy: KineticEnemy = null
+var gun_lock_pos: Vector3 = Vector3.ZERO
+
+var _dash_slowmo_start_ms: int = 0
+var _dash_slowmo_duration_ms: int = 2600
+var _dash_entry_fwd: Vector3 = Vector3.FORWARD
+var _dash_yaw_remaining: float = 0.0
+var _dash_turn_speed: float = 0.0
+var _dash_input_lock_timer: float = 0.0
+var _ricochet_wall_suppress_timer: float = 0.0
+var _great_stomp_stored_speed: float = 0.0
+var _pull_grapple_speed: float = 0.0
+var _pull_grapple_min_hold: float = 0.14
+var _mouse_capture_cooldown: float = 0.0
+var _weapon_fire_cd: float = 0.0
+var _reload_accum: float = 0.0
+var _hp_regen_delay: float = 0.0
+var _combat_hud_timer: float = 0.0
+var _damage_invuln_timer: float = 0.0
+var _tether_track_node: Node3D = null
+var _tracers: Array[Dictionary] = []
+var _weapon_rig: Node3D
+var _weapon_models: Dictionary = {}
+var _weapon_model_paths: Dictionary = {}
+var _weapon_model_scales: Dictionary = {}
+var _active_weapon_visual_type: int = -1
+var _muzzle_flash: MeshInstance3D
+var _muzzle_light: OmniLight3D
+var _muzzle_flash_timer: float = 0.0
+var _wpn_kick_z: float = 0.0
+var _wpn_kick_pitch: float = 0.0
+var _wpn_kick_roll: float = 0.0
+var _wpn_equip_dip: float = 0.0
+var _wpn_sway_x: float = 0.0
+var _wpn_sway_y: float = 0.0
+var _wpn_throw_anim: float = 0.0
+var _kick_anim_t: float = 0.0
+var _kick_cd: float = 0.0
+var _kick_hitbox_timer: float = 0.0
+var _kick_hit_done: bool = false
+var _kick_launch_speed: float = 0.0
+var _echo_history: Array[Dictionary] = []
+var _echo_clock: float = 0.0
+var _echo_sample_accum: float = 0.0
+var _echo_ghost: Node3D
+var _echo_ghost_ring: MeshInstance3D
+var _conjured_slabs: Array[Dictionary] = []
+var _fx_rings: Array[Dictionary] = []
+
+var _pitch: float = 0.0
+var _just_launched: bool = false
+var _accel_ramp: float = 0.0
+var _was_on_floor: bool = false
+var _coyote_timer: float = 0.0
+var _jump_buffer_timer: float = 0.0
+var _bounce_grace_timer: float = 0.0
+var _pre_land_horiz_vel: Vector3 = Vector3.ZERO
+var _recent_horiz_vel: Vector3 = Vector3.ZERO
+var _recent_horiz_timer: float = 0.0
+var _peak_fall_speed: float = 0.0
+var _is_slamming: bool = false
+var _was_slamming: bool = false
+var _slam_time: float = 0.0
+var _slam_locked_until_release: bool = false
+var _air_time: float = 0.0
+var _chain_reset_timer: float = 0.0
+
+var _is_sliding: bool = false
+var _slide_boost_cd: float = 0.0
+var _slide_dir: Vector3 = Vector3.FORWARD
+
+var _is_wallrunning: bool = false
+var _wall_normal: Vector3 = Vector3.ZERO
+var _wall_run_dir: Vector3 = Vector3.FORWARD
+var _wall_timer: float = 0.0
+var _wall_side_int: int = 0
+var _last_wall_normal: Vector3 = Vector3.ZERO
+var _wall_regrab_timer: float = 0.0
+var _wall_cap_notified: bool = false
+
+var _is_vaulting: bool = false
+var _vault_timer: float = 0.0
+var _vault_start: Vector3 = Vector3.ZERO
+var _vault_target: Vector3 = Vector3.ZERO
+var _vault_carry_vel: Vector3 = Vector3.ZERO
+
+var _active_rail: GrindRail = null
+var _rail_offset: float = 0.0
+var _rail_dir: float = 1.0
+var _rail_speed: float = 0.0
+var _rail_cooldown: float = 0.0
+var _rail_bank_roll: float = 0.0
+
+var _grapple_rope_len: float = 0.0
+var _grapple_entry_speed: float = 0.0
+var _grapple_ricochet_cd: float = 0.0
+var _grapple_time: float = 0.0
+var _locked_anchor: Node3D = null
+var _grapple_root: Node3D
+var _grapple_beam: MeshInstance3D
+var _grapple_anchor: MeshInstance3D
+var _grapple_mat: StandardMaterial3D
+
+var _last_step_index: int = 0
+var _wall_step_timer: float = 0.0
+
+var _cam_roll: float = 0.0
+var _cam_pitch_kick: float = 0.0
+var _cam_land_dip: float = 0.0
+var _cam_land_vel: float = 0.0
+var _bob_phase: float = 0.0
+var _current_eye_height: float = 1.58
+var _current_col_height: float = 1.80
+var _shake_trauma: float = 0.0
+var _world_impact_progress: float = 1.0
+var _world_impact_strength: float = 0.0
+var _history_accum: float = 0.0
+var _speed_window_a: float = 0.0
+var _speed_window_b: float = 0.0
+
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.35
+	up_direction = Vector3.UP
+	_current_eye_height = stand_eye_height
+	_current_col_height = stand_collider_height
+	speed_cap_override = max_hard_speed
+	active_respawn = global_transform
+	sandbox_spawn = global_transform
+	for i in range(60):
+		speed_history.append(0.0)
+	_setup_grapple_visuals()
+	_setup_perk_visuals()
+	_setup_weapon_rig()
+	_load_permanent_unlocks()
+
+
+func _load_permanent_unlocks() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(UNLOCKS_CONFIG_PATH) == OK:
+		grapple_unlocked = bool(cfg.get_value("unlocks", "grapple", true))
+		double_jump_unlocked = bool(cfg.get_value("unlocks", "double_jump", true))
+	_recharge_air_jump()
+
+
+func _save_permanent_unlocks() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("unlocks", "grapple", grapple_unlocked)
+	cfg.set_value("unlocks", "double_jump", double_jump_unlocked)
+	cfg.save(UNLOCKS_CONFIG_PATH)
+
+
+func set_ability_unlocked(ability_id: String, unlocked: bool) -> void:
+	match ability_id:
+		"grapple":
+			grapple_unlocked = unlocked
+			if not grapple_unlocked:
+				if grapple_mode == GrappleMode.TETHER:
+					_release_grapple(false, false)
+				if _locked_anchor != null and is_instance_valid(_locked_anchor) and _locked_anchor.has_method(&"set_targeted"):
+					_locked_anchor.call(&"set_targeted", false)
+				_locked_anchor = null
+				grapple_using_assist = false
+				grapple_target_in_range = false
+			kinetic_event.emit("GRAPPLE UNLOCKED" if unlocked else "GRAPPLE LOCKED", 0.0, 0.55, global_position)
+		"double_jump":
+			double_jump_unlocked = unlocked
+			_recharge_air_jump()
+			kinetic_event.emit("DOUBLE JUMP UNLOCKED" if unlocked else "DOUBLE JUMP LOCKED", 0.0, 0.55, global_position)
+	_save_permanent_unlocks()
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+	_clear_conjured_slabs()
+	_clear_fx_rings()
+	_clear_tracers()
+
+
+func _setup_perk_visuals() -> void:
+	_echo_ghost = Node3D.new()
+	_echo_ghost.name = "SpatialEchoGhost"
+	_echo_ghost.top_level = true
+	_echo_ghost.visible = false
+	add_child(_echo_ghost)
+
+	var ghost_mat := StandardMaterial3D.new()
+	ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ghost_mat.albedo_color = Color(0.16, 1.0, 0.72, 0.42)
+	ghost_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var cap_mi := MeshInstance3D.new()
+	var cap_m := CapsuleMesh.new()
+	cap_m.radius = 0.36
+	cap_m.height = 1.75
+	cap_mi.mesh = cap_m
+	cap_mi.material_override = ghost_mat
+	cap_mi.position = Vector3(0.0, 0.92, 0.0)
+	_echo_ghost.add_child(cap_mi)
+
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.albedo_color = Color(0.42, 1.0, 0.84, 0.85)
+
+	_echo_ghost_ring = MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.52
+	torus.outer_radius = 0.62
+	torus.rings = 20
+	torus.ring_segments = 8
+	_echo_ghost_ring.mesh = torus
+	_echo_ghost_ring.material_override = ring_mat
+	_echo_ghost_ring.position = Vector3(0.0, 0.95, 0.0)
+	_echo_ghost_ring.rotation_degrees = Vector3(72.0, 0.0, 0.0)
+	_echo_ghost.add_child(_echo_ghost_ring)
+
+
+func _setup_weapon_rig() -> void:
+	if camera == null:
+		return
+	_weapon_rig = Node3D.new()
+	_weapon_rig.name = "WeaponRig"
+	_weapon_rig.position = Vector3(0.32, -0.26, -0.52)
+	camera.add_child(_weapon_rig)
+
+	_weapon_model_paths = {
+		PerkType.PULL_GRAPPLE: "res://assets/models/guns/blaster-c.glb",
+		PerkType.SIDE_DASH: "res://assets/models/guns/blaster-e.glb",
+		PerkType.GREAT_STOMP: "res://assets/models/guns/blaster-l.glb",
+		PerkType.ACCELERATION: "res://assets/models/guns/blaster-o.glb",
+		PerkType.REPULSION_BLAST: "res://assets/models/guns/blaster-g.glb",
+		PerkType.VELOCITY_CONVERTER: "res://assets/models/guns/blaster-a.glb",
+		PerkType.SPATIAL_ECHO: "res://assets/models/guns/blaster-h.glb",
+		PerkType.KINETIC_RICOCHET: "res://assets/models/guns/blaster-f.glb",
+		PerkType.CONCRETE_CONJURE: "res://assets/models/guns/blaster-d.glb",
+	}
+	_weapon_model_scales = {
+		PerkType.PULL_GRAPPLE: 0.72,
+		PerkType.SIDE_DASH: 0.44,
+		PerkType.GREAT_STOMP: 0.72,
+		PerkType.ACCELERATION: 0.76,
+		PerkType.REPULSION_BLAST: 0.62,
+		PerkType.VELOCITY_CONVERTER: 0.60,
+		PerkType.SPATIAL_ECHO: 0.66,
+		PerkType.KINETIC_RICOCHET: 0.50,
+		PerkType.CONCRETE_CONJURE: 0.58,
+	}
+
+	for p_type in _weapon_model_paths.keys():
+		var path: String = _weapon_model_paths[p_type]
+		if ResourceLoader.exists(path):
+			var packed := ResourceLoader.load(path) as PackedScene
+			if packed != null:
+				var inst := packed.instantiate() as Node3D
+				if inst != null:
+					inst.rotation_degrees = Vector3.ZERO
+					var sc: float = float(_weapon_model_scales.get(p_type, 0.62))
+					inst.scale = Vector3.ONE * sc
+					inst.visible = false
+					_weapon_rig.add_child(inst)
+					_weapon_models[p_type] = inst
+
+	_muzzle_flash = MeshInstance3D.new()
+	var fm := SphereMesh.new()
+	fm.radius = 0.085
+	fm.height = 0.17
+	_muzzle_flash.mesh = fm
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.albedo_color = Color(1.0, 0.92, 0.58)
+	_muzzle_flash.material_override = fmat
+	_muzzle_flash.position = Vector3(0.0, 0.04, -0.38)
+	_muzzle_flash.visible = false
+	_weapon_rig.add_child(_muzzle_flash)
+
+	_muzzle_light = OmniLight3D.new()
+	_muzzle_light.light_color = Color(1.0, 0.85, 0.45)
+	_muzzle_light.light_energy = 3.2
+	_muzzle_light.omni_range = 7.5
+	_muzzle_light.position = Vector3(0.0, 0.05, -0.45)
+	_muzzle_light.visible = false
+	_weapon_rig.add_child(_muzzle_light)
+
+
+func _setup_grapple_visuals() -> void:
+	_grapple_root = Node3D.new()
+	_grapple_root.name = "GrappleVisuals"
+	_grapple_root.top_level = true
+	_grapple_root.visible = false
+	add_child(_grapple_root)
+
+	_grapple_mat = StandardMaterial3D.new()
+	_grapple_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_grapple_mat.albedo_color = Color(0.18, 0.90, 1.0)
+
+	_grapple_beam = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.028
+	cyl.bottom_radius = 0.028
+	cyl.height = 1.0
+	cyl.radial_segments = 8
+	_grapple_beam.mesh = cyl
+	_grapple_beam.material_override = _grapple_mat
+	_grapple_root.add_child(_grapple_beam)
+
+	_grapple_anchor = MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.28, 0.28, 0.28)
+	_grapple_anchor.mesh = box
+	_grapple_anchor.material_override = _grapple_mat
+	_grapple_root.add_child(_grapple_anchor)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if console_open:
+		return
+	if reload_active:
+		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			var mm_c := event as InputEventMouseMotion
+			_process_reload_gesture_motion(mm_c.relative)
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("ui_cancel"):
+			_cancel_reload_gesture()
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("throw_weapon"):
+			_cancel_reload_gesture()
+			_throw_active_weapon()
+		elif event.is_action_pressed("perk_next"):
+			_cancel_reload_gesture()
+			_cycle_active_perk(1)
+		elif event.is_action_pressed("melee_kick"):
+			_cancel_reload_gesture()
+			_trigger_melee_kick()
+		elif event.is_action_pressed("activate_perk"):
+			_cancel_reload_gesture()
+		return
+	if dash_slowmo_active:
+		if event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
+			_execute_side_dash(-1)
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("move_right") or event.is_action_pressed("ui_right"):
+			_execute_side_dash(1)
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("ui_cancel"):
+			_cancel_side_dash_slowmo()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if absf(_dash_yaw_remaining) <= 0.001:
+			var mm := event as InputEventMouseMotion
+			rotate_y(-mm.relative.x * mouse_sensitivity)
+			_pitch = clampf(_pitch - mm.relative.y * mouse_sensitivity, deg_to_rad(-88.0), deg_to_rad(88.0))
+			_wpn_sway_x = clampf(_wpn_sway_x - mm.relative.x * 0.00055, -0.045, 0.045)
+			_wpn_sway_y = clampf(_wpn_sway_y + mm.relative.y * 0.00045, -0.035, 0.035)
+	elif event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_mouse_capture_cooldown = 0.16
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_cycle_active_perk(-1)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_cycle_active_perk(1)
+	elif event.is_action_pressed("throw_weapon"):
+		_throw_active_weapon()
+	elif event.is_action_pressed("perk_next"):
+		_cycle_active_perk(1)
+	elif event.is_action_pressed("melee_kick"):
+		_trigger_melee_kick()
+	elif event.is_action_pressed("ui_cancel"):
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("restart"):
+		respawn_at_active()
+	elif event.is_action_pressed("warp_sandbox"):
+		teleport_to_sandbox()
+	elif event.is_action_pressed("warp_course"):
+		teleport_to_course(1)
+	elif event.is_action_pressed("warp_course_2"):
+		teleport_to_course(2)
+	elif event.is_action_pressed("warp_course_3"):
+		teleport_to_course(3)
+
+
+func _surf_vel(v: Vector3) -> Vector3:
+	return Vector3(v.x, 0.0, v.z)
+
+
+func _up_speed(v: Vector3) -> float:
+	return v.y
+
+
+func _set_surf_vel(surf: Vector3) -> void:
+	velocity.x = surf.x
+	velocity.z = surf.z
+
+
+func _set_surf_and_up(surf: Vector3, up_spd: float) -> void:
+	velocity = Vector3(surf.x, up_spd, surf.z)
+
+
+func _look_surf_fwd() -> Vector3:
+	var f := Vector3(-global_basis.z.x, 0.0, -global_basis.z.z)
+	return f.normalized() if f.length_squared() > 0.0004 else Vector3.FORWARD
+
+
+func _physics_process(delta: float) -> void:
+	if console_open:
+		if dash_slowmo_active:
+			_cancel_side_dash_slowmo()
+		return
+
+	if dash_slowmo_active:
+		var elapsed_ms := Time.get_ticks_msec() - _dash_slowmo_start_ms
+		dash_slowmo_ratio = clampf(1.0 - float(elapsed_ms) / float(_dash_slowmo_duration_ms), 0.0, 1.0)
+		if elapsed_ms >= _dash_slowmo_duration_ms:
+			_cancel_side_dash_slowmo()
+
+	if _dash_input_lock_timer > 0.0:
+		_dash_input_lock_timer = maxf(0.0, _dash_input_lock_timer - delta)
+
+	if absf(_dash_yaw_remaining) > 0.0005:
+		var step_mag := minf(absf(_dash_yaw_remaining), _dash_turn_speed * delta)
+		var turn_step := signf(_dash_yaw_remaining) * step_mag
+		rotate_y(turn_step)
+		_dash_yaw_remaining -= turn_step
+
+	if _mouse_capture_cooldown > 0.0:
+		_mouse_capture_cooldown = maxf(0.0, _mouse_capture_cooldown - delta)
+	if _weapon_fire_cd > 0.0:
+		_weapon_fire_cd = maxf(0.0, _weapon_fire_cd - delta)
+	if _kick_cd > 0.0:
+		_kick_cd = maxf(0.0, _kick_cd - delta)
+	if _kick_hitbox_timer > 0.0:
+		_kick_hitbox_timer = maxf(0.0, _kick_hitbox_timer - delta)
+		if not _kick_hit_done:
+			_check_kick_hit()
+	if _damage_invuln_timer > 0.0:
+		_damage_invuln_timer = maxf(0.0, _damage_invuln_timer - delta)
+	if damage_flash > 0.0:
+		damage_flash = maxf(0.0, damage_flash - delta * 2.4)
+	if heal_flash > 0.0:
+		heal_flash = maxf(0.0, heal_flash - delta * 2.6)
+	var di := damage_indicators.size() - 1
+	while di >= 0:
+		var item: Dictionary = damage_indicators[di]
+		var nt: float = float(item["t"]) + delta
+		item["t"] = nt
+		if nt >= float(item["dur"]):
+			damage_indicators.remove_at(di)
+		di -= 1
+	if hitmarker_timer > 0.0:
+		hitmarker_timer = maxf(0.0, hitmarker_timer - delta)
+	var in_combat_now := _is_in_active_combat()
+	if _hp_regen_delay > 0.0:
+		_hp_regen_delay = maxf(0.0, _hp_regen_delay - delta)
+	elif player_hp < player_max_hp and not in_combat_now:
+		player_hp = minf(player_max_hp, player_hp + 24.0 * delta)
+	if in_combat_now:
+		_combat_hud_timer = maxf(_combat_hud_timer, 3.0)
+	elif _combat_hud_timer > 0.0:
+		_combat_hud_timer = maxf(0.0, _combat_hud_timer - delta)
+	var want_hp_hud := (in_combat_now or _combat_hud_timer > 0.0 or player_hp < player_max_hp - 0.5)
+	hp_hud_alpha = move_toward(hp_hud_alpha, 1.0 if want_hp_hud else 0.0, (5.5 if want_hp_hud else 1.8) * delta)
+	if ricochet_timer > 0.0:
+		ricochet_timer = maxf(0.0, ricochet_timer - delta)
+	if _ricochet_wall_suppress_timer > 0.0:
+		_ricochet_wall_suppress_timer = maxf(0.0, _ricochet_wall_suppress_timer - delta)
+
+	_update_echo_history(delta)
+	_update_conjured_slabs(delta)
+	_update_fx_rings(delta)
+	_update_tracers(delta)
+	_update_gun_aim_assist()
+
+	if course_active:
+		course_timer += delta
+
+	if _slide_boost_cd > 0.0:
+		_slide_boost_cd = max(0.0, _slide_boost_cd - delta)
+	if _wall_regrab_timer > 0.0:
+		_wall_regrab_timer = max(0.0, _wall_regrab_timer - delta)
+	if _jump_buffer_timer > 0.0:
+		_jump_buffer_timer = max(0.0, _jump_buffer_timer - delta)
+	if _bounce_grace_timer > 0.0:
+		_bounce_grace_timer = maxf(0.0, _bounce_grace_timer - delta)
+	if _rail_cooldown > 0.0:
+		_rail_cooldown = maxf(0.0, _rail_cooldown - delta)
+	if _grapple_ricochet_cd > 0.0:
+		_grapple_ricochet_cd = maxf(0.0, _grapple_ricochet_cd - delta)
+	if _recent_horiz_timer > 0.0:
+		_recent_horiz_timer = maxf(0.0, _recent_horiz_timer - delta)
+	var cur_hvel_sample := Vector3(velocity.x, 0.0, velocity.z)
+	if cur_hvel_sample.length() >= _recent_horiz_vel.length() or _recent_horiz_timer <= 0.0:
+		_recent_horiz_vel = cur_hvel_sample
+		_recent_horiz_timer = 0.16
+
+	if not Input.is_action_pressed("slide"):
+		_slam_locked_until_release = false
+
+	if Input.is_action_just_pressed("jump"):
+		_jump_buffer_timer = jump_buffer_time
+
+	_update_grapple_targeting_and_input()
+
+	if _active_rail != null:
+		_process_rail_grind(delta)
+		_update_collider_height(delta)
+		_update_state_enum()
+		_update_telemetry_and_visuals(delta)
+		return
+
+	if _is_vaulting:
+		_process_vault(delta)
+		_update_telemetry_and_visuals(delta)
+		return
+
+	var input_vec := _get_input_vector()
+	var wish_dir := global_basis * Vector3(input_vec.x, 0.0, input_vec.y)
+	wish_dir.y = 0.0
+	if wish_dir.length_squared() > 0.0001:
+		wish_dir = wish_dir.normalized()
+
+	var on_floor := is_on_floor() and not _just_launched
+	_just_launched = false
+
+	if not on_floor:
+		_air_time += delta
+		if _air_time > 0.055:
+			_is_sliding = false
+		_pre_land_horiz_vel = Vector3(velocity.x, 0.0, velocity.z)
+		if velocity.y < 0.0:
+			_peak_fall_speed = maxf(_peak_fall_speed, -velocity.y)
+		if _coyote_timer > 0.0:
+			_coyote_timer = maxf(0.0, _coyote_timer - delta)
+	else:
+		if not _was_on_floor and _air_time > 0.055:
+			_on_landed(wish_dir)
+		_recharge_air_jump()
+		_air_time = 0.0
+		_coyote_timer = coyote_time
+
+	if on_floor and _bounce_grace_timer <= 0.0 and not _is_sliding:
+		_peak_fall_speed = 0.0
+		_was_slamming = false
+		_is_slamming = false
+		_slam_time = 0.0
+
+	var jumped_this_frame := false
+	if _jump_buffer_timer > 0.0:
+		if grapple_mode != GrappleMode.NONE:
+			_perform_grapple_release_jump()
+			jumped_this_frame = true
+		elif _is_wallrunning:
+			_perform_wall_kick(wish_dir)
+			jumped_this_frame = true
+		elif on_floor or _coyote_timer > 0.0 or _bounce_grace_timer > 0.0:
+			_perform_jump_or_bounce(wish_dir)
+			jumped_this_frame = true
+		elif double_jump_unlocked and air_jumps_left > 0:
+			_perform_air_double_jump(wish_dir)
+			jumped_this_frame = true
+
+	if not jumped_this_frame:
+		if grapple_mode != GrappleMode.NONE:
+			_process_grapple_movement(delta, wish_dir)
+		elif not on_floor:
+			if _is_wallrunning:
+				_process_wallrun(delta, wish_dir)
+			else:
+				if not _try_start_wallrun(wish_dir):
+					_process_air_movement(delta, wish_dir, input_vec)
+					_try_start_vault(wish_dir)
+					_try_falling_rail_magnet()
+		else:
+			if _is_wallrunning:
+				_end_wallrun()
+			_process_ground_movement(delta, wish_dir, input_vec)
+
+	var cap_now := _effective_speed_cap()
+	var hvel := Vector3(velocity.x, 0.0, velocity.z)
+	if hvel.length() > cap_now:
+		hvel = hvel.normalized() * cap_now
+		velocity.x = hvel.x
+		velocity.z = hvel.z
+
+	floor_snap_length = 0.35 if (on_floor and velocity.y <= 0.1 and not _is_wallrunning and grapple_mode == GrappleMode.NONE) else 0.0
+
+	var pre_move_vel := velocity
+	_was_on_floor = on_floor
+	move_and_slide()
+
+	if speed_cap_override > max_hard_speed:
+		var post_hspd := Vector2(velocity.x, velocity.z).length()
+		var floor_cap := maxf(max_hard_speed, post_hspd + 0.6)
+		if speed_cap_override > floor_cap:
+			speed_cap_override = maxf(floor_cap, speed_cap_override - 5.5 * delta)
+
+	var did_perk_ricochet := false
+	if ricochet_timer > 0.0:
+		did_perk_ricochet = _check_perk_kinetic_ricochet(pre_move_vel)
+
+	if not did_perk_ricochet and grapple_mode != GrappleMode.NONE and _grapple_ricochet_cd <= 0.0:
+		_check_grapple_wall_ricochet(pre_move_vel)
+
+	var void_y := -105.0 if active_course_id == 3 else -185.0
+	if global_position.y < void_y:
+		respawn_at_active()
+
+	_update_collider_height(delta)
+	_update_state_enum()
+	_update_telemetry_and_visuals(delta)
+
+
+func _get_input_vector() -> Vector2:
+	if dash_slowmo_active:
+		return Vector2.ZERO
+	var x := 0.0 if _dash_input_lock_timer > 0.0 else Input.get_axis("move_left", "move_right")
+	var y := Input.get_axis("move_forward", "move_backward")
+	if _dash_input_lock_timer > 0.0:
+		y = minf(y, 0.0)
+	var v := Vector2(x, y)
+	if v.length() > 1.0:
+		v = v.normalized()
+	return v
+
+
+func _on_landed(wish_dir: Vector3) -> void:
+	_bounce_grace_timer = bounce_grace_window
+	var impact_speed := _peak_fall_speed
+
+	if great_stomp_active:
+		great_stomp_active = false
+		_is_slamming = false
+		_was_slamming = false
+		_slam_time = 0.0
+		_peak_fall_speed = 0.0
+		_bounce_grace_timer = 0.0
+		_is_sliding = false
+		_just_launched = true
+		floor_snap_length = 0.0
+		var release_spd := _great_stomp_stored_speed
+		_great_stomp_stored_speed = 0.0
+		var release_dir := _look_surf_fwd()
+		if wish_dir.length_squared() > 0.01:
+			release_dir = release_dir.slerp(wish_dir.normalized(), 0.35).normalized()
+		var out_h_spd := 0.0
+		if release_spd > 1.0:
+			out_h_spd = minf(release_spd + 2.5, maxf(_effective_speed_cap(), release_spd + 2.5))
+			if out_h_spd > max_hard_speed:
+				speed_cap_override = maxf(speed_cap_override, out_h_spd)
+		elif wish_dir.length_squared() > 0.01:
+			out_h_spd = 9.0
+		var carry_h := release_dir * out_h_spd
+		var stomp_jump_y := clampf(22.5 + impact_speed * 0.12, 23.0, 28.5)
+		_set_surf_and_up(carry_h, stomp_jump_y)
+		_recent_horiz_vel = carry_h
+		_recent_horiz_timer = 0.22
+		_cam_land_vel -= 7.2
+		_cam_pitch_kick += 0.085
+		_shake_trauma = clampf(_shake_trauma + 0.58, 0.0, 1.0)
+		_trigger_kinetic_feedback("GREAT STOMP LAUNCH!", 2.5 if release_spd > 1.0 else 0.0, 1.15)
+		_trigger_world_impact(1.35, global_position)
+		return
+
+	if _is_slamming or _was_slamming:
+		_is_slamming = false
+		_slam_time = 0.0
+		var slam_spd := maxf(impact_speed, slam_initial_down_speed)
+		var slam_power := clampf(slam_spd / 24.0, 0.65, 1.55)
+		_cam_land_vel -= slam_power * 6.4
+		_shake_trauma = clampf(_shake_trauma + slam_power * 0.40, 0.0, 1.0)
+		_trigger_world_impact(clampf(0.85 + slam_power * 0.25, 0.85, 1.25), global_position)
+
+		if Input.is_action_pressed("slide") and _jump_buffer_timer <= 0.0 and (_pre_land_horiz_vel.length() > 2.5 or wish_dir.length_squared() > 0.01):
+			_start_slide(wish_dir, true, slam_spd)
+		elif _jump_buffer_timer <= 0.0:
+			kinetic_event.emit("SLAM IMPACT", 0.0, clampf(0.55 + slam_power * 0.25, 0.55, 1.0), global_position)
+		return
+
+	var dip_scale := clampf(impact_speed / 16.0, 0.15, 1.45)
+	_cam_land_vel -= dip_scale * (4.6 - flow_factor * 1.4)
+	_shake_trauma = clampf(_shake_trauma + dip_scale * 0.28, 0.0, 1.0)
+
+	if Input.is_action_pressed("slide") and _jump_buffer_timer <= 0.0 and (impact_speed > 7.5 or _pre_land_horiz_vel.length() > slide_min_speed):
+		_start_slide(wish_dir, true, impact_speed)
+	elif impact_speed > 10.0 and _jump_buffer_timer <= 0.0:
+		_trigger_world_impact(clampf(impact_speed / 22.0, 0.25, 0.75), global_position)
+
+
+func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) -> void:
+	var slide_held := Input.is_action_pressed("slide")
+	var hvel := _surf_vel(velocity)
+	var speed := hvel.length()
+
+	if not _is_sliding:
+		if slide_held and (speed >= slide_min_speed or _get_slope_downhill_factor(wish_dir) > 0.18):
+			_start_slide(wish_dir, false, 0.0)
+			return
+	else:
+		var must_stay_low := _is_ceiling_blocked()
+		if (not slide_held and not must_stay_low) or (speed < 3.6 and _get_slope_downhill_factor(_slide_dir) <= 0.08 and not must_stay_low):
+			_is_sliding = false
+		else:
+			_process_slide_physics(delta, wish_dir, input_vec)
+			return
+
+	if _bounce_grace_timer <= 0.0:
+		_chain_reset_timer += delta
+		if _chain_reset_timer > 0.45:
+			bounce_chain = 0
+
+	var pressing_back := input_vec.y > 0.35
+
+	if wish_dir.length_squared() > 0.001:
+		if speed < flow_threshold:
+			_accel_ramp = minf(1.0, _accel_ramp + delta / heavy_ramp_duration)
+		else:
+			_accel_ramp = 1.0
+
+		var smooth_t := _accel_ramp * _accel_ramp * (3.0 - 2.0 * _accel_ramp)
+		var speed_flow_t := smoothstep(flow_threshold * 0.65, flow_threshold * 1.15, speed)
+		var agility_t := maxf(smooth_t * 0.55, speed_flow_t)
+
+		var effective_accel := lerpf(heavy_start_accel, flow_ground_accel, agility_t)
+
+		if speed <= base_run_speed + 0.25:
+			var alignment := hvel.normalized().dot(wish_dir) if speed > 1.0 else 1.0
+			if pressing_back and alignment < -0.25:
+				hvel = hvel.move_toward(Vector3.ZERO, back_brake_ground * delta)
+			else:
+				var target_vel := wish_dir * base_run_speed
+				hvel = hvel.move_toward(target_vel, effective_accel * delta)
+		else:
+			var current_dir := hvel.normalized()
+			if pressing_back and current_dir.dot(wish_dir) < -0.25:
+				hvel = hvel.move_toward(Vector3.ZERO, back_brake_ground * delta)
+			else:
+				var steer_speed := lerpf(3.5, 6.2, speed_flow_t)
+				var new_dir := current_dir.slerp(wish_dir, clampf(steer_speed * delta, 0.0, 1.0)).normalized()
+				var decay := 0.0 if _bounce_grace_timer > 0.0 else flow_momentum_decay
+				var new_speed := maxf(base_run_speed, speed - decay * delta)
+				hvel = new_dir * new_speed
+	else:
+		_accel_ramp = maxf(0.0, _accel_ramp - delta * 3.8)
+		var stop_friction := lerpf(heavy_friction, 7.2, smoothstep(flow_threshold, overdrive_threshold, speed))
+		if _bounce_grace_timer > 0.0:
+			stop_friction *= 0.15
+		hvel = hvel.move_toward(Vector3.ZERO, stop_friction * delta)
+
+	_set_surf_vel(hvel)
+
+
+func _start_slide(wish_dir: Vector3, from_landing: bool, impact_speed: float) -> void:
+	_is_sliding = true
+	_chain_reset_timer = 0.0
+	var cur_surf := _surf_vel(velocity)
+	var pre_surf := _surf_vel(_pre_land_horiz_vel)
+	var hvel := pre_surf if (from_landing and pre_surf.length() > cur_surf.length()) else cur_surf
+	var speed := hvel.length()
+
+	if speed > 1.5:
+		_slide_dir = hvel.normalized()
+	elif wish_dir.length_squared() > 0.01:
+		_slide_dir = wish_dir.normalized()
+	else:
+		_slide_dir = _look_surf_fwd()
+
+	var bonus := 0.0
+
+	if from_landing and (_was_slamming or impact_speed > 9.5):
+		var conv_rate := slam_fall_conversion if _was_slamming else (bounce_fall_conversion * 0.9)
+		var high_taper := lerpf(1.0, 0.38 if _was_slamming else 0.32, smoothstep(18.0, 36.0, speed))
+		bonus = impact_speed * conv_rate * high_taper
+		speed += bonus
+		bounce_chain += 1
+		max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+		course_max_chain = maxi(course_max_chain, bounce_chain)
+		_trigger_kinetic_feedback(
+			"SLAM SLIDE x%d" % bounce_chain if _was_slamming else "DROP SLIDE",
+			bonus,
+			clampf(0.55 + impact_speed * 0.025, 0.55, 1.0)
+		)
+	elif _slide_boost_cd <= 0.0:
+		_slide_boost_cd = slide_boost_cooldown_time
+		if speed < slide_kick_soft_cap:
+			bonus = minf(slide_kick_speed, slide_kick_soft_cap - speed)
+		else:
+			bonus = 0.20
+		speed += bonus
+		_trigger_kinetic_feedback("POWER SLIDE", bonus, 0.42)
+
+	_set_surf_vel(_slide_dir * speed)
+	_cam_pitch_kick -= 0.045
+	_was_slamming = false
+	_is_slamming = false
+	_slam_time = 0.0
+	_peak_fall_speed = 0.0
+
+
+func _process_slide_physics(delta: float, wish_dir: Vector3, input_vec: Vector2) -> void:
+	var hvel := _surf_vel(velocity)
+	var speed := hvel.length()
+	if speed > 0.5:
+		_slide_dir = hvel.normalized()
+
+	var pressing_back := input_vec.y > 0.35
+
+	if wish_dir.length_squared() > 0.01:
+		if pressing_back and _slide_dir.dot(wish_dir) < -0.25:
+			speed = maxf(0.0, speed - back_brake_ground * delta)
+		else:
+			var perp := wish_dir - _slide_dir * wish_dir.dot(_slide_dir)
+			_slide_dir = (_slide_dir + perp * slide_steer_rate * delta).normalized()
+
+	var floor_n := get_floor_normal()
+	var slope_vec := Vector3.DOWN - floor_n * Vector3.DOWN.dot(floor_n)
+	var slope_sin := slope_vec.length()
+
+	if slope_sin > 0.06:
+		var slope_dir := slope_vec.normalized()
+		var slope_horiz := Vector3(slope_dir.x, 0.0, slope_dir.z)
+		if slope_horiz.length_squared() > 0.001:
+			slope_horiz = slope_horiz.normalized()
+			var align := _slide_dir.dot(slope_horiz)
+			if align > 0.15:
+				var slope_taper := lerpf(1.0, 0.28, smoothstep(15.0, 34.0, speed))
+				var accel := slope_slide_accel * slope_sin * align * slope_taper
+				speed += accel * delta
+				_slide_dir = _slide_dir.slerp(slope_horiz, clampf(2.0 * slope_sin * delta, 0.0, 1.0)).normalized()
+			elif align < -0.15:
+				speed = maxf(0.0, speed - (slide_uphill_friction * slope_sin * absf(align) + slide_flat_friction) * delta)
+			else:
+				speed = maxf(0.0, speed - slide_flat_friction * delta)
+	else:
+		speed = maxf(0.0, speed - slide_flat_friction * delta)
+
+	if _is_ceiling_blocked() and wish_dir.length_squared() > 0.01:
+		speed = maxf(speed, 5.2)
+
+	_set_surf_vel(_slide_dir * speed)
+
+
+func _process_air_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) -> void:
+	if not _is_slamming and not _slam_locked_until_release:
+		var fresh_slam := Input.is_action_just_pressed("slide") and _air_time > 0.10
+		var held_slam := Input.is_action_pressed("slide") and _air_time > 0.22 and velocity.y < 5.0
+		if fresh_slam or held_slam:
+			_is_slamming = true
+			_was_slamming = true
+			_slam_time = 0.0
+			velocity.y = minf(velocity.y, -slam_initial_down_speed)
+			_cam_pitch_kick -= 0.055
+			kinetic_event.emit("GROUND SLAM", 0.0, 0.35, global_position)
+
+	if _is_slamming:
+		_slam_time += delta
+		if great_stomp_active:
+			var stomp_accel := gravity + 88.0 + 125.0 * _slam_time
+			velocity.x = 0.0
+			velocity.z = 0.0
+			velocity.y = maxf(-74.0, velocity.y - stomp_accel * delta)
+			return
+		else:
+			var down_accel := gravity + slam_accel_base + slam_accel_ramp * _slam_time
+			velocity.y = maxf(-slam_max_fall_speed, velocity.y - down_accel * delta)
+	else:
+		velocity.y = maxf(-slam_max_fall_speed, velocity.y - gravity * delta)
+
+	if wish_dir.length_squared() < 0.001:
+		return
+
+	var hvel := Vector3(velocity.x, 0.0, velocity.z)
+	var speed := hvel.length()
+
+	var current_proj := hvel.dot(wish_dir)
+	var add_speed := air_strafe_wish_cap - current_proj
+	if add_speed > 0.0:
+		var accel_speed := minf(air_accel * delta * air_strafe_wish_cap, add_speed)
+		hvel += wish_dir * accel_speed
+
+	var pressing_back := input_vec.y > 0.35
+
+	if speed > 3.0:
+		var cur_dir := hvel.normalized()
+		var align := cur_dir.dot(wish_dir)
+		if pressing_back and align < -0.25:
+			hvel = hvel.move_toward(Vector3.ZERO, back_brake_air * delta)
+		elif align > -0.45:
+			var redirect_rate := lerpf(air_redirect_strength, 3.6, smoothstep(flow_threshold, overdrive_threshold, speed))
+			var steered_dir := cur_dir.slerp(wish_dir, clampf(redirect_rate * delta, 0.0, 1.0)).normalized()
+			hvel = steered_dir * hvel.length()
+	else:
+		hvel = hvel.move_toward(wish_dir * base_run_speed * 0.88, 26.0 * delta)
+
+	velocity.x = hvel.x
+	velocity.z = hvel.z
+
+
+func _recharge_air_jump() -> void:
+	air_jumps_left = air_jumps_max if double_jump_unlocked else 0
+
+
+func _perform_air_double_jump(wish_dir: Vector3) -> void:
+	air_jumps_left = maxi(0, air_jumps_left - 1)
+	_jump_buffer_timer = 0.0
+	_coyote_timer = 0.0
+	_bounce_grace_timer = 0.0
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_slam_time = 0.0
+	_peak_fall_speed = 0.0
+	_just_launched = true
+	floor_snap_length = 0.0
+
+	var hvel := _surf_vel(velocity)
+	var cur_spd := hvel.length()
+	if wish_dir.length_squared() > 0.01:
+		var target_spd := maxf(cur_spd, 12.2)
+		var out_dir := wish_dir if cur_spd < 4.0 else hvel.normalized().slerp(wish_dir, 0.76).normalized()
+		hvel = out_dir * target_spd
+	var new_y := maxf(velocity.y * 0.25 + double_jump_velocity, double_jump_velocity)
+	_set_surf_and_up(hvel, new_y)
+	_recent_horiz_vel = hvel
+	_recent_horiz_timer = 0.20
+	_cam_pitch_kick += 0.042
+	_spawn_fx_ring(global_position + Vector3(0.0, 0.12, 0.0), Vector3.UP, Color(0.24, 0.94, 1.0), 0.26, 2.8)
+	weapon_sfx_requested.emit("weapon_switch", -1.5, 1.45, 0.12)
+	_trigger_kinetic_feedback("AIR JUMP", 0.0, 0.38)
+
+
+func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
+	_jump_buffer_timer = 0.0
+	_coyote_timer = 0.0
+
+	var was_slide_hop := _is_sliding
+	var pre_surf := _surf_vel(_pre_land_horiz_vel)
+	var is_kinetic_bounce := (_bounce_grace_timer > 0.0) and (not _was_on_floor or pre_surf.length() > 6.5)
+	_bounce_grace_timer = 0.0
+
+	if _is_sliding and not _is_ceiling_blocked():
+		_is_sliding = false
+
+	var hvel := _surf_vel(velocity)
+	if is_kinetic_bounce and pre_surf.length() > hvel.length():
+		hvel = pre_surf
+
+	var speed := hvel.length()
+	var dir := wish_dir if wish_dir.length_squared() > 0.01 else (hvel.normalized() if speed > 0.5 else _look_surf_fwd())
+	dir = _surf_vel(dir)
+	if dir.length_squared() > 0.001:
+		dir = dir.normalized()
+
+	var jump_y := jump_velocity
+	var speed_bonus := 0.0
+
+	if is_kinetic_bounce and (speed >= 7.5 or _peak_fall_speed >= 6.5):
+		bounce_chain += 1
+		max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+		course_max_chain = maxi(course_max_chain, bounce_chain)
+		_chain_reset_timer = 0.0
+
+		var bounce_dir := hvel.normalized().slerp(dir, 0.55).normalized() if speed > 1.0 else dir
+
+		if _peak_fall_speed > 6.5:
+			var conv := slam_fall_conversion if _was_slamming else bounce_fall_conversion
+			var high_taper := lerpf(1.0, 0.40 if _was_slamming else 0.35, smoothstep(18.0, 36.0, speed))
+			speed_bonus = _peak_fall_speed * conv * high_taper
+			jump_y = jump_velocity * 1.05
+			speed += speed_bonus
+			var b_lbl := "SLAM BOUNCE x%d" % bounce_chain if _was_slamming else "KINETIC BOUNCE x%d" % bounce_chain
+			_trigger_kinetic_feedback(b_lbl, speed_bonus, clampf(0.48 + _peak_fall_speed * 0.025, 0.48, 0.92))
+		else:
+			if speed < bounce_flat_soft_cap:
+				speed_bonus = minf(bounce_flat_bonus, bounce_flat_soft_cap - speed)
+			speed += speed_bonus
+			_trigger_kinetic_feedback("MOMENTUM HOP x%d" % bounce_chain, speed_bonus, 0.36)
+
+		hvel = bounce_dir * speed
+	elif was_slide_hop:
+		bounce_chain += 1
+		max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+		course_max_chain = maxi(course_max_chain, bounce_chain)
+		_chain_reset_timer = 0.0
+		speed_bonus = 0.30 if speed < bounce_flat_soft_cap else 0.0
+		hvel = (hvel.normalized() if speed > 0.5 else dir) * (speed + speed_bonus)
+		jump_y = jump_velocity * 1.04
+		_trigger_kinetic_feedback("SLIDE HOP x%d" % bounce_chain, speed_bonus, 0.45)
+
+	_set_surf_and_up(hvel, jump_y)
+	_cam_pitch_kick += 0.032
+	_slam_locked_until_release = Input.is_action_pressed("slide")
+	_was_slamming = false
+	_is_slamming = false
+	_slam_time = 0.0
+	_peak_fall_speed = 0.0
+	_air_time = 0.0
+	_accel_ramp = 1.0
+
+
+func _detect_wall_candidate() -> Dictionary:
+	var result := {"found": false, "normal": Vector3.ZERO, "side": 0}
+
+	var left_hit := ray_wall_left.is_colliding() or ray_wall_left_fwd.is_colliding()
+	var right_hit := ray_wall_right.is_colliding() or ray_wall_right_fwd.is_colliding()
+
+	var left_normal := Vector3.ZERO
+	if ray_wall_left.is_colliding():
+		left_normal = ray_wall_left.get_collision_normal()
+	elif ray_wall_left_fwd.is_colliding():
+		left_normal = ray_wall_left_fwd.get_collision_normal()
+
+	var right_normal := Vector3.ZERO
+	if ray_wall_right.is_colliding():
+		right_normal = ray_wall_right.get_collision_normal()
+	elif ray_wall_right_fwd.is_colliding():
+		right_normal = ray_wall_right_fwd.get_collision_normal()
+
+	if left_hit and abs(left_normal.y) < 0.25:
+		result = {"found": true, "normal": left_normal.normalized(), "side": -1}
+	elif right_hit and abs(right_normal.y) < 0.25:
+		result = {"found": true, "normal": right_normal.normalized(), "side": 1}
+	elif velocity.y < -5.5:
+		var space := get_world_3d().direct_space_state
+		var origin := global_position + Vector3(0.0, 1.1, 0.0)
+		var right_v := global_basis.x
+		var fwd_v := -global_basis.z
+		for side_i: int in [-1, 1]:
+			var probe_dir := (right_v * float(side_i) * 0.88 + fwd_v * 0.42).normalized()
+			var q := PhysicsRayQueryParameters3D.create(origin, origin + probe_dir * 1.42, 1)
+			q.collide_with_areas = false
+			q.collide_with_bodies = true
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty():
+				var hn: Vector3 = hit["normal"]
+				if absf(hn.y) < 0.25:
+					result = {"found": true, "normal": hn.normalized(), "side": side_i}
+					break
+
+	return result
+
+
+func _try_start_wallrun(wish_dir: Vector3) -> bool:
+	if ricochet_timer > 0.0 or _ricochet_wall_suppress_timer > 0.0:
+		return false
+	var cand := _detect_wall_candidate()
+	if not cand["found"]:
+		return false
+
+	var wn: Vector3 = cand["normal"]
+	var side: int = cand["side"]
+
+	if _wall_regrab_timer > 0.0 and wn.dot(_last_wall_normal) > 0.78:
+		return false
+
+	var hvel := Vector3(velocity.x, 0.0, velocity.z)
+	if hvel.length() < wallrun_min_speed:
+		return false
+
+	var wall_tangent := wn.cross(Vector3.UP).normalized()
+	var look_fwd := -global_basis.z
+	look_fwd.y = 0.0
+	if look_fwd.length_squared() > 0.001:
+		look_fwd = look_fwd.normalized()
+	if wall_tangent.dot(look_fwd) < 0.0:
+		wall_tangent = -wall_tangent
+
+	if hvel.normalized().dot(wall_tangent) < 0.25 and wish_dir.dot(wall_tangent) < 0.25:
+		return false
+
+	_is_wallrunning = true
+	_recharge_air_jump()
+	_is_sliding = false
+	_was_slamming = false
+	_is_slamming = false
+	_slam_time = 0.0
+	_wall_normal = wn
+	_wall_side_int = side
+	_wall_run_dir = wall_tangent
+	_wall_timer = 0.0
+	_wall_cap_notified = false
+	_chain_reset_timer = 0.0
+
+	var entry_speed := hvel.length()
+	var bonus := 0.0
+	if entry_speed < wallrun_entry_soft_cap:
+		bonus = min(wallrun_entry_boost, wallrun_entry_soft_cap - entry_speed)
+	entry_speed += bonus
+
+	velocity.x = _wall_run_dir.x * entry_speed
+	velocity.z = _wall_run_dir.z * entry_speed
+	velocity.y = clamp(velocity.y * 0.35 + 2.4, 1.4, 5.2)
+
+	_trigger_kinetic_feedback("WALL RUN", bonus, 0.32)
+	return true
+
+
+func _process_wallrun(delta: float, _wish_dir: Vector3) -> void:
+	_wall_timer += delta
+
+	var cand := _detect_wall_candidate()
+	if not cand["found"] or cand["side"] != _wall_side_int:
+		_end_wallrun()
+		return
+
+	_wall_normal = _wall_normal.slerp(cand["normal"], clamp(14.0 * delta, 0.0, 1.0)).normalized()
+	var wall_tangent := _wall_normal.cross(Vector3.UP).normalized()
+	if wall_tangent.dot(_wall_run_dir) < 0.0:
+		wall_tangent = -wall_tangent
+	_wall_run_dir = wall_tangent
+
+	var along_speed := Vector3(velocity.x, 0.0, velocity.z).dot(_wall_run_dir)
+
+	if along_speed < 4.2 or Input.is_action_pressed("slide") or _wall_timer > wallrun_max_duration:
+		_end_wallrun()
+		return
+
+	if _wall_timer <= wallrun_cap_delay:
+		wall_cap_drag = 0.0
+		wall_sweetspot_ratio = 1.0 - (_wall_timer / wallrun_cap_delay)
+	else:
+		wall_sweetspot_ratio = 0.0
+		var over_time := _wall_timer - wallrun_cap_delay
+		wall_cap_drag = clamp(over_time / wallrun_cap_ramp, 0.0, 1.0)
+
+		if along_speed > wallrun_speed_cap:
+			along_speed = move_toward(along_speed, wallrun_speed_cap, wallrun_cap_decel * (0.35 + 0.65 * wall_cap_drag) * delta)
+			if not _wall_cap_notified and wall_cap_drag > 0.15:
+				_wall_cap_notified = true
+				kinetic_event.emit("WALL SPEED CAP", 0.0, 0.25, global_position)
+
+	var wall_stick := -_wall_normal * 2.2
+	velocity.x = _wall_run_dir.x * along_speed + wall_stick.x
+	velocity.z = _wall_run_dir.z * along_speed + wall_stick.z
+
+	var grav_t := clampf(_wall_timer / wallrun_max_duration, 0.0, 1.0)
+	var cur_wall_grav := lerpf(wallrun_gravity_start, wallrun_gravity_end, grav_t * grav_t)
+	velocity.y -= cur_wall_grav * delta
+
+	_wall_step_timer += delta
+	var step_interval := clampf(2.6 / maxf(along_speed, 8.0), 0.13, 0.25)
+	if _wall_step_timer >= step_interval:
+		_wall_step_timer = 0.0
+		footstep_triggered.emit(clampf(along_speed / 16.0, 0.55, 1.0), true)
+
+
+func _perform_wall_kick(wish_dir: Vector3) -> void:
+	_jump_buffer_timer = 0.0
+	var kick_normal := _wall_normal
+	var run_dir := _wall_run_dir
+	var sweet_spot_kick := (_wall_timer <= wallrun_cap_delay + 0.12)
+
+	var cur_speed := Vector3(velocity.x, 0.0, velocity.z).length()
+	var bonus := wall_kick_forward_bonus if sweet_spot_kick else (wall_kick_forward_bonus * 0.45)
+	if cur_speed >= wall_kick_soft_cap:
+		bonus *= 0.25
+
+	var look_fwd := -global_basis.z
+	look_fwd.y = 0.0
+	if look_fwd.length_squared() > 0.001:
+		look_fwd = look_fwd.normalized()
+
+	var launch_fwd := run_dir.slerp(look_fwd, 0.42).normalized()
+	if wish_dir.length_squared() > 0.01 and wish_dir.dot(kick_normal) > 0.0:
+		launch_fwd = launch_fwd.slerp(wish_dir, 0.25).normalized()
+
+	var target_horiz_speed := maxf(cur_speed + bonus, 12.2)
+	var kick_vel := launch_fwd * target_horiz_speed + kick_normal * wall_kick_out
+	var final_h_speed := minf(maxf(cur_speed + bonus, 12.5), _effective_speed_cap())
+	var final_dir := Vector3(kick_vel.x, 0.0, kick_vel.z).normalized()
+
+	velocity.x = final_dir.x * final_h_speed
+	velocity.z = final_dir.z * final_h_speed
+	velocity.y = wall_kick_up
+
+	bounce_chain += 1
+	max_bounce_chain = max(max_bounce_chain, bounce_chain)
+	course_max_chain = max(course_max_chain, bounce_chain)
+	_chain_reset_timer = 0.0
+
+	var label := "WALL KICK x%d" % bounce_chain if sweet_spot_kick else "LATE WALL KICK"
+	_trigger_kinetic_feedback(label, bonus, 0.72 if sweet_spot_kick else 0.45)
+	_end_wallrun()
+
+
+func _end_wallrun() -> void:
+	if _is_wallrunning:
+		_last_wall_normal = _wall_normal
+		_wall_regrab_timer = wall_regrab_cooldown
+	_is_wallrunning = false
+	_wall_side_int = 0
+	_wall_timer = 0.0
+	wall_cap_drag = 0.0
+	wall_sweetspot_ratio = 0.0
+
+
+func _try_start_vault(wish_dir: Vector3) -> void:
+	if _is_wallrunning or velocity.y < -22.0:
+		return
+	var look_fwd := -global_basis.z
+	look_fwd.y = 0.0
+	if look_fwd.length_squared() < 0.001:
+		return
+	look_fwd = look_fwd.normalized()
+	var moving_into := (wish_dir.length_squared() > 0.01 and wish_dir.dot(look_fwd) >= 0.15)
+	var falling_save := (velocity.y < -4.0 and (Input.is_action_pressed("jump") or wish_dir.length_squared() > 0.01))
+	if not moving_into and not falling_save:
+		return
+
+	if ray_mantle_low.is_colliding() and not ray_mantle_high.is_colliding():
+		ray_mantle_down.force_raycast_update()
+		if ray_mantle_down.is_colliding():
+			var top_pt := ray_mantle_down.get_collision_point()
+			var top_n := ray_mantle_down.get_collision_normal()
+			var lift := top_pt.y - global_position.y
+			if top_n.y > 0.72 and lift > 0.25 and lift < 2.15:
+				_begin_vault_to(top_pt, look_fwd)
+				return
+
+	var space := get_world_3d().direct_space_state
+	var probe_dir := wish_dir if wish_dir.length_squared() > 0.01 else look_fwd
+	var chest := global_position + Vector3(0.0, 1.05, 0.0)
+	var q_front := PhysicsRayQueryParameters3D.create(chest, chest + probe_dir * 1.25, 1)
+	q_front.collide_with_areas = false
+	q_front.collide_with_bodies = true
+	var front_hit := space.intersect_ray(q_front)
+	if front_hit.is_empty():
+		return
+	var fn: Vector3 = front_hit["normal"]
+	if absf(fn.y) > 0.38:
+		return
+	var top_probe_xz := (front_hit["position"] as Vector3) + probe_dir * 0.42
+	var top_start := Vector3(top_probe_xz.x, global_position.y + 2.45, top_probe_xz.z)
+	var top_end := Vector3(top_probe_xz.x, global_position.y + 0.20, top_probe_xz.z)
+	var q_top := PhysicsRayQueryParameters3D.create(top_start, top_end, 1)
+	q_top.collide_with_areas = false
+	q_top.collide_with_bodies = true
+	var top_hit := space.intersect_ray(q_top)
+	if top_hit.is_empty():
+		return
+	var top_p: Vector3 = top_hit["position"]
+	var top_norm: Vector3 = top_hit["normal"]
+	var lift_h := top_p.y - global_position.y
+	if top_norm.y > 0.72 and lift_h > 0.25 and lift_h < 2.25:
+		var q_head := PhysicsRayQueryParameters3D.create(top_p + Vector3(0.0, 0.25, 0.0), top_p + Vector3(0.0, 1.85, 0.0), 1)
+		q_head.collide_with_areas = false
+		q_head.collide_with_bodies = true
+		if space.intersect_ray(q_head).is_empty():
+			_begin_vault_to(top_p, probe_dir)
+
+
+func _begin_vault_to(top_pt: Vector3, fwd_dir: Vector3) -> void:
+	_is_vaulting = true
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_slam_time = 0.0
+	_recharge_air_jump()
+	_vault_timer = 0.0
+	_vault_start = global_position
+	_vault_target = Vector3(top_pt.x, top_pt.y + 0.14, top_pt.z)
+	var hvel := Vector3(velocity.x, 0.0, velocity.z)
+	var carry_speed := maxf(hvel.length() * 0.94, 9.2)
+	_vault_carry_vel = fwd_dir.normalized() * carry_speed
+	_trigger_kinetic_feedback("LEDGE SAVE", 0.0, 0.34)
+
+
+func _try_falling_rail_magnet() -> void:
+	if _active_rail != null or _rail_cooldown > 0.0 or velocity.y > -5.5:
+		return
+	var p_mid := global_position + Vector3(0.0, 0.9, 0.0)
+	var best_rail: GrindRail = null
+	var best_d := 2.45
+	for n in get_tree().get_nodes_in_group(&"grind_rails"):
+		var r := n as GrindRail
+		if r == null or r.get_rail_length() < 0.5:
+			continue
+		var off := r.get_closest_offset_world(p_mid)
+		var rp := r.sample_world_pos(off)
+		var d := p_mid.distance_to(rp)
+		if d < best_d:
+			best_d = d
+			best_rail = r
+	if best_rail != null:
+		try_attach_rail(best_rail)
+
+
+func _process_vault(delta: float) -> void:
+	var vault_duration := 0.15
+	_vault_timer += delta
+	var t := clampf(_vault_timer / vault_duration, 0.0, 1.0)
+	var ease_t := 1.0 - pow(1.0 - t, 3.0)
+	var pos := _vault_start.lerp(_vault_target, ease_t)
+	pos.y += sin(t * PI) * 0.18
+	global_position = pos
+	velocity = _vault_carry_vel
+
+	if t >= 1.0:
+		_is_vaulting = false
+		velocity = _vault_carry_vel + Vector3(0.0, 1.2, 0.0)
+
+
+func try_attach_rail(rail: GrindRail) -> void:
+	if _active_rail != null or _rail_cooldown > 0.0 or rail == null:
+		return
+	if rail.get_rail_length() < 0.5:
+		return
+
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	_slam_time = 0.0
+	_is_vaulting = false
+
+	_active_rail = rail
+	_recharge_air_jump()
+	_rail_offset = rail.get_closest_offset_world(global_position + collider.position)
+
+	var tangent := rail.sample_world_tangent(_rail_offset)
+	var ref_dir := velocity if velocity.length() > 1.5 else _look_surf_fwd()
+	_rail_dir = 1.0 if tangent.dot(ref_dir) >= 0.0 else -1.0
+
+	var incoming_3d := maxf(velocity.length(), _recent_horiz_vel.length())
+	_rail_speed = clampf(maxf(incoming_3d, rail_min_speed), rail_min_speed, _effective_speed_cap())
+	_rail_bank_roll = 0.0
+	bounce_chain += 1
+	max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+	course_max_chain = maxi(course_max_chain, bounce_chain)
+	_chain_reset_timer = 0.0
+
+	_trigger_kinetic_feedback("RAIL GRIND x%d" % bounce_chain, 0.0, 0.45)
+
+
+func _process_rail_grind(delta: float) -> void:
+	if _active_rail == null:
+		return
+
+	var total_len := _active_rail.get_rail_length()
+	var t_now := _active_rail.sample_world_tangent(_rail_offset) * _rail_dir
+
+	if t_now.y < -0.06:
+		_rail_speed = minf(_effective_speed_cap(), _rail_speed + absf(t_now.y) * rail_down_accel * delta)
+
+	if _jump_buffer_timer > 0.0:
+		_jump_buffer_timer = 0.0
+		var launch_spd := minf(_rail_speed + rail_jump_bonus, _effective_speed_cap())
+		velocity = t_now * launch_spd
+		velocity.y = maxf(velocity.y + jump_velocity * 0.82, jump_velocity * 0.95)
+		_detach_rail()
+		_trigger_kinetic_feedback("RAIL JUMP", rail_jump_bonus, 0.55)
+		return
+
+	if Input.is_action_just_pressed("slide"):
+		velocity = t_now * _rail_speed
+		_detach_rail()
+		return
+
+	_rail_offset += _rail_dir * _rail_speed * delta
+	if _rail_offset <= 0.0 or _rail_offset >= total_len:
+		var end_offset := clampf(_rail_offset, 0.0, total_len)
+		var end_t := _active_rail.sample_world_tangent(end_offset) * _rail_dir
+		global_position = _active_rail.sample_world_pos(end_offset) + Vector3(0.0, 0.22, 0.0)
+		velocity = end_t * _rail_speed
+		if end_t.y > -0.25:
+			velocity.y = maxf(velocity.y, 2.2)
+		_detach_rail()
+		return
+
+	var t_next := _active_rail.sample_world_tangent(_rail_offset) * _rail_dir
+	var turn_cross_y := t_now.cross(t_next).y
+	var target_bank := clampf(turn_cross_y * 16.0, -deg_to_rad(18.0), deg_to_rad(18.0))
+	_rail_bank_roll = lerpf(_rail_bank_roll, target_bank, clampf(10.0 * delta, 0.0, 1.0))
+
+	var rail_pos := _active_rail.sample_world_pos(_rail_offset)
+	var target_pos := rail_pos + Vector3(0.0, 0.22, 0.0)
+	global_position = global_position.lerp(target_pos, clampf(26.0 * delta, 0.0, 1.0))
+	velocity = t_next * _rail_speed
+	_recent_horiz_vel = Vector3(velocity.x, 0.0, velocity.z)
+	_recent_horiz_timer = 0.16
+
+
+func _detach_rail() -> void:
+	_active_rail = null
+	_rail_cooldown = rail_regrab_cooldown
+	_rail_bank_roll = 0.0
+
+
+func _find_aim_assist_anchor() -> Node3D:
+	var anchors := get_tree().get_nodes_in_group(&"grapple_anchors")
+	if anchors.is_empty():
+		return null
+
+	var origin := camera.global_position
+	var cam_fwd := (-camera.global_basis.z).normalized()
+	var space := get_world_3d().direct_space_state
+
+	var best_anchor: Node3D = null
+	var best_score: float = INF
+
+	var falling_assist := (not is_on_floor() and velocity.y < -9.0)
+	for node in anchors:
+		var anchor := node as Node3D
+		if anchor == null or not anchor.is_inside_tree() or not anchor.has_method(&"get_anchor_point"):
+			continue
+
+		var pt: Vector3 = anchor.call(&"get_anchor_point")
+		var to_pt := pt - origin
+		var dist := to_pt.length()
+		var max_r: float = float(anchor.get(&"assist_max_range")) + (12.0 if falling_assist else 0.0)
+		if dist < 2.2 or dist > max_r:
+			continue
+
+		var dir := to_pt / dist
+		var cone_deg: float = float(anchor.get(&"assist_cone_deg")) + (12.0 if falling_assist else 0.0)
+		var cos_limit := cos(deg_to_rad(cone_deg))
+		var dot_val := cam_fwd.dot(dir)
+		if dot_val < cos_limit:
+			continue
+
+		var query := PhysicsRayQueryParameters3D.create(origin, pt, 1)
+		query.collide_with_areas = false
+		query.collide_with_bodies = true
+		var los := space.intersect_ray(query)
+		if not los.is_empty():
+			var hit_col: Object = los["collider"]
+			var hit_pos: Vector3 = los["position"]
+			if hit_col != anchor and hit_pos.distance_to(pt) > 1.85:
+				continue
+
+		var score := dist * (0.65 if anchor is WeaponProjectile else 1.0)
+		if score < best_score:
+			best_score = score
+			best_anchor = anchor
+
+	return best_anchor
+
+
+func _update_grapple_targeting_and_input() -> void:
+	var raw_anchor := _find_aim_assist_anchor()
+	var assist_anchor: Node3D = raw_anchor if grapple_unlocked else null
+
+	if _locked_anchor != assist_anchor:
+		if _locked_anchor != null and is_instance_valid(_locked_anchor) and _locked_anchor.has_method(&"set_targeted"):
+			_locked_anchor.call(&"set_targeted", false)
+		_locked_anchor = assist_anchor
+		if _locked_anchor != null and _locked_anchor.has_method(&"set_targeted"):
+			_locked_anchor.call(&"set_targeted", true)
+
+	var has_target := false
+	var resolved_pos := Vector3.ZERO
+
+	if assist_anchor != null:
+		has_target = true
+		resolved_pos = assist_anchor.call(&"get_anchor_point")
+		grapple_using_assist = true
+		grapple_target_pos = resolved_pos
+		grapple_target_in_range = true
+		grapple_target_dist = camera.global_position.distance_to(resolved_pos)
+	else:
+		grapple_using_assist = false
+		grapple_target_in_range = false
+		grapple_target_dist = 0.0
+
+	var perk_has_anchor := raw_anchor != null
+	var perk_anchor_pos: Vector3 = raw_anchor.call(&"get_anchor_point") if perk_has_anchor else Vector3.ZERO
+
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if grapple_mode != GrappleMode.NONE:
+			_release_grapple()
+		return
+
+	if grapple_mode == GrappleMode.TETHER and (not grapple_unlocked or not Input.is_action_pressed("grapple_tether")):
+		_release_grapple(false, true)
+	elif grapple_mode == GrappleMode.PULL and not Input.is_action_pressed("activate_perk") and _grapple_time >= _pull_grapple_min_hold:
+		_release_grapple(false, true)
+
+	if _mouse_capture_cooldown <= 0.0 and not reload_active:
+		if Input.is_action_just_pressed("activate_perk"):
+			if dash_slowmo_active:
+				_cancel_side_dash_slowmo()
+			elif not perks.is_empty():
+				_try_use_active_perk(perk_has_anchor, perk_anchor_pos)
+
+		if not perks.is_empty():
+			var idx := clampi(active_perk_index, 0, perks.size() - 1)
+			var p_type: int = int(perks[idx]["type"])
+			var is_drawn := bool(perks[idx]["gun_drawn"])
+			var has_ammo := int(perks[idx]["ammo"]) > 0
+			var wants_fire := Input.is_action_pressed("use_perk") if (is_drawn and is_gun_auto(p_type) and has_ammo) else Input.is_action_just_pressed("use_perk")
+			if wants_fire:
+				if dash_slowmo_active:
+					_cancel_side_dash_slowmo()
+				elif _weapon_fire_cd <= 0.0:
+					_try_fire_active_weapon()
+
+	if _mouse_capture_cooldown <= 0.0 and Input.is_action_just_pressed("grapple_tether"):
+		if not grapple_unlocked:
+			kinetic_event.emit("GRAPPLE LOCKED", 0.0, 0.25, global_position)
+		elif dash_slowmo_active:
+			_cancel_side_dash_slowmo()
+		elif has_target:
+			_start_grapple(resolved_pos, assist_anchor)
+
+
+func _start_grapple(hit_pos: Vector3, anchor_node: Node3D = null) -> void:
+	var was_on_rail := _active_rail != null
+	if was_on_rail:
+		_detach_rail()
+	_end_wallrun()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	_slam_time = 0.0
+
+	grapple_mode = GrappleMode.TETHER
+	_recharge_air_jump()
+	grapple_point = hit_pos
+	_tether_track_node = anchor_node if (anchor_node is WeaponProjectile) else null
+	_grapple_time = 0.0
+	var center_pos := global_position + Vector3(0.0, 1.0, 0.0)
+	var dist := center_pos.distance_to(hit_pos)
+	_grapple_rope_len = clampf(dist, 3.5, maxf(grapple_max_range, 78.0))
+	floor_snap_length = 0.0
+
+	var entry_spd := maxf(velocity.length(), _recent_horiz_vel.length())
+	_grapple_entry_speed = clampf(maxf(entry_spd, grapple_swing_target_speed), grapple_swing_target_speed, _effective_speed_cap())
+
+	if is_on_floor() or was_on_rail:
+		_set_surf_and_up(_surf_vel(velocity), maxf(_up_speed(velocity), 4.6))
+	var hvel := _surf_vel(velocity)
+	if hvel.length() < 10.0:
+		var boost_dir := _look_surf_fwd()
+		_set_surf_vel(hvel.lerp(boost_dir * 11.5, 0.45))
+
+	var lbl := "ANCHOR TETHER" if grapple_using_assist else "TETHER LINE"
+	if _tether_track_node != null:
+		var wp := _tether_track_node as WeaponProjectile
+		lbl = "ORB TETHER!" if (wp != null and wp.kind == WeaponProjectile.ProjKind.GRAV_ORB) else "ROCKET TETHER!"
+	_trigger_kinetic_feedback(lbl, 0.0, 0.45 if _tether_track_node != null else 0.35)
+
+
+func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
+	_grapple_time += delta
+	if _tether_track_node != null:
+		if is_instance_valid(_tether_track_node):
+			grapple_point = _tether_track_node.global_position
+		else:
+			_tether_track_node = null
+			_release_grapple(true, true)
+			return
+
+	var center_pos := global_position + Vector3(0.0, 1.0, 0.0)
+	var to_anchor := grapple_point - center_pos
+	var dist := to_anchor.length()
+
+	if grapple_mode == GrappleMode.PULL:
+		if dist < 2.6 or _grapple_time > 1.65 or dist > grapple_max_range + 22.0:
+			velocity.y = maxf(velocity.y, 8.2)
+			_release_grapple(false, false)
+			return
+		var pull_dir := to_anchor / dist
+		var target_pull := maxf(40.0, _effective_speed_cap())
+		_pull_grapple_speed = move_toward(_pull_grapple_speed, target_pull, 52.0 * delta)
+		velocity = pull_dir * _pull_grapple_speed + Vector3(0.0, 1.4, 0.0)
+		return
+
+	if dist < 0.05 or dist > grapple_max_range + 26.0:
+		_release_grapple(false, false)
+		return
+
+	var dir_to_anchor := to_anchor / dist
+	var radial_out := -dir_to_anchor
+
+	var target_len := grapple_ideal_rope_len
+	if dist < target_len:
+		_grapple_rope_len = maxf(3.5, minf(_grapple_rope_len, dist))
+	elif _grapple_rope_len > target_len:
+		_grapple_rope_len = move_toward(_grapple_rope_len, target_len, grapple_reel_speed * delta)
+
+	velocity.y -= gravity * 0.78 * delta
+
+	if wish_dir.length_squared() > 0.01:
+		var tang_wish := wish_dir - radial_out * wish_dir.dot(radial_out)
+		if tang_wish.length_squared() > 0.001:
+			velocity += tang_wish.normalized() * grapple_tether_steer_accel * delta
+
+	if dist >= _grapple_rope_len:
+		var out_speed := velocity.dot(radial_out)
+		if out_speed > 0.0:
+			velocity -= radial_out * out_speed
+		var stretch := minf(dist - _grapple_rope_len, 4.5)
+		velocity += dir_to_anchor * (stretch * 12.0) * delta
+
+	var swing_ceiling := maxf(grapple_swing_max_speed, _grapple_entry_speed)
+	var spd := velocity.length()
+	if spd > 1.0:
+		if spd < grapple_swing_target_speed:
+			var assisted := move_toward(spd, grapple_swing_target_speed, 16.0 * delta)
+			velocity = (velocity / spd) * assisted
+		elif spd > swing_ceiling:
+			var damped := move_toward(spd, swing_ceiling, 16.0 * delta)
+			velocity = (velocity / spd) * damped
+
+
+func _perform_grapple_release_jump() -> void:
+	_jump_buffer_timer = 0.0
+	_release_grapple(true, true)
+
+
+func _release_grapple(with_jump_boost: bool = false, shape_arc: bool = false) -> void:
+	var was_active := (grapple_mode != GrappleMode.NONE)
+	var held_time := _grapple_time
+	var stored_entry := _grapple_entry_speed
+	grapple_mode = GrappleMode.NONE
+	_tether_track_node = null
+	_grapple_time = 0.0
+
+	if not was_active or not shape_arc or held_time < 0.06:
+		return
+
+	var hvel := _surf_vel(velocity)
+	var hspd := hvel.length()
+	var hdir := hvel.normalized() if hspd > 0.5 else _look_surf_fwd()
+	var up_spd := _up_speed(velocity)
+
+	var release_cap := maxf(grapple_swing_max_speed, stored_entry)
+	if hspd > release_cap:
+		hvel = hdir * lerpf(hspd, release_cap, 0.5)
+
+	if with_jump_boost:
+		up_spd = clampf(maxf(up_spd + 3.0, 8.5), 7.2, 11.4)
+		_trigger_kinetic_feedback("TETHER LAUNCH", 0.0, 0.55)
+	else:
+		if up_spd > 0.0:
+			up_spd = clampf(up_spd, 4.2, 10.4)
+		else:
+			up_spd = maxf(up_spd, -7.5)
+	_set_surf_and_up(hvel, up_spd)
+
+
+func _check_grapple_wall_ricochet(pre_vel: Vector3) -> void:
+	var count := get_slide_collision_count()
+	if count <= 0:
+		return
+	var pre_speed := pre_vel.length()
+	if pre_speed < 6.0:
+		return
+
+	for i in range(count):
+		var col := get_slide_collision(i)
+		var wn := col.get_normal()
+		if absf(wn.dot(up_direction)) < 0.62:
+			var pre_dir := pre_vel / pre_speed
+			if pre_dir.dot(wn) < -0.15:
+				var reflected := pre_vel.bounce(wn)
+				var look_dir := -camera.global_basis.z
+				if look_dir.dot(wn) < 0.25:
+					look_dir = (look_dir - wn * (look_dir.dot(wn) - 0.25)).normalized()
+				var out_dir := reflected.normalized().slerp(look_dir, 0.35).normalized()
+
+				var out_speed := clampf(maxf(pre_speed + grapple_ricochet_bonus, 14.5), 14.5, _effective_speed_cap())
+				var new_vel := out_dir * out_speed
+				var new_up := _up_speed(new_vel)
+				if new_up < 8.2:
+					new_vel += up_direction * (8.2 - new_up)
+				velocity = new_vel
+
+				var center_pos := global_position + Vector3(0.0, 1.0, 0.0)
+				_grapple_rope_len = clampf(center_pos.distance_to(grapple_point) + 1.5, 3.0, maxf(grapple_max_range, 62.0))
+
+				_grapple_ricochet_cd = 0.24
+				bounce_chain += 1
+				max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+				course_max_chain = maxi(course_max_chain, bounce_chain)
+				_chain_reset_timer = 0.0
+				_trigger_kinetic_feedback("GRAPPLE RICOCHET x%d" % bounce_chain, grapple_ricochet_bonus, 0.92)
+				_trigger_world_impact(1.1, col.get_position())
+				return
+
+
+func _update_grapple_visuals() -> void:
+	if _grapple_root == null:
+		return
+	if grapple_mode == GrappleMode.NONE:
+		_grapple_root.visible = false
+		return
+
+	_grapple_root.visible = true
+	_grapple_mat.albedo_color = Color(0.18, 0.94, 1.0) if grapple_mode == GrappleMode.PULL else Color(1.0, 0.76, 0.22)
+
+	var hand_pos := camera.global_position + camera.global_basis * Vector3(0.32, -0.24, -0.45)
+	var diff := grapple_point - hand_pos
+	var dist := diff.length()
+	if dist < 0.05:
+		_grapple_root.visible = false
+		return
+
+	var dir := diff / dist
+	var up_ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var right := up_ref.cross(dir).normalized()
+	var fwd := dir.cross(right).normalized()
+
+	_grapple_beam.global_position = (hand_pos + grapple_point) * 0.5
+	_grapple_beam.global_basis = Basis(right, dir, fwd)
+	_grapple_beam.scale = Vector3(1.0, dist, 1.0)
+	_grapple_anchor.global_position = grapple_point
+
+
+func apply_speed_arrestor(min_exit_speed: float, max_exit_speed: float) -> void:
+	speed_cap_override = max_hard_speed
+	var hvel := _surf_vel(velocity)
+	var spd := hvel.length()
+	var target_spd := spd
+	if spd > min_exit_speed:
+		var t := clampf((spd - min_exit_speed) / 40.0, 0.0, 1.0)
+		target_spd = lerpf(min_exit_speed, max_exit_speed, t)
+		var damped := hvel.normalized() * target_spd
+		_set_surf_vel(damped)
+		_recent_horiz_vel = damped
+		_recent_horiz_timer = 0.16
+	if _active_rail != null and _rail_speed > max_exit_speed:
+		var rt := clampf((_rail_speed - min_exit_speed) / 40.0, 0.0, 1.0)
+		_rail_speed = maxf(rail_min_speed, lerpf(min_exit_speed, max_exit_speed, rt))
+	velocity.y = minf(velocity.y, 4.0)
+	_trigger_kinetic_feedback("SPEED ARRESTED -> %.0f M/S" % target_spd, 0.0, 0.45)
+
+
+func apply_bounce_pad(launch_dir: Vector3, base_impulse: float, preserve_ratio: float, pad_pos: Vector3) -> void:
+	_end_wallrun()
+	_release_grapple()
+	_recharge_air_jump()
+	if _active_rail != null:
+		_detach_rail()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_slam_time = 0.0
+	slam_factor = 0.0
+	_slam_locked_until_release = Input.is_action_pressed("slide")
+	slide_factor = 0.0
+	_air_time = 0.20
+	_peak_fall_speed = 0.0
+	_just_launched = true
+	floor_snap_length = 0.0
+
+	var dir := launch_dir.normalized()
+
+	var cur_hvel := Vector3(velocity.x, 0.0, velocity.z)
+	var stored_hvel := _recent_horiz_vel if _recent_horiz_vel.length() > cur_hvel.length() else cur_hvel
+	var incoming_speed := stored_hvel.length()
+
+	var pad_h := Vector3(dir.x, 0.0, dir.z)
+	var pad_h_len := pad_h.length()
+	var pad_h_dir := pad_h.normalized() if pad_h_len > 0.01 else Vector3.ZERO
+	var pad_h_impulse := base_impulse * pad_h_len
+
+	var out_h_dir := pad_h_dir
+	if incoming_speed > 1.5:
+		var in_dir := stored_hvel.normalized()
+		if pad_h_len > 0.01:
+			var align := in_dir.dot(pad_h_dir)
+			var blend := lerpf(0.35, 0.65, clampf(1.0 - preserve_ratio * 0.4, 0.0, 1.0))
+			if align < -0.15:
+				blend = 0.85
+			out_h_dir = in_dir.slerp(pad_h_dir, blend).normalized()
+		else:
+			out_h_dir = in_dir
+	elif pad_h_len <= 0.01:
+		var look_fwd := -global_basis.z
+		look_fwd.y = 0.0
+		out_h_dir = look_fwd.normalized() if look_fwd.length_squared() > 0.001 else Vector3.FORWARD
+
+	var momentum_carry := incoming_speed * (1.0 + preserve_ratio * 0.02)
+	var pad_boost_floor := pad_h_impulse + incoming_speed * preserve_ratio * 0.25
+	var out_h_speed := minf(maxf(momentum_carry, pad_boost_floor), _effective_speed_cap())
+	var out_y := maxf(dir.y * base_impulse, base_impulse * 0.52)
+
+	velocity = Vector3(out_h_dir.x * out_h_speed, out_y, out_h_dir.z * out_h_speed)
+	_recent_horiz_vel = Vector3(velocity.x, 0.0, velocity.z)
+	_recent_horiz_timer = 0.18
+
+	bounce_chain += 1
+	max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+	course_max_chain = maxi(course_max_chain, bounce_chain)
+	_chain_reset_timer = 0.0
+
+	var gain := maxf(0.0, out_h_speed - incoming_speed)
+	_trigger_kinetic_feedback("KINETIC PAD x%d" % bounce_chain, gain, 0.85)
+	_trigger_world_impact(1.0, pad_pos)
+
+
+func notify_checkpoint(
+	cp_index: int,
+	cp_total: int,
+	spawn_xform: Transform3D,
+	is_start: bool,
+	is_finish: bool,
+	course_id: int = 1,
+	course_title: String = "COURSE 1"
+) -> void:
+	total_checkpoints = cp_total
+	if is_start:
+		clear_perks()
+		player_hp = player_max_hp
+		get_tree().call_group(&"perk_pickups", &"reset_pickup")
+		get_tree().call_group(&"kinetic_enemies", &"reset_enemy")
+		get_tree().call_group(&"arena_barriers", &"reset_barrier")
+		get_tree().call_group(&"arena_triggers", &"reset_trigger")
+		for proj in get_tree().get_nodes_in_group(&"weapon_projectiles"):
+			if is_instance_valid(proj):
+				proj.queue_free()
+		for eproj in get_tree().get_nodes_in_group(&"enemy_projectiles"):
+			if is_instance_valid(eproj):
+				eproj.queue_free()
+		active_course_id = course_id
+		course_best_time = course_best_times.get(course_id, -1.0)
+		course_active = true
+		course_timer = 0.0
+		current_checkpoint = 0
+		peak_speed = horiz_speed
+		max_bounce_chain = bounce_chain
+		course_peak_speed = horiz_speed
+		course_max_chain = bounce_chain
+		_speed_window_a = horiz_speed
+		_speed_window_b = horiz_speed
+		active_respawn = spawn_xform
+		current_zone = course_title
+		zone_changed.emit(current_zone)
+		course_started.emit()
+		_trigger_kinetic_feedback(course_title + " START", 0.0, 0.55)
+	elif is_finish:
+		if course_active and active_course_id == course_id:
+			course_active = false
+			var prev_best: float = course_best_times.get(course_id, -1.0)
+			if prev_best < 0.0 or course_timer < prev_best:
+				course_best_times[course_id] = course_timer
+			course_best_time = course_best_times[course_id]
+			course_finished.emit(course_timer, course_peak_speed, course_max_chain)
+			_trigger_kinetic_feedback("COURSE COMPLETE!", 0.0, 1.0)
+	else:
+		if active_course_id == course_id and cp_index > current_checkpoint:
+			current_checkpoint = cp_index
+			active_respawn = spawn_xform
+			if course_id == 3 and (cp_index == 1 or cp_index == 3) and not perks.is_empty():
+				clear_perks()
+			course_checkpoint.emit(cp_index, cp_total, course_timer, horiz_speed)
+			_trigger_kinetic_feedback("CHECKPOINT %d/%d" % [cp_index, cp_total], 0.0, 0.45)
+
+
+func respawn_at_active() -> void:
+	_cancel_side_dash_slowmo()
+	_cancel_reload_gesture()
+	global_transform = active_respawn
+	velocity = Vector3.ZERO
+	player_hp = player_max_hp
+	damage_flash = 0.0
+	heal_flash = 0.0
+	_combat_hud_timer = 0.0
+	hp_hud_alpha = 0.0
+	damage_indicators.clear()
+	_recharge_air_jump()
+	_hp_regen_delay = 0.0
+	_just_launched = false
+	_end_wallrun()
+	_release_grapple()
+	if _active_rail != null:
+		_detach_rail()
+	_is_sliding = false
+	_is_vaulting = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_dash_yaw_remaining = 0.0
+	_dash_turn_speed = 0.0
+	_dash_input_lock_timer = 0.0
+	ricochet_timer = 0.0
+	_ricochet_wall_suppress_timer = 0.0
+	_echo_history.clear()
+	_echo_clock = 0.0
+	_echo_sample_accum = 0.0
+	echo_ready = false
+	_clear_conjured_slabs()
+	speed_cap_override = max_hard_speed
+	_slam_time = 0.0
+	_peak_fall_speed = 0.0
+	_air_time = 0.0
+	_accel_ramp = 0.0
+	bounce_chain = 0
+	_pitch = 0.0
+	_recent_horiz_vel = Vector3.ZERO
+	_recent_horiz_timer = 0.0
+	_speed_window_a = 0.0
+	_speed_window_b = 0.0
+	if not course_active or current_checkpoint <= 0:
+		peak_speed = 0.0
+		max_bounce_chain = 0
+		course_timer = 0.0
+		course_peak_speed = 0.0
+		course_max_chain = 0
+	if course_active or current_zone.begins_with("COURSE"):
+		clear_perks()
+	get_tree().call_group(&"perk_pickups", &"reset_pickup")
+	get_tree().call_group(&"kinetic_enemies", &"reset_enemy")
+	get_tree().call_group(&"arena_barriers", &"reset_barrier")
+	get_tree().call_group(&"arena_triggers", &"reset_trigger")
+	for proj in get_tree().get_nodes_in_group(&"weapon_projectiles"):
+		if is_instance_valid(proj):
+			proj.queue_free()
+	for eproj in get_tree().get_nodes_in_group(&"enemy_projectiles"):
+		if is_instance_valid(eproj):
+			eproj.queue_free()
+
+
+func teleport_to_location(pos: Vector3, yaw_deg: float, zone_label: String, is_course_zone: bool = false, course_id: int = 1) -> void:
+	_cancel_side_dash_slowmo()
+	var xform := Transform3D(Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), 0.0)), pos)
+	active_respawn = xform
+	course_active = false
+	current_checkpoint = -1
+	if is_course_zone:
+		active_course_id = course_id
+		course_best_time = course_best_times.get(course_id, -1.0)
+	current_zone = zone_label
+	zone_changed.emit(current_zone)
+	respawn_at_active()
+	_trigger_kinetic_feedback("TP // " + zone_label, 0.0, 0.40)
+
+
+func _effective_speed_cap() -> float:
+	return maxf(max_hard_speed, speed_cap_override)
+
+
+static func get_perk_name(perk_type: int) -> String:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return "PULL GRAPPLE"
+		PerkType.SIDE_DASH:
+			return "SIDE DASH"
+		PerkType.GREAT_STOMP:
+			return "GREAT STOMP"
+		PerkType.ACCELERATION:
+			return "ACCELERATION"
+		PerkType.REPULSION_BLAST:
+			return "REPULSION BLAST"
+		PerkType.VELOCITY_CONVERTER:
+			return "VELOCITY CONVERTER"
+		PerkType.SPATIAL_ECHO:
+			return "SPATIAL ECHO"
+		PerkType.KINETIC_RICOCHET:
+			return "KINETIC RICOCHET"
+		PerkType.CONCRETE_CONJURE:
+			return "CONCRETE CONJURE"
+		_:
+			return "PERK"
+
+
+static func get_perk_subtitle(perk_type: int) -> String:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return "[SHIFT] Zip-Pull  |  [LMB] Vortex SMG (36x4)"
+		PerkType.SIDE_DASH:
+			return "[SHIFT] 90° Dash  |  [LMB] Bolt Sniper (1x5)"
+		PerkType.GREAT_STOMP:
+			return "[SHIFT] Super Stomp  |  [LMB] Kinetic Shotgun (2x4)"
+		PerkType.ACCELERATION:
+			return "[SHIFT] +10 m/s  |  [LMB] Grapple Rocket (1-Shot)"
+		PerkType.REPULSION_BLAST:
+			return "[SHIFT] Recoil Blast  |  [LMB] Breach Double-Barrel (1x5)"
+		PerkType.VELOCITY_CONVERTER:
+			return "[SHIFT] Sky Launch  |  [LMB] Grav-Orb Launcher (1-Shot)"
+		PerkType.SPATIAL_ECHO:
+			return "[SHIFT] Rewind Pos  |  [LMB] Ricochet Needler (8x4)"
+		PerkType.KINETIC_RICOCHET:
+			return "[SHIFT] 118% Bounce  |  [LMB] Orbital Cannon (1x3)"
+		PerkType.CONCRETE_CONJURE:
+			return "[SHIFT] Mid-Air Slab  |  [LMB] Railgun Sniper (1x4)"
+		_:
+			return "[SHIFT] Perk  |  [LMB] Gun"
+
+
+static func get_gun_name(perk_type: int) -> String:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return "VORTEX SMG"
+		PerkType.SIDE_DASH:
+			return "BOLT SNIPER"
+		PerkType.GREAT_STOMP:
+			return "KINETIC SHOTGUN"
+		PerkType.ACCELERATION:
+			return "GRAPPLE ROCKET"
+		PerkType.REPULSION_BLAST:
+			return "BREACH DOUBLE-BARREL"
+		PerkType.VELOCITY_CONVERTER:
+			return "GRAV-ORB LAUNCHER"
+		PerkType.SPATIAL_ECHO:
+			return "RICOCHET NEEDLER"
+		PerkType.KINETIC_RICOCHET:
+			return "ORBITAL CANNON"
+		PerkType.CONCRETE_CONJURE:
+			return "RAILGUN SNIPER"
+		_:
+			return "WEAPON"
+
+
+static func is_gun_auto(perk_type: int) -> bool:
+	return (
+		perk_type == PerkType.PULL_GRAPPLE
+		or perk_type == PerkType.SPATIAL_ECHO
+	)
+
+
+static func get_gun_max_ammo(perk_type: int) -> int:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return 36
+		PerkType.SIDE_DASH:
+			return 1
+		PerkType.GREAT_STOMP:
+			return 2
+		PerkType.ACCELERATION:
+			return 1
+		PerkType.REPULSION_BLAST:
+			return 1
+		PerkType.VELOCITY_CONVERTER:
+			return 1
+		PerkType.SPATIAL_ECHO:
+			return 8
+		PerkType.KINETIC_RICOCHET:
+			return 1
+		PerkType.CONCRETE_CONJURE:
+			return 1
+		_:
+			return 1
+
+
+static func get_gun_max_reloads(perk_type: int) -> int:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return 3
+		PerkType.SIDE_DASH:
+			return 4
+		PerkType.GREAT_STOMP:
+			return 3
+		PerkType.ACCELERATION:
+			return 0
+		PerkType.REPULSION_BLAST:
+			return 4
+		PerkType.VELOCITY_CONVERTER:
+			return 0
+		PerkType.SPATIAL_ECHO:
+			return 3
+		PerkType.KINETIC_RICOCHET:
+			return 2
+		PerkType.CONCRETE_CONJURE:
+			return 3
+		_:
+			return 0
+
+
+static func get_gun_reload_steps(perk_type: int) -> Array[String]:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return ["UP", "DOWN", "UP", "DOWN", "UP", "DOWN", "UP", "DOWN", "UP", "DOWN"]
+		PerkType.SIDE_DASH:
+			return ["UP", "RIGHT", "DOWN", "LEFT"]
+		PerkType.GREAT_STOMP:
+			return ["DOWN", "UP"]
+		PerkType.REPULSION_BLAST:
+			return ["DOWN", "RIGHT", "UP"]
+		PerkType.SPATIAL_ECHO:
+			return ["LEFT", "RIGHT", "LEFT", "RIGHT"]
+		PerkType.KINETIC_RICOCHET:
+			return ["LEFT", "DOWN", "RIGHT", "UP", "DOWN", "UP"]
+		PerkType.CONCRETE_CONJURE:
+			return ["DOWN", "LEFT", "RIGHT", "DOWN", "UP"]
+		_:
+			return []
+
+
+static func get_gun_reload_threshold(perk_type: int) -> float:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return 38.0
+		PerkType.SPATIAL_ECHO:
+			return 52.0
+		PerkType.KINETIC_RICOCHET:
+			return 58.0
+		PerkType.CONCRETE_CONJURE:
+			return 60.0
+		_:
+			return 66.0
+
+
+static func get_gun_reload_hint(perk_type: int) -> String:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return "CRANK 5x: ↑↓↑↓↑↓↑↓↑↓"
+		PerkType.SIDE_DASH:
+			return "BOLT CYCLE: ↑ → ↓ ←"
+		PerkType.GREAT_STOMP:
+			return "PUMP: ↓ ↑"
+		PerkType.REPULSION_BLAST:
+			return "BREAK & SNAP: ↓ → ↑"
+		PerkType.SPATIAL_ECHO:
+			return "SHAKE FEED: ← → ← →"
+		PerkType.KINETIC_RICOCHET:
+			return "HEAVY BREACH: ← ↓ → ↑ ↓ ↑"
+		PerkType.CONCRETE_CONJURE:
+			return "COIL RACK: ↓ ← → ↓ ↑"
+		_:
+			return "SINGLE-SHOT"
+
+
+static func get_gun_subtitle(perk_type: int) -> String:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return "Hold [LMB] 36-rd Auto SMG  |  Reload: 5x ↑↓"
+		PerkType.SIDE_DASH:
+			return "[LMB] 155 DMG Auto-Lock Sniper  |  Reload: ↑→↓←"
+		PerkType.GREAT_STOMP:
+			return "[LMB] 2-Shot Pump Buckshot + Kick  |  Reload: ↓↑"
+		PerkType.ACCELERATION:
+			return "[LMB] 1-Shot Grappleable Rocket (185 AoE)"
+		PerkType.REPULSION_BLAST:
+			return "[LMB] 1-Shot Twin-Barrel Mega-Kick  |  Reload: ↓→↑"
+		PerkType.VELOCITY_CONVERTER:
+			return "[LMB] 1-Shot Grappleable Vortex Orb (170 AoE)"
+		PerkType.SPATIAL_ECHO:
+			return "Hold [LMB] 8-rd Homing Needler  |  Reload: ←→←→"
+		PerkType.KINETIC_RICOCHET:
+			return "[LMB] 280 DMG Explosive Beam  |  Reload: ←↓→↑↓↑"
+		PerkType.CONCRETE_CONJURE:
+			return "[LMB] 200 DMG Piercing Railgun  |  Reload: ↓←→↓↑"
+		_:
+			return "[LMB] Fire"
+
+
+static func get_perk_color(perk_type: int) -> Color:
+	match perk_type:
+		PerkType.PULL_GRAPPLE:
+			return Color(0.18, 0.94, 1.0)
+		PerkType.SIDE_DASH:
+			return Color(0.86, 0.30, 1.0)
+		PerkType.GREAT_STOMP:
+			return Color(1.0, 0.38, 0.16)
+		PerkType.ACCELERATION:
+			return Color(0.88, 1.0, 0.22)
+		PerkType.REPULSION_BLAST:
+			return Color(1.0, 0.22, 0.36)
+		PerkType.VELOCITY_CONVERTER:
+			return Color(1.0, 0.80, 0.18)
+		PerkType.SPATIAL_ECHO:
+			return Color(0.16, 1.0, 0.72)
+		PerkType.KINETIC_RICOCHET:
+			return Color(1.0, 0.28, 0.84)
+		PerkType.CONCRETE_CONJURE:
+			return Color(0.48, 0.84, 1.0)
+		_:
+			return Color(0.9, 0.94, 1.0)
+
+
+func collect_perk(perk_type: int) -> void:
+	var clamped_t := clampi(perk_type, 0, 8)
+	var max_a := get_gun_max_ammo(clamped_t)
+	var max_r := get_gun_max_reloads(clamped_t)
+	perks.append({
+		"type": clamped_t,
+		"ammo": max_a,
+		"max_ammo": max_a,
+		"reloads_left": max_r,
+		"max_reloads": max_r,
+		"committed_gun": false,
+		"gun_drawn": false,
+	})
+	var slot_idx := perks.size() - 1
+	if perks.size() == 1:
+		active_perk_index = 0
+	var p_name := get_perk_name(clamped_t)
+	var p_sub := get_perk_subtitle(clamped_t)
+	var p_col := get_perk_color(clamped_t)
+	perk_collected.emit(clamped_t, p_name, p_sub, p_col, slot_idx)
+	kinetic_event.emit("PERK: " + p_name, 0.0, 0.48, global_position)
+
+
+func clear_perks() -> void:
+	_cancel_side_dash_slowmo()
+	_cancel_reload_gesture()
+	perks.clear()
+	active_perk_index = 0
+
+
+func notify_mouse_recaptured() -> void:
+	_mouse_capture_cooldown = 0.18
+
+
+func _cycle_active_perk(step: int) -> void:
+	if perks.size() <= 1:
+		return
+	active_perk_index = posmod(active_perk_index + step, perks.size())
+	perk_switched.emit(active_perk_index, int(perks[active_perk_index]["type"]))
+
+
+func _consume_active_perk() -> int:
+	if perks.is_empty():
+		return -1
+	active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
+	var p_type: int = int(perks[active_perk_index]["type"])
+	perks.remove_at(active_perk_index)
+	if perks.is_empty():
+		active_perk_index = 0
+	else:
+		active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
+	perk_used.emit(p_type, get_perk_name(p_type), get_perk_color(p_type))
+	return p_type
+
+
+func _try_use_active_perk(has_anchor: bool, anchor_pos: Vector3) -> void:
+	if perks.is_empty():
+		return
+	_cancel_reload_gesture()
+	active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
+	var slot: Dictionary = perks[active_perk_index]
+	var p_type: int = int(slot["type"])
+	match p_type:
+		PerkType.PULL_GRAPPLE:
+			_activate_pull_grapple_perk(has_anchor, anchor_pos)
+		PerkType.SIDE_DASH:
+			_begin_side_dash_slowmo()
+		PerkType.GREAT_STOMP:
+			_activate_great_stomp_perk()
+		PerkType.ACCELERATION:
+			_activate_acceleration_perk()
+		PerkType.REPULSION_BLAST:
+			_activate_repulsion_blast_perk()
+		PerkType.VELOCITY_CONVERTER:
+			_activate_velocity_converter_perk()
+		PerkType.SPATIAL_ECHO:
+			_activate_spatial_echo_perk()
+		PerkType.KINETIC_RICOCHET:
+			_activate_kinetic_ricochet_perk()
+		PerkType.CONCRETE_CONJURE:
+			_activate_concrete_conjure_perk()
+
+
+func _find_pull_grapple_point(has_anchor: bool, anchor_pos: Vector3) -> Dictionary:
+	if has_anchor:
+		return {"hit": true, "pos": anchor_pos}
+	var origin := camera.global_position
+	var fwd := (-camera.global_basis.z).normalized()
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * (grapple_max_range + 6.0), 1)
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	var res := get_world_3d().direct_space_state.intersect_ray(query)
+	if res.is_empty():
+		return {"hit": false, "pos": Vector3.ZERO}
+	var hit_p: Vector3 = res["position"]
+	if origin.distance_to(hit_p) < 2.2:
+		return {"hit": false, "pos": Vector3.ZERO}
+	return {"hit": true, "pos": hit_p}
+
+
+func _activate_pull_grapple_perk(has_anchor: bool, anchor_pos: Vector3) -> void:
+	var target := _find_pull_grapple_point(has_anchor, anchor_pos)
+	if not target["hit"]:
+		kinetic_event.emit("NO GRAPPLE TARGET", 0.0, 0.25, global_position)
+		return
+	_consume_active_perk()
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_slam_time = 0.0
+
+	grapple_mode = GrappleMode.PULL
+	_recharge_air_jump()
+	grapple_point = target["pos"]
+	_grapple_time = 0.0
+	floor_snap_length = 0.0
+	_just_launched = true
+	var cur_spd := maxf(velocity.length(), _recent_horiz_vel.length())
+	_pull_grapple_speed = clampf(maxf(cur_spd + 5.0, 26.0), 26.0, maxf(42.0, _effective_speed_cap()))
+	_trigger_kinetic_feedback("PULL GRAPPLE", 5.0, 0.85)
+
+
+func _begin_side_dash_slowmo() -> void:
+	dash_slowmo_active = true
+	dash_slowmo_ratio = 1.0
+	_dash_slowmo_start_ms = Time.get_ticks_msec()
+	_dash_entry_fwd = _look_surf_fwd()
+	Engine.time_scale = 0.10
+
+
+func _cancel_side_dash_slowmo() -> void:
+	if dash_slowmo_active:
+		dash_slowmo_active = false
+		dash_slowmo_ratio = 0.0
+		Engine.time_scale = 1.0
+
+
+func _execute_side_dash(dir_sign: int) -> void:
+	dash_slowmo_active = false
+	dash_slowmo_ratio = 0.0
+	Engine.time_scale = 1.0
+	_consume_active_perk()
+
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_slam_time = 0.0
+	_just_launched = true
+	floor_snap_length = 0.0
+
+	var base_fwd := _dash_entry_fwd
+	if base_fwd.length_squared() < 0.0004:
+		base_fwd = _look_surf_fwd()
+	var side_vec := Vector3(-base_fwd.z, 0.0, base_fwd.x) * float(dir_sign)
+	side_vec = side_vec.normalized()
+
+	var cur_h := maxf(_surf_vel(velocity).length(), _recent_horiz_vel.length())
+	var dash_spd := clampf(maxf(cur_h + 3.5, 24.0), 24.0, _effective_speed_cap())
+	var dash_up := clampf(maxf(velocity.y, 6.2), 6.2, 8.2)
+	_set_surf_and_up(side_vec * dash_spd, dash_up)
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.22
+
+	_dash_yaw_remaining = -float(dir_sign) * (PI * 0.5)
+	_dash_turn_speed = (PI * 0.5) / 0.075
+	_dash_input_lock_timer = 0.18
+	_cam_roll += -float(dir_sign) * deg_to_rad(6.0)
+	_trigger_kinetic_feedback("SIDE DASH RIGHT" if dir_sign > 0 else "SIDE DASH LEFT", 3.5, 0.90)
+
+
+func _activate_great_stomp_perk() -> void:
+	_consume_active_perk()
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+
+	var stored_spd := maxf(_surf_vel(velocity).length(), _recent_horiz_vel.length())
+	if is_on_floor():
+		_just_launched = true
+		floor_snap_length = 0.0
+		var release_dir := _look_surf_fwd()
+		var out_h_spd := minf(stored_spd + 2.5, maxf(_effective_speed_cap(), stored_spd + 2.5)) if stored_spd > 1.0 else 0.0
+		if out_h_spd > max_hard_speed:
+			speed_cap_override = maxf(speed_cap_override, out_h_spd)
+		var out_h := release_dir * out_h_spd
+		_set_surf_and_up(out_h, 24.0)
+		_recent_horiz_vel = out_h
+		_recent_horiz_timer = 0.22
+		_cam_land_vel -= 6.8
+		_cam_pitch_kick += 0.085
+		_shake_trauma = clampf(_shake_trauma + 0.55, 0.0, 1.0)
+		_trigger_kinetic_feedback("GREAT STOMP LAUNCH!", 2.5 if stored_spd > 1.0 else 0.0, 1.15)
+		_trigger_world_impact(1.35, global_position)
+	else:
+		great_stomp_active = true
+		_great_stomp_stored_speed = stored_spd
+		_is_slamming = true
+		_was_slamming = true
+		_slam_time = 0.0
+		velocity = Vector3(0.0, minf(velocity.y, -28.0), 0.0)
+		_cam_pitch_kick -= 0.075
+		kinetic_event.emit("GREAT STOMP DIVE", 0.0, 0.70, global_position)
+
+
+func _activate_acceleration_perk() -> void:
+	_consume_active_perk()
+	if _active_rail != null:
+		_rail_speed = minf(_rail_speed + 10.0, 80.0)
+		speed_cap_override = maxf(speed_cap_override, _rail_speed)
+		_cam_pitch_kick += 0.045
+		_trigger_kinetic_feedback("OVERCAP SURGE", 10.0, 1.05)
+		return
+
+	var cur_h := _surf_vel(velocity)
+	var cur_spd := cur_h.length()
+	var boost_dir := cur_h.normalized() if cur_spd > 1.0 else _look_surf_fwd()
+	var new_spd := minf(cur_spd + 10.0, 80.0)
+	speed_cap_override = maxf(speed_cap_override, new_spd)
+	_set_surf_vel(boost_dir * new_spd)
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.22
+	_cam_pitch_kick += 0.045
+	_trigger_kinetic_feedback("OVERCAP SURGE", 10.0, 1.05)
+
+
+func _activate_repulsion_blast_perk() -> void:
+	_consume_active_perk()
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_just_launched = true
+	floor_snap_length = 0.0
+
+	var aim_dir := (-camera.global_basis.z).normalized()
+	var blast_dir := -aim_dir
+	var impulse := blast_dir * 19.5
+	var new_vel := velocity + impulse
+	if blast_dir.y > 0.55:
+		new_vel.y = clampf(maxf(velocity.y, 0.0) + blast_dir.y * 20.0, 14.0, 27.0)
+	elif blast_dir.y > -0.15:
+		new_vel.y = maxf(new_vel.y, 6.2)
+
+	var new_h := Vector3(new_vel.x, 0.0, new_vel.z).length()
+	if new_h > max_hard_speed:
+		speed_cap_override = maxf(speed_cap_override, minf(new_h, 76.0))
+	velocity = new_vel
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.22
+	_cam_pitch_kick += 0.065
+	_spawn_fx_ring(camera.global_position + aim_dir * 1.4, aim_dir, Color(1.0, 0.22, 0.36), 0.30, 3.6)
+	_trigger_kinetic_feedback("REPULSION BLAST", 0.0, 0.95)
+
+
+func _activate_velocity_converter_perk() -> void:
+	_consume_active_perk()
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_just_launched = true
+	floor_snap_length = 0.0
+
+	var cur_h := maxf(_surf_vel(velocity).length(), _recent_horiz_vel.length())
+	var launch_y := clampf(13.0 + cur_h * 0.62, 16.0, 40.0)
+	var rem_h := clampf(cur_h * 0.36, 9.5, 16.5)
+	var fwd := _surf_vel(velocity).normalized() if _surf_vel(velocity).length() > 1.2 else _look_surf_fwd()
+	_set_surf_and_up(fwd * rem_h, launch_y)
+	_recent_horiz_vel = fwd * rem_h
+	_recent_horiz_timer = 0.20
+	_cam_pitch_kick += 0.095
+	var est_h := (launch_y * launch_y) / (2.0 * gravity)
+	_spawn_fx_ring(global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(1.0, 0.80, 0.18), 0.36, 5.0)
+	_trigger_kinetic_feedback("VELOCITY CONVERT +%.0fM" % est_h, 0.0, 1.05)
+
+
+func _activate_spatial_echo_perk() -> void:
+	if not echo_ready:
+		kinetic_event.emit("ECHO BUILDING...", 0.0, 0.25, global_position)
+		return
+	_consume_active_perk()
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_just_launched = true
+	floor_snap_length = 0.0
+
+	var cur_h_vec := _surf_vel(velocity)
+	var fall_harvest := absf(minf(velocity.y, 0.0)) * 1.12
+	var keep_spd := maxf(maxf(cur_h_vec.length(), _recent_horiz_vel.length()), maxf(velocity.length() * 1.02, fall_harvest))
+	if fall_harvest > 12.0:
+		keep_spd = maxf(keep_spd + 4.5, 30.0)
+	else:
+		keep_spd = maxf(keep_spd, 20.0)
+	if keep_spd > max_hard_speed:
+		speed_cap_override = maxf(speed_cap_override, keep_spd)
+
+	var out_dir := _look_surf_fwd()
+	if cur_h_vec.length() > 8.0 and cur_h_vec.normalized().dot(out_dir) > 0.35:
+		out_dir = cur_h_vec.normalized().slerp(out_dir, 0.65).normalized()
+
+	var dest := echo_target_pos + Vector3(0.0, 0.35, 0.0)
+	global_position = dest
+	var out_y := clampf(maxf(velocity.y, 10.4), 10.4, 13.5)
+	_set_surf_and_up(out_dir * keep_spd, out_y)
+	_recent_horiz_vel = out_dir * keep_spd
+	_recent_horiz_timer = 0.24
+	_echo_history.clear()
+	echo_ready = false
+	_spawn_fx_ring(dest + Vector3(0.0, 0.8, 0.0), out_dir, Color(0.16, 1.0, 0.72), 0.34, 4.2)
+	_trigger_kinetic_feedback("SPATIAL ECHO  %.0f M/S" % keep_spd, 0.0, 1.05)
+
+
+func _activate_kinetic_ricochet_perk() -> void:
+	_consume_active_perk()
+	if _is_wallrunning:
+		_end_wallrun()
+	ricochet_timer = ricochet_duration
+	_spawn_fx_ring(global_position + Vector3(0.0, 1.0, 0.0), _look_surf_fwd(), Color(1.0, 0.28, 0.84), 0.28, 3.2)
+	_trigger_kinetic_feedback("RICOCHET ARMED (3.5S)", 0.0, 0.65)
+
+
+func _activate_concrete_conjure_perk() -> void:
+	_consume_active_perk()
+	var fwd := _look_surf_fwd()
+	var spawn_pos := global_position + fwd * 2.2 + Vector3(0.0, -0.58, 0.0)
+	var yaw := atan2(-fwd.x, -fwd.z)
+
+	var body := StaticBody3D.new()
+	body.name = "ConjuredConcreteSlab"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position = spawn_pos
+	body.rotation = Vector3(0.0, yaw, 0.0)
+
+	var slab_sz := Vector3(6.8, 0.68, 9.8)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.24, 0.42, 0.56, 0.92)
+	mat.emission_enabled = true
+	mat.emission = Color(0.36, 0.80, 1.0)
+	mat.emission_energy_multiplier = 1.25
+	mat.roughness = 0.42
+	mat.metallic = 0.25
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = slab_sz
+	mi.mesh = bm
+	mi.material_override = mat
+	body.add_child(mi)
+
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = slab_sz
+	col.shape = bs
+	body.add_child(col)
+
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
+	if parent_node != null:
+		parent_node.add_child(body)
+		_conjured_slabs.append({"node": body, "mat": mat, "life": 4.5})
+
+	_spawn_fx_ring(spawn_pos + Vector3(0.0, 0.35, 0.0), Vector3.UP, Color(0.48, 0.84, 1.0), 0.30, 5.2)
+	_trigger_kinetic_feedback("CONCRETE CONJURE", 0.0, 0.72)
+
+
+func _check_perk_kinetic_ricochet(pre_vel: Vector3) -> bool:
+	var count := get_slide_collision_count()
+	if count <= 0:
+		return false
+	var pre_h := _surf_vel(pre_vel)
+	var pre_speed := maxf(maxf(pre_h.length(), pre_vel.length()), _recent_horiz_vel.length())
+	if pre_speed < 5.0:
+		return false
+
+	for i in range(count):
+		var col := get_slide_collision(i)
+		var wn := col.get_normal()
+		if wn.y < 0.65:
+			var is_ceiling := wn.y <= -0.60
+			var out_speed := clampf(maxf(pre_speed * 1.18, 28.0), 28.0, 68.0)
+			if out_speed > max_hard_speed:
+				speed_cap_override = maxf(speed_cap_override, out_speed)
+
+			var new_vel := Vector3.ZERO
+			if is_ceiling:
+				var reflected_3d := pre_vel.bounce(wn)
+				var ref_3d_dir := reflected_3d.normalized() if reflected_3d.length() > 0.5 else wn
+				new_vel = ref_3d_dir * out_speed
+			else:
+				var wn_h := Vector3(wn.x, 0.0, wn.z)
+				if wn_h.length_squared() < 0.001:
+					continue
+				wn_h = wn_h.normalized()
+				var in_h := pre_h if pre_h.length() > 1.0 else (_recent_horiz_vel if _recent_horiz_vel.length() > 1.0 else _look_surf_fwd() * pre_speed)
+				var in_dir := in_h.normalized()
+				var ref_h := in_dir.bounce(wn_h)
+				if ref_h.dot(wn_h) < 0.15:
+					ref_h = (ref_h + wn_h * 0.45).normalized()
+				else:
+					ref_h = ref_h.normalized()
+				new_vel = Vector3(ref_h.x * out_speed, maxf(pre_vel.y, 9.4), ref_h.z * out_speed)
+
+			if _active_rail != null:
+				_detach_rail()
+			_end_wallrun()
+			_release_grapple()
+			_is_sliding = false
+			_is_slamming = false
+			_was_slamming = false
+			great_stomp_active = false
+			_just_launched = true
+			floor_snap_length = 0.0
+			ricochet_timer = 0.0
+			_ricochet_wall_suppress_timer = 0.55
+			_last_wall_normal = wn
+			_wall_regrab_timer = 0.55
+
+			global_position += wn * 0.35
+			velocity = new_vel
+			_recent_horiz_vel = _surf_vel(velocity)
+			_recent_horiz_timer = 0.24
+			bounce_chain += 1
+			max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+			course_max_chain = maxi(course_max_chain, bounce_chain)
+			_chain_reset_timer = 0.0
+
+			_spawn_fx_ring(col.get_position() + wn * 0.2, wn, Color(1.0, 0.28, 0.84), 0.34, 4.8)
+			_trigger_kinetic_feedback("KINETIC RICOCHET x118%", out_speed - pre_speed, 1.15)
+			_trigger_world_impact(1.25, col.get_position())
+			return true
+	return false
+
+
+func _update_echo_history(delta: float) -> void:
+	_echo_clock += delta
+	_echo_sample_accum += delta
+	if _echo_sample_accum >= 0.05 or _echo_history.is_empty():
+		_echo_sample_accum = 0.0
+		_echo_history.append({"t": _echo_clock, "pos": global_position})
+		while _echo_history.size() > 48:
+			_echo_history.remove_at(0)
+
+	var target_t := _echo_clock - 1.45
+	if _echo_history.size() >= 2 and float(_echo_history[0]["t"]) <= target_t + 0.65:
+		var chosen_pos: Vector3 = _echo_history[0]["pos"]
+		for entry in _echo_history:
+			if float(entry["t"]) <= target_t:
+				chosen_pos = entry["pos"]
+			else:
+				break
+		echo_target_pos = chosen_pos
+		echo_ready = true
+	else:
+		echo_ready = false
+
+	if _echo_ghost != null:
+		var show_ghost := false
+		if echo_ready and not perks.is_empty():
+			var idx := clampi(active_perk_index, 0, perks.size() - 1)
+			var s: Dictionary = perks[idx]
+			show_ghost = (int(s["type"]) == PerkType.SPATIAL_ECHO)
+		_echo_ghost.visible = show_ghost
+		if show_ghost:
+			_echo_ghost.global_position = echo_target_pos
+			if _echo_ghost_ring != null:
+				_echo_ghost_ring.rotation.y += delta * 3.8
+
+
+func _update_conjured_slabs(delta: float) -> void:
+	var i := _conjured_slabs.size() - 1
+	while i >= 0:
+		var item: Dictionary = _conjured_slabs[i]
+		var node: Node3D = item["node"]
+		var mat: StandardMaterial3D = item["mat"]
+		var life: float = float(item["life"]) - delta
+		item["life"] = life
+		if not is_instance_valid(node) or life <= 0.0:
+			if is_instance_valid(node):
+				node.queue_free()
+			_conjured_slabs.remove_at(i)
+		elif life < 0.85 and is_instance_valid(mat):
+			var blink := 0.35 + 0.55 * absf(sin(life * 22.0))
+			mat.albedo_color.a = blink
+		i -= 1
+
+
+func _clear_conjured_slabs() -> void:
+	for item in _conjured_slabs:
+		var node: Node3D = item["node"]
+		if is_instance_valid(node):
+			node.queue_free()
+	_conjured_slabs.clear()
+
+
+func _spawn_fx_ring(world_pos: Vector3, normal_dir: Vector3, col: Color, dur: float, max_scale: float) -> void:
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.72
+	torus.outer_radius = 0.92
+	torus.rings = 24
+	torus.ring_segments = 8
+	ring.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring.material_override = mat
+
+	var n := normal_dir.normalized() if normal_dir.length_squared() > 0.001 else Vector3.UP
+	var up_ref := Vector3.UP if absf(n.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var right := up_ref.cross(n).normalized()
+	var fwd := n.cross(right).normalized()
+	ring.global_transform = Transform3D(Basis(right, n, fwd), world_pos)
+	ring.scale = Vector3.ONE * 0.35
+
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
+	if parent_node != null:
+		parent_node.add_child(ring)
+		_fx_rings.append({"node": ring, "mat": mat, "t": 0.0, "dur": dur, "max_s": max_scale})
+
+
+func _update_fx_rings(delta: float) -> void:
+	var i := _fx_rings.size() - 1
+	while i >= 0:
+		var item: Dictionary = _fx_rings[i]
+		var node: MeshInstance3D = item["node"]
+		var mat: StandardMaterial3D = item["mat"]
+		var t: float = float(item["t"]) + delta
+		var dur: float = float(item["dur"])
+		item["t"] = t
+		if not is_instance_valid(node) or t >= dur:
+			if is_instance_valid(node):
+				node.queue_free()
+			_fx_rings.remove_at(i)
+		else:
+			var r := clampf(t / dur, 0.0, 1.0)
+			var s := lerpf(0.35, float(item["max_s"]), 1.0 - pow(1.0 - r, 3.0))
+			node.scale = Vector3(s, 1.0, s)
+			if is_instance_valid(mat):
+				mat.albedo_color.a = (1.0 - r) * 0.85
+		i -= 1
+
+
+func _clear_fx_rings() -> void:
+	for item in _fx_rings:
+		var node: MeshInstance3D = item["node"]
+		if is_instance_valid(node):
+			node.queue_free()
+	_fx_rings.clear()
+
+
+func teleport_to_sandbox() -> void:
+	active_respawn = sandbox_spawn
+	course_active = false
+	current_checkpoint = -1
+	current_zone = "PROVING GROUNDS"
+	zone_changed.emit(current_zone)
+	respawn_at_active()
+	_trigger_kinetic_feedback("SANDBOX", 0.0, 0.35)
+
+
+func teleport_to_course(course_id: int = 1) -> void:
+	active_course_id = course_id
+	course_best_time = course_best_times.get(course_id, -1.0)
+	if course_id == 3:
+		active_respawn = course_3_spawn
+		current_zone = "COURSE 3"
+	elif course_id == 2:
+		active_respawn = course_2_spawn
+		current_zone = "COURSE 2"
+	else:
+		active_respawn = course_spawn
+		current_zone = "COURSE 1"
+	course_active = false
+	current_checkpoint = -1
+	zone_changed.emit(current_zone)
+	respawn_at_active()
+	_trigger_kinetic_feedback(current_zone, 0.0, 0.50)
+
+
+func _is_in_active_combat() -> bool:
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e != null and e.is_alive and e.is_spawned:
+			if global_position.distance_to(e.global_position) < 125.0:
+				return true
+	return false
+
+
+func heal_player(amount: float, label: String = "") -> void:
+	if amount <= 0.0 or player_hp >= player_max_hp:
+		return
+	var gained := minf(amount, player_max_hp - player_hp)
+	player_hp += gained
+	heal_flash = 0.85
+	_combat_hud_timer = maxf(_combat_hud_timer, 4.5)
+	if not label.is_empty():
+		kinetic_event.emit(label, 0.0, 0.45, global_position)
+
+
+func on_arena_cleared() -> void:
+	player_hp = player_max_hp
+	heal_flash = 1.0
+	_combat_hud_timer = minf(_combat_hud_timer, 2.5)
+	_recharge_air_jump()
+
+
+func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -> void:
+	_end_wallrun()
+	_release_grapple()
+	if _active_rail != null:
+		_detach_rail()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_great_stomp_stored_speed = 0.0
+	_slam_time = 0.0
+	slam_factor = 0.0
+	_slam_locked_until_release = Input.is_action_pressed("slide")
+	_peak_fall_speed = 0.0
+	_recharge_air_jump()
+
+	player_hp -= hp_cost
+	damage_flash = 1.0
+	_hp_regen_delay = 5.0
+	_combat_hud_timer = 6.0
+	if player_hp <= 0.0:
+		kinetic_event.emit("VOID CONSUMED - RESPAWNING", 0.0, 0.95, global_position)
+		respawn_at_active()
+		return
+
+	_just_launched = true
+	floor_snap_length = 0.0
+	var to_center := return_target - global_position
+	to_center.y = 0.0
+	var horiz_pull := Vector3.ZERO
+	if to_center.length() > 3.0:
+		horiz_pull = to_center.normalized() * clampf(to_center.length() * 0.42, 10.0, 20.0)
+	velocity = Vector3(horiz_pull.x, up_spd, horiz_pull.z)
+	_recent_horiz_vel = Vector3(velocity.x, 0.0, velocity.z)
+	_recent_horiz_timer = 0.25
+	_cam_pitch_kick += 0.085
+	_shake_trauma = clampf(_shake_trauma + 0.50, 0.0, 1.0)
+	_spawn_fx_ring(global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.18, 0.94, 1.0), 0.40, 7.5)
+	weapon_sfx_requested.emit("mortar_fire", 1.5, 0.62, 0.85)
+	_trigger_kinetic_feedback("VOID UPDRAFT! -%d HP" % int(round(hp_cost)), 0.0, 0.95)
+
+
+func take_damage(amount: float, from_pos: Vector3, knockback_force: float = 0.0) -> void:
+	if _damage_invuln_timer > 0.0:
+		return
+	_damage_invuln_timer = 0.38
+	player_hp -= amount
+	damage_flash = clampf(maxf(damage_flash, 0.55 + amount / 45.0), 0.55, 1.0)
+	_hp_regen_delay = 5.0
+	_combat_hud_timer = 6.5
+	_shake_trauma = clampf(_shake_trauma + clampf(amount / 45.0, 0.28, 0.72), 0.0, 1.0)
+	if camera != null:
+		var to_src := from_pos - camera.global_position
+		var side_dot := to_src.normalized().dot(camera.global_basis.x) if to_src.length_squared() > 0.001 else 0.0
+		_cam_roll += clampf(-side_dot * 0.055, -0.055, 0.055)
+		_cam_pitch_kick -= 0.026
+	damage_indicators.append({
+		"pos": from_pos,
+		"amount": amount,
+		"t": 0.0,
+		"dur": 1.25,
+		"strength": clampf(amount / 28.0, 0.50, 1.0),
+	})
+	while damage_indicators.size() > 6:
+		damage_indicators.remove_at(0)
+	player_damaged.emit(amount, from_pos)
+	if knockback_force > 0.1:
+		var push := global_position + Vector3(0.0, 0.9, 0.0) - from_pos
+		push.y = clampf(push.y, -0.15, 0.35)
+		if push.length_squared() > 0.001:
+			velocity += push.normalized() * knockback_force + Vector3(0.0, 2.2, 0.0)
+			if not is_on_floor():
+				_recent_horiz_vel = _surf_vel(velocity)
+				_recent_horiz_timer = 0.16
+	if player_hp <= 0.0:
+		kinetic_event.emit("ELIMINATED — RESPAWNING", 0.0, 0.90, global_position)
+		respawn_at_active()
+
+
+func notify_enemy_hit(killed: bool) -> void:
+	hitmarker_timer = 0.24 if killed else 0.14
+	hitmarker_kill = killed
+	if killed:
+		weapon_sfx_requested.emit("enemy_kill", 1.0, 1.0, 0.55)
+		if player_hp < player_max_hp:
+			heal_player(30.0)
+			kinetic_event.emit("HOSTILE ELIMINATED  +30 HP", 0.0, 0.70, global_position)
+		else:
+			kinetic_event.emit("HOSTILE ELIMINATED", 0.0, 0.65, global_position)
+	else:
+		weapon_sfx_requested.emit("enemy_hit", -3.0, 1.08, 0.0)
+
+
+func notify_projectile_explosion(pos: Vector3, radius: float, proj: Node3D) -> void:
+	if _tether_track_node == proj:
+		_tether_track_node = null
+		_release_grapple(true, true)
+	var is_big := radius > 7.5
+	weapon_sfx_requested.emit("explosion", 3.2 if is_big else -2.5, 0.94 if is_big else 1.24, 1.0 if is_big else 0.25)
+	_spawn_fx_ring(pos, Vector3.UP, Color(1.0, 0.62, 0.16), 0.36 if is_big else 0.18, radius * 0.92)
+	if is_big:
+		_trigger_world_impact(1.15, pos)
+		kinetic_event.emit("BLAST DETONATION", 0.0, 0.85, pos)
+	else:
+		_shake_trauma = clampf(_shake_trauma + 0.08, 0.0, 1.0)
+	var diff := (global_position + Vector3(0.0, 0.9, 0.0)) - pos
+	var dist := diff.length()
+	var push_rad := 9.0 if is_big else 5.5
+	if dist < push_rad and dist > 0.1:
+		var push_dir := diff / dist
+		var strength := lerpf(15.0 if is_big else 7.0, 5.0 if is_big else 2.2, clampf(dist / push_rad, 0.0, 1.0))
+		velocity += push_dir * strength + Vector3(0.0, 6.5 if is_big else 3.2, 0.0)
+		_just_launched = true
+		floor_snap_length = 0.0
+		var hspd := _surf_vel(velocity).length()
+		if hspd > max_hard_speed:
+			speed_cap_override = maxf(speed_cap_override, minf(hspd, 72.0))
+
+
+func _update_gun_aim_assist() -> void:
+	gun_lock_enemy = null
+	if perks.is_empty() or camera == null:
+		return
+	var active_idx := clampi(active_perk_index, 0, perks.size() - 1)
+	var active_slot: Dictionary = perks[active_idx]
+	if not bool(active_slot["gun_drawn"]) or int(active_slot["ammo"]) <= 0:
+		return
+	var origin := camera.global_position
+	var fwd := (-camera.global_basis.z).normalized()
+	var space := get_world_3d().direct_space_state
+	var best_e: KineticEnemy = null
+	var best_score: float = INF
+	var cos_limit := cos(deg_to_rad(20.0))
+
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var pt := e.get_aim_target_pos()
+		var to_e := pt - origin
+		var dist := to_e.length()
+		if dist < 1.0 or dist > 92.0:
+			continue
+		var dir := to_e / dist
+		var dot_v := fwd.dot(dir)
+		if dot_v < cos_limit:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(origin, pt, 1)
+		q.collide_with_areas = false
+		q.collide_with_bodies = true
+		if not space.intersect_ray(q).is_empty():
+			continue
+		var ang := acos(clampf(dot_v, -1.0, 1.0))
+		var score := ang * 40.0 + dist * 0.25
+		if score < best_score:
+			best_score = score
+			best_e = e
+
+	if best_e != null:
+		gun_lock_enemy = best_e
+		gun_lock_pos = best_e.get_aim_target_pos()
+
+
+func _cancel_reload_gesture() -> void:
+	reload_active = false
+	reload_steps.clear()
+	reload_step_idx = 0
+	reload_step_progress = 0.0
+	_reload_accum = 0.0
+
+
+func _begin_reload_gesture(p_type: int) -> void:
+	var steps := get_gun_reload_steps(p_type)
+	if steps.is_empty():
+		return
+	reload_active = true
+	reload_steps = steps
+	reload_step_idx = 0
+	reload_step_progress = 0.0
+	reload_step_threshold = get_gun_reload_threshold(p_type)
+	_reload_accum = 0.0
+	weapon_sfx_requested.emit("cock_down", 0.5, 0.92, 0.14)
+
+
+func _process_reload_gesture_motion(rel: Vector2) -> void:
+	if perks.is_empty() or reload_steps.is_empty() or reload_step_idx >= reload_steps.size():
+		_cancel_reload_gesture()
+		return
+	var idx := clampi(active_perk_index, 0, perks.size() - 1)
+	var slot: Dictionary = perks[idx]
+	var step_dir: String = reload_steps[reload_step_idx]
+
+	var delta_amt := 0.0
+	match step_dir:
+		"DOWN":
+			delta_amt = maxf(0.0, rel.y)
+		"UP":
+			delta_amt = maxf(0.0, -rel.y)
+		"RIGHT":
+			delta_amt = maxf(0.0, rel.x)
+		"LEFT":
+			delta_amt = maxf(0.0, -rel.x)
+
+	if delta_amt <= 0.0:
+		return
+
+	_reload_accum += delta_amt
+	reload_step_progress = clampf(_reload_accum / maxf(reload_step_threshold, 10.0), 0.0, 1.0)
+	if _reload_accum >= reload_step_threshold:
+		reload_step_idx += 1
+		_reload_accum = 0.0
+		reload_step_progress = 0.0
+		var progress_ratio := float(reload_step_idx) / float(maxi(reload_steps.size(), 1))
+		if reload_step_idx >= reload_steps.size():
+			slot["reloads_left"] = maxi(0, int(slot["reloads_left"]) - 1)
+			slot["ammo"] = int(slot["max_ammo"])
+			_cancel_reload_gesture()
+			_weapon_fire_cd = 0.12
+			_wpn_equip_dip = 0.14
+			_wpn_kick_pitch = -0.14
+			weapon_sfx_requested.emit("cock_up", 2.0, 1.15, 0.34)
+			kinetic_event.emit("CHAMBERED — READY!", 0.0, 0.48, global_position)
+		else:
+			var click_key := "cock_up" if (reload_step_idx % 2 == 0) else "cock_down"
+			weapon_sfx_requested.emit(click_key, 0.6, lerpf(0.95, 1.38, progress_ratio), 0.16)
+			_wpn_kick_z = maxf(_wpn_kick_z, 0.045)
+
+
+func _draw_active_weapon(slot: Dictionary) -> void:
+	var p_type: int = int(slot["type"])
+	slot["gun_drawn"] = true
+	_weapon_fire_cd = 0.24
+	_wpn_equip_dip = 0.36
+	_wpn_kick_pitch = -0.22
+	_wpn_kick_roll = -0.18
+	_cam_pitch_kick -= 0.015
+	match p_type:
+		PerkType.PULL_GRAPPLE:
+			weapon_sfx_requested.emit("weapon_switch", 1.5, 1.18, 0.15)
+		PerkType.SIDE_DASH:
+			weapon_sfx_requested.emit("cock_up", 2.0, 0.94, 0.22)
+		PerkType.GREAT_STOMP:
+			weapon_sfx_requested.emit("cock_down", 2.5, 0.72, 0.28)
+		PerkType.ACCELERATION:
+			weapon_sfx_requested.emit("cock_down", 2.4, 0.62, 0.35)
+		PerkType.REPULSION_BLAST:
+			weapon_sfx_requested.emit("weapon_switch", 1.5, 1.32, 0.18)
+		PerkType.VELOCITY_CONVERTER:
+			weapon_sfx_requested.emit("cock_up", 1.8, 0.80, 0.22)
+		PerkType.SPATIAL_ECHO:
+			weapon_sfx_requested.emit("weapon_switch", 1.2, 1.48, 0.14)
+		PerkType.KINETIC_RICOCHET:
+			weapon_sfx_requested.emit("cock_up", 2.0, 1.28, 0.20)
+		PerkType.CONCRETE_CONJURE:
+			weapon_sfx_requested.emit("cock_down", 2.2, 0.82, 0.25)
+		_:
+			weapon_sfx_requested.emit("weapon_switch", 1.0, 1.0, 0.12)
+	kinetic_event.emit("DREW " + get_gun_name(p_type), 0.0, 0.35, global_position)
+
+
+func _try_fire_active_weapon() -> void:
+	if perks.is_empty():
+		return
+	active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
+	var slot: Dictionary = perks[active_perk_index]
+	var p_type: int = int(slot["type"])
+
+	if not bool(slot["gun_drawn"]):
+		_draw_active_weapon(slot)
+		return
+
+	var rem_ammo: int = int(slot["ammo"])
+	var rem_reloads: int = int(slot.get("reloads_left", 0))
+	if rem_ammo <= 0:
+		if rem_reloads > 0 and not get_gun_reload_steps(p_type).is_empty():
+			_begin_reload_gesture(p_type)
+			return
+		_weapon_fire_cd = 0.20
+		_wpn_kick_z = 0.022
+		_wpn_kick_pitch = 0.026
+		weapon_sfx_requested.emit("cock_down", -1.5, 1.62, 0.0)
+		kinetic_event.emit("DRY CLICK - [Q] THROW / [SHIFT] PERK", 0.0, 0.22, global_position)
+		return
+
+	slot["committed_gun"] = true
+	var cur_ammo: int = rem_ammo - 1
+	slot["ammo"] = cur_ammo
+
+	match p_type:
+		PerkType.PULL_GRAPPLE:
+			_fire_vortex_smg()
+		PerkType.SIDE_DASH:
+			_fire_bolt_sniper()
+		PerkType.GREAT_STOMP:
+			_fire_kinetic_shotgun()
+		PerkType.ACCELERATION:
+			_fire_grapple_rocket()
+		PerkType.REPULSION_BLAST:
+			_fire_breach_double_barrel()
+		PerkType.VELOCITY_CONVERTER:
+			_fire_grav_orb_launcher()
+		PerkType.SPATIAL_ECHO:
+			_fire_ricochet_needler()
+		PerkType.KINETIC_RICOCHET:
+			_fire_orbital_cannon()
+		PerkType.CONCRETE_CONJURE:
+			_fire_railgun_sniper()
+
+	if cur_ammo <= 0:
+		if rem_reloads > 0 and not get_gun_reload_steps(p_type).is_empty():
+			weapon_sfx_requested.emit("cock_down", -3.0, 1.42, 0.0)
+			kinetic_event.emit("CLICK [LMB] TO RELOAD (%d LEFT)" % rem_reloads, 0.0, 0.34, global_position)
+		else:
+			weapon_sfx_requested.emit("cock_down", -3.0, 1.54, 0.0)
+			kinetic_event.emit("EMPTY - [Q] THROW / [SHIFT] PERK", 0.0, 0.32, global_position)
+
+
+func _muzzle_pos() -> Vector3:
+	return camera.global_position + camera.global_basis * Vector3(0.28, -0.18, -0.65)
+
+
+func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, knock: float, col: Color, thick: float = 0.045) -> void:
+	var space := get_world_3d().direct_space_state
+	var end_pt := origin + dir * max_range
+	var q_wall := PhysicsRayQueryParameters3D.create(origin, end_pt, 1)
+	q_wall.collide_with_areas = false
+	q_wall.collide_with_bodies = true
+	var wall_hit := space.intersect_ray(q_wall)
+	if not wall_hit.is_empty():
+		end_pt = wall_hit["position"]
+
+	var seg_len := origin.distance_to(end_pt)
+	var hit_enemy: KineticEnemy = null
+	var best_proj := seg_len
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var pt := e.get_aim_target_pos()
+		var proj := (pt - origin).dot(dir)
+		if proj > 0.3 and proj < best_proj:
+			var closest := origin + dir * proj
+			if closest.distance_to(pt) <= 1.35:
+				best_proj = proj
+				hit_enemy = e
+				end_pt = closest
+
+	_spawn_tracer(_muzzle_pos(), end_pt, col, 0.11, thick)
+	if hit_enemy != null:
+		var killed := hit_enemy.take_damage(dmg, end_pt, dir * knock)
+		notify_enemy_hit(killed)
+
+
+func _trigger_weapon_punch(kick_z: float, kick_pitch: float, flash_col: Color, flash_scale: float = 1.0) -> void:
+	_wpn_kick_z = minf(0.24, _wpn_kick_z + kick_z)
+	_wpn_kick_pitch = minf(0.45, _wpn_kick_pitch + kick_pitch)
+	_wpn_kick_roll = clampf(_wpn_kick_roll + randf_range(-0.10, 0.10), -0.22, 0.22)
+	_muzzle_flash_timer = 0.055
+	if _muzzle_flash != null:
+		_muzzle_flash.visible = true
+		_muzzle_flash.scale = Vector3.ONE * flash_scale
+		var fm := _muzzle_flash.material_override as StandardMaterial3D
+		if fm != null:
+			fm.albedo_color = flash_col
+	if _muzzle_light != null:
+		_muzzle_light.visible = true
+		_muzzle_light.light_color = flash_col
+
+
+func _fire_vortex_smg() -> void:
+	_weapon_fire_cd = 0.055
+	var origin := camera.global_position
+	var fwd := (-camera.global_basis.z).normalized()
+	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
+		var to_e := (gun_lock_pos - origin).normalized()
+		fwd = fwd.slerp(to_e, 0.60).normalized()
+	var spread_x := randf_range(-0.095, 0.095)
+	var spread_y := randf_range(-0.075, 0.075)
+	var dir := (fwd + camera.global_basis.x * spread_x + camera.global_basis.y * spread_y).normalized()
+	_ray_hit_shot(origin, dir, 82.0, 24.0, 5.5, Color(0.24, 0.94, 1.0), 0.038)
+	_cam_pitch_kick += 0.012
+	_shake_trauma = clampf(_shake_trauma + 0.058, 0.0, 1.0)
+	_trigger_weapon_punch(0.055, 0.075, Color(0.35, 0.95, 1.0), 0.88)
+	weapon_sfx_requested.emit("smg", -1.2, 1.12, 0.35)
+
+
+func _fire_bolt_sniper() -> void:
+	_weapon_fire_cd = 0.22
+	var origin := camera.global_position
+	var dir := (-camera.global_basis.z).normalized()
+	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
+		dir = (gun_lock_pos - origin).normalized()
+	_ray_hit_shot(origin, dir, 155.0, 155.0, 18.0, Color(0.92, 0.44, 1.0), 0.10)
+	_cam_pitch_kick += 0.078
+	_shake_trauma = clampf(_shake_trauma + 0.36, 0.0, 1.0)
+	_trigger_weapon_punch(0.18, 0.28, Color(0.95, 0.65, 1.0), 1.48)
+	weapon_sfx_requested.emit("rifle", 2.8, 0.96, 0.95)
+
+
+func _fire_kinetic_shotgun() -> void:
+	_weapon_fire_cd = 0.28
+	var origin := camera.global_position
+	var fwd := (-camera.global_basis.z).normalized()
+	var lock_dir := (gun_lock_pos - origin).normalized() if (gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned) else fwd
+
+	for i in range(14):
+		var is_core := i < 7
+		var base_d := fwd.slerp(lock_dir, 0.70 if is_core else 0.24).normalized()
+		var sx := randf_range(-0.085, 0.085) if is_core else randf_range(-0.145, 0.145)
+		var sy := randf_range(-0.068, 0.068) if is_core else randf_range(-0.11, 0.11)
+		var d := (base_d + camera.global_basis.x * sx + camera.global_basis.y * sy).normalized()
+		_ray_hit_shot(origin, d, 92.0, 18.0, 9.0, Color(1.0, 0.52, 0.20), 0.042)
+
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_just_launched = true
+	floor_snap_length = 0.0
+	var recoil := -fwd * 14.5
+	velocity += recoil
+	if recoil.y > 2.0:
+		velocity.y = clampf(maxf(velocity.y, recoil.y + 3.5), 6.0, 22.0)
+	var new_h := _surf_vel(velocity).length()
+	if new_h > max_hard_speed:
+		speed_cap_override = maxf(speed_cap_override, minf(new_h, 74.0))
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.22
+	_cam_pitch_kick += 0.11
+	_shake_trauma = clampf(_shake_trauma + 0.52, 0.0, 1.0)
+	_trigger_weapon_punch(0.22, 0.36, Color(1.0, 0.65, 0.22), 1.85)
+	weapon_sfx_requested.emit("shotgun", 3.8, 0.92, 1.0)
+	_spawn_fx_ring(_muzzle_pos(), fwd, Color(1.0, 0.46, 0.18), 0.22, 2.8)
+
+
+func _fire_grapple_rocket() -> void:
+	_weapon_fire_cd = 0.40
+	var origin := _muzzle_pos()
+	var dir := (-camera.global_basis.z).normalized()
+	var proj := WeaponProjectile.new()
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
+	if parent_node != null:
+		parent_node.add_child(proj)
+		proj.setup(WeaponProjectile.ProjKind.ROCKET, origin + dir * 1.1, dir * 22.0, self)
+	_cam_pitch_kick += 0.08
+	_shake_trauma = clampf(_shake_trauma + 0.36, 0.0, 1.0)
+	_trigger_weapon_punch(0.19, 0.24, Color(0.95, 1.0, 0.35), 1.6)
+	weapon_sfx_requested.emit("rocket_launch", 2.8, 0.85, 0.90)
+	kinetic_event.emit("GRAPPLE ROCKET LAUNCHED [RMB] TO HOOK!", 0.0, 0.72, global_position)
+
+
+func _fire_breach_double_barrel() -> void:
+	_weapon_fire_cd = 0.28
+	var origin := camera.global_position
+	var fwd := (-camera.global_basis.z).normalized()
+	var lock_dir := (gun_lock_pos - origin).normalized() if (gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned) else fwd
+
+	for i in range(18):
+		var fan_t := lerpf(-0.22, 0.22, float(i) / 17.0)
+		var base_d := fwd.slerp(lock_dir, 0.64 if absf(fan_t) < 0.11 else 0.22).normalized()
+		var sx := fan_t + randf_range(-0.022, 0.022)
+		var sy := randf_range(-0.060, 0.060)
+		var d := (base_d + camera.global_basis.x * sx + camera.global_basis.y * sy).normalized()
+		_ray_hit_shot(origin, d, 108.0, 16.0, 12.0, Color(1.0, 0.24, 0.42), 0.052)
+
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_just_launched = true
+	floor_snap_length = 0.0
+	var recoil := -fwd * 18.5
+	velocity += recoil
+	if recoil.y > 1.8:
+		velocity.y = clampf(maxf(velocity.y, recoil.y + 4.4), 7.5, 26.0)
+	var new_h := _surf_vel(velocity).length()
+	if new_h > max_hard_speed:
+		speed_cap_override = maxf(speed_cap_override, minf(new_h, 78.0))
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.22
+	_cam_pitch_kick += 0.135
+	_shake_trauma = clampf(_shake_trauma + 0.62, 0.0, 1.0)
+	_trigger_weapon_punch(0.24, 0.40, Color(1.0, 0.28, 0.44), 2.1)
+	weapon_sfx_requested.emit("flak", 3.0, 0.74, 1.0)
+	_spawn_fx_ring(_muzzle_pos(), fwd, Color(1.0, 0.24, 0.42), 0.26, 3.6)
+
+
+func _fire_grav_orb_launcher() -> void:
+	_weapon_fire_cd = 0.44
+	var origin := _muzzle_pos()
+	var dir := (-camera.global_basis.z).normalized()
+	var proj := WeaponProjectile.new()
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
+	if parent_node != null:
+		parent_node.add_child(proj)
+		proj.setup(WeaponProjectile.ProjKind.GRAV_ORB, origin + dir * 1.2, dir * 16.5, self)
+	_cam_pitch_kick += 0.072
+	_shake_trauma = clampf(_shake_trauma + 0.30, 0.0, 1.0)
+	_trigger_weapon_punch(0.18, 0.22, Color(1.0, 0.84, 0.22), 1.55)
+	weapon_sfx_requested.emit("mortar_fire", 2.2, 0.72, 0.85)
+	_spawn_fx_ring(_muzzle_pos(), dir, Color(1.0, 0.84, 0.22), 0.26, 2.5)
+	kinetic_event.emit("GRAV-ORB LAUNCHED [RMB] TO HOOK!", 0.0, 0.72, global_position)
+
+
+func _fire_ricochet_needler() -> void:
+	_weapon_fire_cd = 0.095
+	var origin := _muzzle_pos()
+	var dir := (-camera.global_basis.z).normalized()
+	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
+		dir = dir.slerp((gun_lock_pos - origin).normalized(), 0.65).normalized()
+	dir = (dir + camera.global_basis.x * randf_range(-0.045, 0.045) + camera.global_basis.y * randf_range(-0.035, 0.035)).normalized()
+	var proj := WeaponProjectile.new()
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
+	if parent_node != null:
+		parent_node.add_child(proj)
+		proj.setup(WeaponProjectile.ProjKind.DISC, origin + dir * 0.9, dir * 48.0, self)
+	_cam_pitch_kick += 0.012
+	_trigger_weapon_punch(0.055, 0.075, Color(0.24, 1.0, 0.78), 0.92)
+	weapon_sfx_requested.emit("disc_fire", -1.5, 1.28, 0.28)
+
+
+func _fire_orbital_cannon() -> void:
+	_weapon_fire_cd = 0.30
+	var origin := camera.global_position
+	var dir := (-camera.global_basis.z).normalized()
+	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
+		dir = (gun_lock_pos - origin).normalized()
+
+	var space := get_world_3d().direct_space_state
+	var end_pt := origin + dir * 185.0
+	var q_wall := PhysicsRayQueryParameters3D.create(origin, end_pt, 1)
+	q_wall.collide_with_areas = false
+	q_wall.collide_with_bodies = true
+	var wall_hit := space.intersect_ray(q_wall)
+	if not wall_hit.is_empty():
+		end_pt = wall_hit["position"]
+
+	var seg_len := origin.distance_to(end_pt)
+	var impact_pt := end_pt
+	var hit_ids: Dictionary = {}
+	_spawn_tracer(_muzzle_pos(), end_pt, Color(1.0, 0.26, 0.86), 0.30, 0.19)
+	_spawn_fx_ring(_muzzle_pos() + dir * 0.7, dir, Color(1.0, 0.28, 0.88), 0.34, 3.8)
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var pt := e.get_aim_target_pos()
+		var proj := (pt - origin).dot(dir)
+		if proj > 0.3 and proj < seg_len:
+			var closest := origin + dir * proj
+			if closest.distance_to(pt) <= 2.15:
+				hit_ids[e.get_instance_id()] = true
+				impact_pt = closest
+				var killed := e.take_damage(280.0, closest, dir * 32.0)
+				notify_enemy_hit(killed)
+
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned or hit_ids.has(e.get_instance_id()):
+			continue
+		var d_blast := impact_pt.distance_to(e.get_aim_target_pos())
+		if d_blast <= 8.5:
+			var falloff := lerpf(1.0, 0.45, clampf(d_blast / 8.5, 0.0, 1.0))
+			var bdir := (e.get_aim_target_pos() - impact_pt).normalized()
+			var killed := e.take_damage(130.0 * falloff, impact_pt, bdir * 20.0)
+			notify_enemy_hit(killed)
+
+	_spawn_fx_ring(impact_pt, Vector3.UP, Color(1.0, 0.32, 0.88), 0.38, 7.8)
+	_trigger_world_impact(1.15, impact_pt)
+	velocity += -dir * 8.5
+	_cam_pitch_kick += 0.115
+	_shake_trauma = clampf(_shake_trauma + 0.56, 0.0, 1.0)
+	_trigger_weapon_punch(0.24, 0.38, Color(1.0, 0.36, 0.90), 2.1)
+	weapon_sfx_requested.emit("rifle", 3.5, 0.62, 1.0)
+
+
+func _fire_railgun_sniper() -> void:
+	_weapon_fire_cd = 0.24
+	var origin := camera.global_position
+	var dir := (-camera.global_basis.z).normalized()
+	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
+		dir = (gun_lock_pos - origin).normalized()
+
+	var space := get_world_3d().direct_space_state
+	var end_pt := origin + dir * 165.0
+	var q_wall := PhysicsRayQueryParameters3D.create(origin, end_pt, 1)
+	q_wall.collide_with_areas = false
+	q_wall.collide_with_bodies = true
+	var wall_hit := space.intersect_ray(q_wall)
+	if not wall_hit.is_empty():
+		end_pt = wall_hit["position"]
+
+	var seg_len := origin.distance_to(end_pt)
+	_spawn_tracer(_muzzle_pos(), end_pt, Color(0.42, 0.94, 1.0), 0.24, 0.145)
+	_spawn_fx_ring(_muzzle_pos() + dir * 0.6, dir, Color(0.42, 0.94, 1.0), 0.28, 3.0)
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var pt := e.get_aim_target_pos()
+		var proj := (pt - origin).dot(dir)
+		if proj > 0.3 and proj < seg_len:
+			var closest := origin + dir * proj
+			if closest.distance_to(pt) <= 2.0:
+				var killed := e.take_damage(200.0, closest, dir * 26.0)
+				notify_enemy_hit(killed)
+
+	_cam_pitch_kick += 0.095
+	_shake_trauma = clampf(_shake_trauma + 0.44, 0.0, 1.0)
+	_trigger_weapon_punch(0.21, 0.32, Color(0.48, 0.95, 1.0), 1.70)
+	weapon_sfx_requested.emit("rifle", 3.2, 0.78, 1.0)
+
+
+func _spawn_tracer(p0: Vector3, p1: Vector3, col: Color, dur: float, radius: float = 0.045) -> void:
+	var diff := p1 - p0
+	var dist := diff.length()
+	if dist < 0.15:
+		return
+	var mi := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = 1.0
+	cyl.radial_segments = 6
+	mi.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.95)
+	mi.material_override = mat
+
+	var dir := diff / dist
+	var up_ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var right := up_ref.cross(dir).normalized()
+	var fwd := dir.cross(right).normalized()
+	mi.global_transform = Transform3D(Basis(right, dir, fwd), (p0 + p1) * 0.5)
+	mi.scale = Vector3(1.0, dist, 1.0)
+
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
+	if parent_node != null:
+		parent_node.add_child(mi)
+		_tracers.append({"node": mi, "mat": mat, "t": 0.0, "dur": dur})
+
+
+func _update_tracers(delta: float) -> void:
+	var i := _tracers.size() - 1
+	while i >= 0:
+		var item: Dictionary = _tracers[i]
+		var node: MeshInstance3D = item["node"]
+		var mat: StandardMaterial3D = item["mat"]
+		var t: float = float(item["t"]) + delta
+		var dur: float = float(item["dur"])
+		item["t"] = t
+		if not is_instance_valid(node) or t >= dur:
+			if is_instance_valid(node):
+				node.queue_free()
+			_tracers.remove_at(i)
+		elif is_instance_valid(mat):
+			mat.albedo_color.a = clampf(1.0 - t / dur, 0.0, 1.0)
+		i -= 1
+
+
+func _clear_tracers() -> void:
+	for item in _tracers:
+		var node: MeshInstance3D = item["node"]
+		if is_instance_valid(node):
+			node.queue_free()
+	_tracers.clear()
+
+
+func _is_ceiling_blocked() -> bool:
+	ray_ceiling.force_raycast_update()
+	return ray_ceiling.is_colliding()
+
+
+func _get_slope_downhill_factor(dir: Vector3) -> float:
+	if not is_on_floor():
+		return 0.0
+	var fn := get_floor_normal()
+	var slope_vec := Vector3.DOWN - fn * Vector3.DOWN.dot(fn)
+	if slope_vec.length() < 0.05:
+		return 0.0
+	var sh := Vector3(slope_vec.x, 0.0, slope_vec.z)
+	if sh.length_squared() < 0.0001:
+		return 0.0
+	return maxf(0.0, dir.dot(sh.normalized())) * slope_vec.length()
+
+
+func _trigger_kinetic_feedback(label: String, speed_bonus: float, intensity: float) -> void:
+	kinetic_event.emit(label, speed_bonus, intensity, global_position)
+	shockwave_triggered.emit(intensity, global_position)
+	_trigger_world_impact(intensity, global_position)
+	_shake_trauma = clampf(_shake_trauma + intensity * 0.22, 0.0, 1.0)
+
+
+func _trigger_world_impact(strength: float, world_pos: Vector3) -> void:
+	_world_impact_progress = 0.0
+	_world_impact_strength = strength
+	RenderingServer.global_shader_parameter_set(&"impact_world_pos", world_pos)
+	RenderingServer.global_shader_parameter_set(&"impact_strength", strength)
+	RenderingServer.global_shader_parameter_set(&"impact_progress", 0.0)
+
+
+func _update_collider_height(delta: float) -> void:
+	var target_h := slide_collider_height if _is_sliding else stand_collider_height
+	_current_col_height = lerpf(_current_col_height, target_h, clampf(16.0 * delta, 0.0, 1.0))
+	var cap := collider.shape as CapsuleShape3D
+	if cap != null:
+		cap.height = _current_col_height
+		collider.position.y = _current_col_height * 0.5
+
+
+func _update_state_enum() -> void:
+	if _active_rail != null:
+		state = MoveState.RAIL_GRIND
+	elif grapple_mode == GrappleMode.PULL:
+		state = MoveState.GRAPPLE_PULL
+	elif grapple_mode == GrappleMode.TETHER:
+		state = MoveState.GRAPPLE_TETHER
+	elif _is_vaulting:
+		state = MoveState.VAULTING
+	elif _is_wallrunning:
+		state = MoveState.WALL_RUN
+	elif _is_sliding:
+		state = MoveState.SLIDING
+	elif not is_on_floor():
+		state = MoveState.SLAM_DIVE if _is_slamming else MoveState.AIRBORNE
+	elif horiz_speed < 0.8:
+		state = MoveState.IDLE
+	elif horiz_speed < flow_threshold:
+		state = MoveState.HEAVY_ACCEL
+	else:
+		state = MoveState.FLOW_RUN
+
+
+func _update_telemetry_and_visuals(delta: float) -> void:
+	horiz_speed = minf(Vector2(velocity.x, velocity.z).length(), _effective_speed_cap())
+	var sustained_speed := minf(horiz_speed, minf(_speed_window_a, _speed_window_b))
+	_speed_window_b = _speed_window_a
+	_speed_window_a = horiz_speed
+
+	peak_speed = maxf(peak_speed, sustained_speed)
+	if course_active:
+		course_peak_speed = maxf(course_peak_speed, sustained_speed)
+
+	var vert_rush := maxf(0.0, absf(velocity.y) - 14.0) * 0.65
+	var effective_vis_speed := maxf(horiz_speed, vert_rush)
+	var target_sn := clampf(effective_vis_speed / 24.0, 0.0, 1.5)
+	speed_norm = lerpf(speed_norm, target_sn, clampf(10.0 * delta, 0.0, 1.0))
+
+	var moving_heavy := 1.0 if (is_on_floor() and horiz_speed > 0.6 and horiz_speed < flow_threshold and not _is_sliding) else 0.0
+	var heavy_curve := moving_heavy * (1.0 - smoothstep(flow_threshold * 0.5, flow_threshold * 1.05, horiz_speed))
+	heavy_factor = lerpf(heavy_factor, heavy_curve, clampf(7.5 * delta, 0.0, 1.0))
+
+	var target_flow := smoothstep(flow_threshold * 0.82, overdrive_threshold * 0.9, effective_vis_speed)
+	flow_factor = lerpf(flow_factor, target_flow, clampf(8.0 * delta, 0.0, 1.0))
+
+	var grounded_slide := (_is_sliding and is_on_floor())
+	if grounded_slide:
+		slide_factor = lerpf(slide_factor, 1.0, clampf(16.0 * delta, 0.0, 1.0))
+	else:
+		slide_factor = 0.0 if not is_on_floor() else lerpf(slide_factor, 0.0, clampf(24.0 * delta, 0.0, 1.0))
+	rail_factor = lerpf(rail_factor, 1.0 if _active_rail != null else 0.0, clampf(14.0 * delta, 0.0, 1.0))
+	var target_slam := clampf((-velocity.y) / 34.0, 0.45, 1.35) if (_is_slamming and not is_on_floor()) else 0.0
+	slam_factor = lerpf(slam_factor, target_slam, clampf(14.0 * delta, 0.0, 1.0))
+	wall_side = lerpf(wall_side, float(_wall_side_int), clampf(12.0 * delta, 0.0, 1.0))
+
+	_history_accum += delta
+	if _history_accum >= 0.033:
+		_history_accum = 0.0
+		if speed_history.size() >= 60:
+			speed_history.remove_at(0)
+		speed_history.append(horiz_speed)
+
+	if _world_impact_progress < 1.0:
+		_world_impact_progress = minf(1.0, _world_impact_progress + delta / 0.85)
+		RenderingServer.global_shader_parameter_set(&"impact_progress", _world_impact_progress)
+
+	RenderingServer.global_shader_parameter_set(&"player_world_pos", global_position)
+	RenderingServer.global_shader_parameter_set(&"player_velocity", velocity)
+	RenderingServer.global_shader_parameter_set(&"player_speed_norm", speed_norm)
+
+	_update_camera_rig(delta)
+	_update_weapon_rig(delta)
+	if _kick_anim_t > 0.0:
+		_kick_anim_t = maxf(0.0, _kick_anim_t - delta)
+	_update_grapple_visuals()
+
+
+func _throw_active_weapon() -> void:
+	if perks.is_empty() or camera == null:
+		return
+	if dash_slowmo_active:
+		_cancel_side_dash_slowmo()
+	active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
+	var p_type: int = int(perks[active_perk_index]["type"])
+	var g_name := get_gun_name(p_type)
+	var path: String = str(_weapon_model_paths.get(p_type, ""))
+	var sc: float = float(_weapon_model_scales.get(p_type, 0.62))
+	var fwd := (-camera.global_basis.z).normalized()
+	var start_xf := _weapon_rig.global_transform if _weapon_rig != null else Transform3D(camera.global_basis, camera.global_position + fwd * 0.6)
+	start_xf.origin += fwd * 0.35
+
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
+	if parent_node != null and not path.is_empty():
+		var thrown := THROWN_WEAPON_SCRIPT.new() as RigidBody3D
+		parent_node.add_child(thrown)
+		var throw_vel := velocity * 0.55 + fwd * 30.0 + Vector3(0.0, 4.2, 0.0)
+		var spin_vel := camera.global_basis.x * -15.5 + camera.global_basis.z * 6.5
+		thrown.call(&"setup", path, sc, start_xf, throw_vel, spin_vel, self)
+
+	_consume_active_perk()
+	_wpn_throw_anim = 0.22
+	_wpn_equip_dip = 0.26
+	_cam_pitch_kick -= 0.022
+	weapon_sfx_requested.emit("weapon_switch", 0.5, 1.32, 0.15)
+	kinetic_event.emit("THREW " + g_name, 0.0, 0.42, global_position)
+
+
+func _trigger_melee_kick() -> void:
+	if _kick_cd > 0.0 or camera == null:
+		return
+	if dash_slowmo_active:
+		_cancel_side_dash_slowmo()
+	_kick_cd = 0.44
+	_kick_anim_t = 0.28
+	_kick_hitbox_timer = 0.11
+	_kick_hit_done = false
+	_kick_launch_speed = maxf(velocity.length(), maxf(horiz_speed, _recent_horiz_vel.length()))
+	_cam_pitch_kick -= 0.048
+	_wpn_equip_dip = maxf(_wpn_equip_dip, 0.16)
+	weapon_sfx_requested.emit("weapon_switch", 1.5, 0.68, 0.38)
+	_check_kick_hit()
+
+
+func _check_kick_hit() -> void:
+	if camera == null:
+		return
+	var origin := camera.global_position
+	var fwd := (-camera.global_basis.z).normalized()
+	var cos_cone := cos(deg_to_rad(44.0))
+	var hit_list: Array[KineticEnemy] = []
+
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var pt := e.get_aim_target_pos()
+		var to_e := pt - origin
+		var dist := to_e.length()
+		if dist > 5.4:
+			continue
+		if dist <= 2.6 or fwd.dot(to_e / maxf(dist, 0.001)) >= cos_cone:
+			hit_list.append(e)
+
+	if hit_list.is_empty():
+		return
+
+	_kick_hit_done = true
+	_kick_hitbox_timer = 0.0
+	_recharge_air_jump()
+	heal_player(20.0)
+	var spd := maxf(_kick_launch_speed, velocity.length())
+	var kick_dmg := 38.0 + spd * 3.6
+	var enemy_kb := fwd * (22.0 + spd * 1.15) + Vector3(0.0, 8.5, 0.0)
+	var impact_pos := origin + fwd * 2.2
+
+	for e in hit_list:
+		var pt := e.get_aim_target_pos()
+		impact_pos = pt
+		var killed := e.take_damage(kick_dmg, pt, enemy_kb)
+		notify_enemy_hit(killed)
+
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	_just_launched = true
+	floor_snap_length = 0.0
+
+	var recoil_spd := clampf(16.0 + spd * 0.45, 16.5, 34.0)
+	var recoil_vec := (-fwd) * recoil_spd
+	recoil_vec.y = clampf(maxf(recoil_vec.y + 6.8, 7.8), 7.8, 22.0)
+	velocity = recoil_vec
+	var new_h := _surf_vel(velocity).length()
+	if new_h > max_hard_speed:
+		speed_cap_override = maxf(speed_cap_override, minf(new_h, 76.0))
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.25
+
+	_shake_trauma = clampf(_shake_trauma + 0.58, 0.0, 1.0)
+	_cam_pitch_kick += 0.095
+	_spawn_fx_ring(impact_pos, -fwd, Color(0.22, 0.96, 1.0), 0.28, 3.8)
+	_trigger_world_impact(0.95, impact_pos)
+	weapon_sfx_requested.emit("shotgun", 2.5, 0.72, 1.0)
+	kinetic_event.emit("VELOCITY KICK! %d DMG" % int(round(kick_dmg)), 0.0, 0.92, impact_pos)
+
+
+func _update_weapon_rig(delta: float) -> void:
+	if _weapon_rig == null:
+		return
+
+	var target_type := -1
+	if not perks.is_empty():
+		var idx := clampi(active_perk_index, 0, perks.size() - 1)
+		if bool(perks[idx]["gun_drawn"]):
+			target_type = int(perks[idx]["type"])
+
+	if target_type != _active_weapon_visual_type:
+		_active_weapon_visual_type = target_type
+		_wpn_equip_dip = maxf(_wpn_equip_dip, 0.24)
+		for k in _weapon_models.keys():
+			var n: Node3D = _weapon_models[k]
+			if is_instance_valid(n):
+				n.visible = (int(k) == target_type)
+
+	if _wpn_throw_anim > 0.0:
+		_wpn_throw_anim = maxf(0.0, _wpn_throw_anim - delta)
+
+	_wpn_kick_z = lerpf(_wpn_kick_z, 0.0, clampf(16.0 * delta, 0.0, 1.0))
+	_wpn_kick_pitch = lerpf(_wpn_kick_pitch, 0.0, clampf(14.0 * delta, 0.0, 1.0))
+	_wpn_kick_roll = lerpf(_wpn_kick_roll, 0.0, clampf(12.0 * delta, 0.0, 1.0))
+	_wpn_equip_dip = lerpf(_wpn_equip_dip, 0.0, clampf(12.0 * delta, 0.0, 1.0))
+	_wpn_sway_x = lerpf(_wpn_sway_x, 0.0, clampf(10.0 * delta, 0.0, 1.0))
+	_wpn_sway_y = lerpf(_wpn_sway_y, 0.0, clampf(10.0 * delta, 0.0, 1.0))
+
+	_weapon_rig.visible = (target_type >= 0)
+	if not _weapon_rig.visible:
+		return
+
+	if _muzzle_flash_timer > 0.0:
+		_muzzle_flash_timer = maxf(0.0, _muzzle_flash_timer - delta)
+		if _muzzle_flash_timer <= 0.0:
+			if _muzzle_flash != null:
+				_muzzle_flash.visible = false
+			if _muzzle_light != null:
+				_muzzle_light.visible = false
+
+	var run_bob_x := sin(_bob_phase) * 0.012 if horiz_speed > 1.2 and is_on_floor() else 0.0
+	var run_bob_y := absf(cos(_bob_phase)) * 0.010 if horiz_speed > 1.2 and is_on_floor() else 0.0
+
+	var rel_x := 0.0
+	var rel_y := 0.0
+	var rel_z := 0.0
+	var rel_roll := 0.0
+	var rel_pitch := 0.0
+	if reload_active and reload_step_idx < reload_steps.size():
+		var cur_step: String = reload_steps[reload_step_idx]
+		rel_roll = deg_to_rad(24.0)
+		match cur_step:
+			"DOWN":
+				rel_y = -reload_step_progress * 0.08
+				rel_z = reload_step_progress * 0.12
+				rel_pitch = deg_to_rad(-14.0 * reload_step_progress)
+			"UP":
+				rel_y = reload_step_progress * 0.07
+				rel_z = (1.0 - reload_step_progress) * 0.11
+				rel_pitch = deg_to_rad(16.0 * reload_step_progress)
+			"LEFT":
+				rel_x = -reload_step_progress * 0.10
+				rel_roll = deg_to_rad(24.0 + 26.0 * reload_step_progress)
+			"RIGHT":
+				rel_x = reload_step_progress * 0.10
+				rel_roll = deg_to_rad(24.0 - 38.0 * reload_step_progress)
+
+	var throw_t := clampf(_wpn_throw_anim / 0.22, 0.0, 1.0)
+	var throw_z := -sin(throw_t * PI) * 0.26
+	var throw_pitch := -sin(throw_t * PI) * 0.52
+	var throw_roll := sin(throw_t * PI) * 0.45
+
+	var slide_tilt := deg_to_rad(-16.0) if _is_sliding else 0.0
+	_weapon_rig.position = Vector3(
+		0.33 + _wpn_sway_x + run_bob_x + rel_x,
+		-0.25 + _wpn_sway_y - run_bob_y - _wpn_equip_dip + rel_y,
+		-0.52 + _wpn_kick_z + rel_z + throw_z
+	)
+	_weapon_rig.rotation = Vector3(
+		_wpn_kick_pitch + rel_pitch - _wpn_equip_dip * 1.4 + throw_pitch,
+		0.0,
+		_wpn_kick_roll + rel_roll + slide_tilt - _cam_roll * 0.55 + throw_roll
+	)
+
+
+func _update_camera_rig(delta: float) -> void:
+	var target_eye := slide_eye_height if _is_sliding else stand_eye_height
+	_current_eye_height = lerpf(_current_eye_height, target_eye, clampf(15.0 * delta, 0.0, 1.0))
+
+	var spring_k := 115.0
+	var spring_d := 16.0
+	var spring_acc := -spring_k * _cam_land_dip - spring_d * _cam_land_vel
+	_cam_land_vel += spring_acc * delta
+	_cam_land_dip = clampf(_cam_land_dip + _cam_land_vel * delta, -0.35, 0.22)
+
+	var bob_y := 0.0
+	var bob_roll := 0.0
+	if is_on_floor() and not _is_sliding and _active_rail == null and grapple_mode == GrappleMode.NONE and horiz_speed > 0.8:
+		var freq := lerpf(6.8, 12.2, clampf(horiz_speed / 18.0, 0.0, 1.0))
+		_bob_phase += delta * freq
+		var bob_amp := lerpf(0.064, 0.018, flow_factor) * clampf(horiz_speed / 5.0, 0.0, 1.0)
+		bob_y = sin(_bob_phase * 2.0) * bob_amp
+		bob_roll = cos(_bob_phase) * lerpf(0.018, 0.005, flow_factor)
+
+		var step_idx := int(floor(_bob_phase / PI))
+		if step_idx > _last_step_index and horiz_speed > 1.3:
+			_last_step_index = step_idx
+			footstep_triggered.emit(clampf(horiz_speed / 12.0, 0.38, 1.0), false)
+	else:
+		_bob_phase = 0.0
+		_last_step_index = 0
+
+	var local_vel := global_basis.inverse() * velocity
+	var strafe_roll := clampf(-local_vel.x * 0.0042, -0.065, 0.065)
+	var target_roll := strafe_roll + bob_roll
+
+	if _active_rail != null:
+		target_roll = _rail_bank_roll
+	elif _is_wallrunning:
+		target_roll = -float(_wall_side_int) * deg_to_rad(13.5)
+	elif _is_sliding:
+		target_roll += deg_to_rad(3.8) * (1.0 if local_vel.x >= 0.0 else -1.0)
+
+	_cam_roll = lerpf(_cam_roll, target_roll, clampf(11.0 * delta, 0.0, 1.0))
+
+	_cam_pitch_kick = lerpf(_cam_pitch_kick, 0.0, clampf(10.0 * delta, 0.0, 1.0))
+	var heavy_lunge_pitch := -heavy_factor * 0.018
+
+	_shake_trauma = maxf(0.0, _shake_trauma - delta * 2.2)
+	var shake_mag := _shake_trauma * _shake_trauma * 0.018
+	var shake_x := randf_range(-shake_mag, shake_mag)
+	var shake_y := randf_range(-shake_mag, shake_mag)
+
+	head.position = Vector3(shake_x, _current_eye_height + _cam_land_dip + bob_y + shake_y, 0.0)
+	camera.rotation = Vector3(
+		clampf(_pitch + _cam_pitch_kick + heavy_lunge_pitch, deg_to_rad(-89.0), deg_to_rad(89.0)),
+		0.0,
+		_cam_roll
+	)
+
+	var speed_fov_t := smoothstep(4.0, 30.0, horiz_speed)
+	var target_fov := lerpf(base_fov, max_fov, speed_fov_t)
+	if _is_sliding:
+		target_fov += 4.5
+	elif _is_slamming and not is_on_floor():
+		target_fov += 6.5 + clampf(_slam_time * 8.0, 0.0, 6.0)
+	elif velocity.y > 15.0:
+		target_fov += clampf((velocity.y - 15.0) * 0.35, 0.0, 9.0)
+	elif _is_wallrunning:
+		target_fov += 2.5 - wall_cap_drag * 3.5
+	camera.fov = lerpf(camera.fov, clampf(target_fov, 72.0, 114.0), clampf(9.0 * delta, 0.0, 1.0))
