@@ -4,6 +4,7 @@ extends CharacterBody3D
 
 
 const ENEMY_RAGDOLL_SCRIPT := preload("res://scripts/enemy_ragdoll.gd")
+const SPAWN_FX_SHADER: Shader = preload("res://shaders/enemy_spawn_25d.gdshader")
 
 
 enum EnemyType {
@@ -59,6 +60,11 @@ var _perch_index: int = 0
 var _spawn_order_slot: int = 0
 var _spawn_delay: float = 0.0
 var _spawn_anim_t: float = 0.0
+var _spawn_snap_done: bool = false
+var _spawn_audio_done: bool = false
+var _spawn_fx_root: Node3D
+var _spawn_rift_mat: ShaderMaterial
+var _spawn_sigil_mat: ShaderMaterial
 var _rusher_leap_cd: float = 0.0
 var _rusher_stun_timer: float = 0.0
 var _rusher_contact_cd: float = 0.0
@@ -79,8 +85,15 @@ var _base_color: Color = Color(1.0, 0.28, 0.24)
 
 var _player: PlayerController
 var _visual_root: Node3D
-var _body_mat: StandardMaterial3D
-var _eye_mat: StandardMaterial3D
+var _sprite: Sprite3D
+var _enemy_sprites: Dictionary = {}
+var _sprite_height_m: float = 2.95
+var _sprite_ref_px: float = 104.0
+var _anim_clock: float = 0.0
+var _death_clock: float = 0.0
+var _death_active: bool = false
+var _corpse_vel_y: float = 0.0
+var _corpse_grounded: bool = false
 var _hp_bar_bg: MeshInstance3D
 var _hp_bar_fill: MeshInstance3D
 var _laser_root: Node3D
@@ -174,8 +187,91 @@ func _apply_archetype_stats() -> void:
 	hp = max_hp
 
 
+func _configure_sprite_profile() -> void:
+	_enemy_sprites = Sprite25DAtlas.get_abstract_enemy_textures(enemy_type)
+	match enemy_type:
+		EnemyType.RAIL_SNIPER:
+			_sprite_height_m = 3.75
+			_sprite_ref_px = 116.0
+		EnemyType.SWEEPER:
+			_sprite_height_m = 2.95
+			_sprite_ref_px = 100.0
+		EnemyType.RUSHER:
+			_sprite_height_m = 2.55
+			_sprite_ref_px = 92.0
+		EnemyType.BOMBARDIER:
+			_sprite_height_m = 3.45
+			_sprite_ref_px = 112.0
+		EnemyType.INTERCEPTOR:
+			_sprite_height_m = 2.95
+			_sprite_ref_px = 104.0
+		_:
+			_sprite_height_m = 3.15
+			_sprite_ref_px = 104.0
+
+
+func _apply_sprite_state(state_key: String, flip_x: bool = false) -> void:
+	if _sprite == null:
+		return
+	var tex := _enemy_sprites.get(state_key, null) as Texture2D
+	if tex == null:
+		tex = _enemy_sprites.get("idle_a", null) as Texture2D
+	if tex == null:
+		return
+	_sprite.texture = tex
+	_sprite.flip_h = flip_x
+	var h_px := maxf(float(tex.get_height()), 16.0)
+	_sprite.pixel_size = _sprite_height_m / maxf(_sprite_ref_px, 16.0)
+	_sprite.offset = Vector2(0.0, h_px * 0.5)
+
+
+func _update_25d_sprite(delta: float) -> void:
+	if _sprite == null:
+		return
+	if _death_active:
+		_death_clock += delta
+		_apply_sprite_state("death", false)
+		if _death_clock > 8.0:
+			var fade := clampf(1.0 - (_death_clock - 8.0) / 2.5, 0.0, 1.0)
+			_sprite.modulate = Color(0.85, 0.85, 0.85, fade)
+			if fade <= 0.01:
+				_death_active = false
+				if _visual_root != null:
+					_visual_root.visible = false
+		else:
+			_sprite.modulate = Color(0.90, 0.90, 0.90, 1.0)
+		return
+
+	_anim_clock += delta
+	if _hit_flash > 0.0:
+		_apply_sprite_state("pain", false)
+		_sprite.modulate = Color(1.55, 1.45, 1.40, 1.0)
+		return
+
+	if _state == AIState.AIMING or _state == AIState.LOCKED:
+		_apply_sprite_state("attack", false)
+		var pulse := 1.08 + 0.14 * sin(_anim_clock * 24.0) if _state == AIState.LOCKED else 1.04
+		_sprite.modulate = Color(pulse, pulse, pulse, 1.0)
+		return
+
+	var fps := 5.2 if enemy_type == EnemyType.RUSHER else 3.4
+	var tick := int(_anim_clock * fps)
+	var key := "idle_a" if (tick % 2 == 0) else "idle_b"
+	_apply_sprite_state(key, false)
+	_sprite.modulate = Color.WHITE
+
+
+func _get_hover_y() -> float:
+	if enemy_type == EnemyType.RUSHER:
+		return 0.38
+	if enemy_type == EnemyType.STRIKER:
+		return 0.44
+	return 0.48
+
+
 func _rebuild_visuals() -> void:
 	_apply_archetype_stats()
+	_configure_sprite_profile()
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
@@ -184,129 +280,19 @@ func _rebuild_visuals() -> void:
 	_visual_root.name = "VisualRoot"
 	add_child(_visual_root)
 
-	_body_mat = StandardMaterial3D.new()
-	_body_mat.albedo_color = Color(0.19, 0.20, 0.22)
-	_body_mat.roughness = 0.82
-	_body_mat.metallic = 0.18
-
-	_eye_mat = StandardMaterial3D.new()
-	_eye_mat.albedo_color = _base_color
-	_eye_mat.emission_enabled = true
-	_eye_mat.emission = _base_color
-	_eye_mat.emission_energy_multiplier = 1.45
-	_eye_mat.roughness = 0.52
-
-	var core := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	var pelvis := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	if enemy_type == EnemyType.RAIL_SNIPER:
-		cm.size = Vector3(1.15, 2.05, 1.15)
-		core.position = Vector3(0.0, 1.85, 0.0)
-		pm.size = Vector3(0.88, 0.72, 0.88)
-		pelvis.position = Vector3(0.0, 0.46, 0.0)
-	elif enemy_type == EnemyType.SWEEPER:
-		cm.size = Vector3(1.95, 1.05, 1.25)
-		core.position = Vector3(0.0, 1.58, 0.0)
-		pm.size = Vector3(1.25, 0.48, 0.95)
-		pelvis.position = Vector3(0.0, 0.72, 0.0)
-	elif enemy_type == EnemyType.RUSHER:
-		cm.size = Vector3(1.05, 1.22, 1.65)
-		core.position = Vector3(0.0, 1.32, -0.15)
-		core.rotation_degrees = Vector3(-22.0, 0.0, 0.0)
-		pm.size = Vector3(0.88, 0.78, 0.95)
-		pelvis.position = Vector3(0.0, 0.48, 0.12)
-	elif enemy_type == EnemyType.BOMBARDIER:
-		cm.size = Vector3(2.10, 1.38, 1.62)
-		core.position = Vector3(0.0, 1.65, 0.0)
-		pm.size = Vector3(1.45, 0.68, 1.25)
-		pelvis.position = Vector3(0.0, 0.56, 0.0)
-	elif enemy_type == EnemyType.INTERCEPTOR:
-		cm.size = Vector3(0.92, 1.05, 2.35)
-		core.position = Vector3(0.0, 1.58, -0.10)
-		pm.size = Vector3(0.75, 0.45, 1.25)
-		pelvis.position = Vector3(0.0, 0.72, 0.15)
-	else:
-		cm.size = Vector3(1.25, 1.55, 1.15)
-		core.position = Vector3(0.0, 1.55, 0.0)
-		pm.size = Vector3(0.96, 0.55, 0.92)
-		pelvis.position = Vector3(0.0, 0.45, 0.0)
-	core.mesh = cm
-	core.material_override = _body_mat
-	_visual_root.add_child(core)
-
-	pelvis.mesh = pm
-	pelvis.material_override = _body_mat
-	_visual_root.add_child(pelvis)
-
-	var eye := MeshInstance3D.new()
-	var em := BoxMesh.new()
-	if enemy_type == EnemyType.RAIL_SNIPER:
-		em.size = Vector3(0.55, 0.72, 0.45)
-	elif enemy_type == EnemyType.RUSHER:
-		em.size = Vector3(0.86, 0.28, 0.55)
-	elif enemy_type == EnemyType.BOMBARDIER:
-		em.size = Vector3(1.35, 0.42, 0.42)
-	elif enemy_type == EnemyType.INTERCEPTOR:
-		em.size = Vector3(0.62, 0.34, 1.15)
-	else:
-		em.size = Vector3(0.95, 0.34, 0.35)
-	eye.mesh = em
-	eye.material_override = _eye_mat
-	if enemy_type == EnemyType.RAIL_SNIPER:
-		eye.position = Vector3(0.0, 2.38, -0.60)
-	elif enemy_type == EnemyType.SWEEPER:
-		eye.position = Vector3(0.0, 1.75, -0.64)
-	elif enemy_type == EnemyType.RUSHER:
-		eye.position = Vector3(0.0, 1.55, -0.96)
-	elif enemy_type == EnemyType.BOMBARDIER:
-		eye.position = Vector3(0.0, 1.85, -0.82)
-	elif enemy_type == EnemyType.INTERCEPTOR:
-		eye.position = Vector3(0.0, 1.70, -1.08)
-	else:
-		eye.position = Vector3(0.0, 1.88, -0.60)
-	_visual_root.add_child(eye)
-
-	for sx: float in [-1.0, 1.0]:
-		var wing := MeshInstance3D.new()
-		var wm := BoxMesh.new()
-		if enemy_type == EnemyType.RUSHER:
-			wm.size = Vector3(0.20, 0.32, 1.65)
-			wing.mesh = wm
-			wing.material_override = _eye_mat
-			wing.position = Vector3(sx * 0.78, 1.18, -0.88)
-			wing.rotation_degrees = Vector3(-16.0, sx * -12.0, 0.0)
-			_visual_root.add_child(wing)
-		elif enemy_type == EnemyType.BOMBARDIER:
-			wm.size = Vector3(0.46, 1.25, 0.46)
-			wing.mesh = wm
-			wing.material_override = _eye_mat
-			wing.position = Vector3(sx * 0.92, 2.48, 0.16)
-			wing.rotation_degrees = Vector3(-24.0, 0.0, sx * -10.0)
-			_visual_root.add_child(wing)
-		elif enemy_type == EnemyType.INTERCEPTOR:
-			wm.size = Vector3(1.45, 0.18, 1.65)
-			wing.mesh = wm
-			wing.material_override = _body_mat
-			wing.position = Vector3(sx * 1.15, 1.55, 0.15)
-			wing.rotation_degrees = Vector3(0.0, sx * 24.0, sx * -10.0)
-			_visual_root.add_child(wing)
-			var edge := MeshInstance3D.new()
-			var edg_m := BoxMesh.new()
-			edg_m.size = Vector3(1.48, 0.12, 0.24)
-			edge.mesh = edg_m
-			edge.material_override = _eye_mat
-			edge.position = Vector3(sx * 1.15, 1.56, -0.58)
-			edge.rotation_degrees = Vector3(0.0, sx * 24.0, sx * -10.0)
-			_visual_root.add_child(edge)
-		else:
-			wm.size = Vector3(0.28, 1.35, 0.82) if enemy_type != EnemyType.SWEEPER else Vector3(0.75, 0.36, 1.15)
-			wing.mesh = wm
-			wing.material_override = _body_mat
-			var wy := 1.65 if enemy_type == EnemyType.RAIL_SNIPER else 1.58
-			wing.position = Vector3(sx * (0.95 if enemy_type != EnemyType.SWEEPER else 1.25), wy, 0.10)
-			wing.rotation_degrees = Vector3(0.0, 0.0, sx * -14.0)
-			_visual_root.add_child(wing)
+	_sprite = Sprite3D.new()
+	_sprite.name = "CreatureSprite25D"
+	_sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	_sprite.alpha_scissor_threshold = 0.48
+	_sprite.shaded = false
+	_sprite.double_sided = true
+	_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sprite.visibility_range_end = 245.0
+	_sprite.position = Vector3(0.0, _get_hover_y(), 0.0)
+	_visual_root.add_child(_sprite)
+	_apply_sprite_state("idle_a", false)
 
 	var hp_bg_mat := StandardMaterial3D.new()
 	hp_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -380,6 +366,44 @@ func _rebuild_visuals() -> void:
 	_shot_fx_mesh.material_override = _shot_fx_mat
 	add_child(_shot_fx_mesh)
 
+	_spawn_fx_root = Node3D.new()
+	_spawn_fx_root.name = "SpawnRiftFX"
+	_spawn_fx_root.visible = false
+	add_child(_spawn_fx_root)
+
+	_spawn_rift_mat = ShaderMaterial.new()
+	_spawn_rift_mat.shader = SPAWN_FX_SHADER
+	_spawn_rift_mat.set_shader_parameter(&"progress", 0.0)
+	_spawn_rift_mat.set_shader_parameter(&"is_sigil", 0.0)
+	_spawn_rift_mat.set_shader_parameter(&"seed_val", randf() * 41.0)
+
+	var rift_q := QuadMesh.new()
+	rift_q.size = Vector2(2.75, 4.55)
+	for ri in range(2):
+		var r_mi := MeshInstance3D.new()
+		r_mi.mesh = rift_q
+		r_mi.material_override = _spawn_rift_mat
+		r_mi.position = Vector3(0.0, 2.05, 0.0)
+		r_mi.rotation.y = float(ri) * (PI * 0.5)
+		r_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_spawn_fx_root.add_child(r_mi)
+
+	_spawn_sigil_mat = ShaderMaterial.new()
+	_spawn_sigil_mat.shader = SPAWN_FX_SHADER
+	_spawn_sigil_mat.set_shader_parameter(&"progress", 0.0)
+	_spawn_sigil_mat.set_shader_parameter(&"is_sigil", 1.0)
+	_spawn_sigil_mat.set_shader_parameter(&"seed_val", randf() * 41.0)
+
+	var sigil_q := QuadMesh.new()
+	sigil_q.size = Vector2(3.35, 3.35)
+	var s_mi := MeshInstance3D.new()
+	s_mi.mesh = sigil_q
+	s_mi.material_override = _spawn_sigil_mat
+	s_mi.position = Vector3(0.0, 0.06, 0.0)
+	s_mi.rotation.x = -PI * 0.5
+	s_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spawn_fx_root.add_child(s_mi)
+
 
 func _compute_deterministic_seed() -> void:
 	var hash_v: int = int(abs(round(_home_pos.x * 3.0 + _home_pos.z * 7.0 + _home_pos.y * 5.0)))
@@ -411,6 +435,19 @@ func _reset_internal_state() -> void:
 	_interceptor_hit_this_dash = false
 	_spawn_delay = 0.0
 	_spawn_anim_t = 0.0
+	_spawn_snap_done = false
+	_spawn_audio_done = false
+	if _spawn_fx_root != null:
+		_spawn_fx_root.visible = false
+	_anim_clock = float(_spawn_order_slot) * 0.23
+	_death_clock = 0.0
+	_death_active = false
+	_corpse_vel_y = 0.0
+	_corpse_grounded = false
+	if _sprite != null:
+		_sprite.position = Vector3(0.0, _get_hover_y(), 0.0)
+		_sprite.modulate = Color.WHITE
+		_apply_sprite_state("idle_a", false)
 	if spawn_on_arena_enter:
 		is_spawned = false
 		collision_layer = 0
@@ -433,21 +470,44 @@ func _reset_internal_state() -> void:
 		_hp_bar_fill.visible = false
 
 
+func trigger_spawn_effect(delay_sec: float = 0.0) -> void:
+	_compute_deterministic_seed()
+	is_alive = true
+	is_spawned = true
+	hp = max_hp
+	_death_active = false
+	_death_clock = 0.0
+	_corpse_grounded = false
+	_corpse_vel_y = 0.0
+	_patrol_clock = 0.0
+	_hover_t = 0.0
+	_spawn_delay = maxf(delay_sec, 0.0)
+	_spawn_anim_t = 0.001
+	_spawn_snap_done = false
+	_spawn_audio_done = false
+	_state = AIState.IDLE
+	_state_timer = 0.34 + float(_spawn_order_slot % 3) * 0.14
+	collision_layer = 4
+	if _sprite != null:
+		_sprite.position = Vector3(0.0, _get_hover_y(), 0.0)
+		_sprite.modulate = Color.WHITE
+		_apply_sprite_state("idle_a", false)
+	if _visual_root != null:
+		_visual_root.visible = false
+		_visual_root.scale = Vector3(0.10, 1.72, 0.10)
+		_visual_root.position.y = 0.0
+	if _spawn_fx_root != null:
+		_spawn_fx_root.visible = false
+	if _spawn_rift_mat != null:
+		_spawn_rift_mat.set_shader_parameter(&"progress", 0.0)
+	if _spawn_sigil_mat != null:
+		_spawn_sigil_mat.set_shader_parameter(&"progress", 0.0)
+
+
 func activate_arena_spawn(aid: String) -> void:
 	if not spawn_on_arena_enter or aid != arena_id or is_spawned or not is_alive:
 		return
-	_compute_deterministic_seed()
-	is_spawned = true
-	_patrol_clock = 0.0
-	_hover_t = 0.0
-	_spawn_delay = 0.06 + float(_spawn_order_slot) * 0.045
-	_spawn_anim_t = 0.001
-	_state = AIState.IDLE
-	_state_timer = 0.22 + float(_spawn_order_slot % 3) * 0.16
-	collision_layer = 4
-	if _visual_root != null:
-		_visual_root.visible = false
-		_visual_root.scale = Vector3(0.14, 2.35, 0.14)
+	trigger_spawn_effect(0.06 + float(_spawn_order_slot) * 0.045)
 
 
 func reset_enemy() -> void:
@@ -506,33 +566,35 @@ func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.Z
 	return false
 
 
-func _die(hit_pos: Vector3, knockback: Vector3) -> void:
+func _die(_hit_pos: Vector3, _knockback: Vector3) -> void:
 	is_alive = false
 	_state = AIState.DEAD
 	collision_layer = 0
 	var collapse_k := "enemy_collapse_0%d" % ((randi() % 3) + 1)
 	KineticAudio.play_world_3d(collapse_k, global_position + Vector3(0.0, 1.2, 0.0), 0.5, 0.92, 0.08, 22.0, 160.0, KineticAudio.BUS_WORLD)
-	KineticAudio.play_world_3d("metal_slam_01", global_position + Vector3(0.0, 1.2, 0.0), -2.5, 0.82, 0.06, 20.0, 150.0, KineticAudio.BUS_WORLD)
-	var spawn_xform := _visual_root.global_transform if _visual_root != null else global_transform
-	var death_knock := knockback
-	if death_knock.length_squared() < 1.0 and _player != null and is_instance_valid(_player):
-		var away := global_position - _player.global_position
-		away.y = 0.0
-		if away.length_squared() > 0.01:
-			death_knock = away.normalized() * 11.5
-	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
-	if parent_node != null:
-		var ragdoll := ENEMY_RAGDOLL_SCRIPT.new() as Node3D
-		parent_node.add_child(ragdoll)
-		ragdoll.call(&"setup", enemy_type, spawn_xform, velocity, hit_pos, death_knock, _base_color)
+	_death_active = true
+	_death_clock = 0.0
+	_corpse_grounded = false
+	_corpse_vel_y = -2.5
+	var start_drop_y := _get_hover_y()
+	if _visual_root != null:
+		start_drop_y += _visual_root.position.y
+		_visual_root.visible = true
+		_visual_root.scale = Vector3.ONE
+		_visual_root.position.y = 0.0
+	if _sprite != null:
+		_sprite.position.y = 0.0
+	global_position.y += start_drop_y
+	if _hp_bar_bg != null:
+		_hp_bar_bg.visible = false
+	if _hp_bar_fill != null:
+		_hp_bar_fill.visible = false
 	if _player != null and is_instance_valid(_player):
 		var burst_pos := global_position + Vector3(0.0, 1.45, 0.0)
 		_player._spawn_fx_ring(burst_pos, Vector3.UP, _base_color, 0.42, 6.2)
 		_player._spawn_fx_ring(burst_pos, Vector3.RIGHT, Color(1.0, 0.94, 0.78), 0.30, 4.4)
 		_player._spawn_fx_spark_burst(burst_pos, _base_color, 12, 16.5, 0.13, 0.55, 0.70)
 		_player._spawn_fx_spark_burst(burst_pos, Color(1.0, 0.96, 0.85), 6, 12.0, 0.09, 0.42, 0.50)
-	if _visual_root != null:
-		_visual_root.visible = false
 	if _laser_root != null:
 		_laser_root.visible = false
 	if _shot_fx_mesh != null:
@@ -541,6 +603,35 @@ func _die(hit_pos: Vector3, knockback: Vector3) -> void:
 		_respawn_timer = respawn_on_death_sec
 	if not arena_id.is_empty():
 		get_tree().call_group(&"arena_barriers", &"check_arena_cleared", arena_id)
+
+
+func _update_corpse_gravity(delta: float) -> void:
+	if _corpse_grounded:
+		return
+	var prev_y := global_position.y
+	_corpse_vel_y = maxf(_corpse_vel_y - 30.0 * delta, -42.0)
+	var next_y := prev_y + _corpse_vel_y * delta
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var ray_from := Vector3(global_position.x, prev_y + 0.55, global_position.z)
+		var ray_to := Vector3(global_position.x, next_y - 0.10, global_position.z)
+		var q := PhysicsRayQueryParameters3D.create(ray_from, ray_to, 1)
+		q.collide_with_areas = false
+		q.collide_with_bodies = true
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var hp_v: Vector3 = hit["position"]
+			global_position.y = hp_v.y + 0.02
+			if _corpse_vel_y < -8.0:
+				KineticAudio.play_world_3d("rubble_scatter_01", global_position, -9.0, 0.96, 0.10, 14.0, 90.0, KineticAudio.BUS_WORLD)
+			_corpse_vel_y = 0.0
+			_corpse_grounded = true
+			return
+	global_position.y = next_y
+	if global_position.y < _home_pos.y - 65.0:
+		_death_active = false
+		if _visual_root != null:
+			_visual_root.visible = false
 
 
 func _physics_process(delta: float) -> void:
@@ -555,34 +646,18 @@ func _physics_process(delta: float) -> void:
 				_shot_fx_mat.albedo_color.a = clampf(_shot_fx_timer / 0.34, 0.0, 1.0)
 
 	if not is_alive:
+		if _death_active:
+			_update_corpse_gravity(delta)
+			_update_25d_sprite(delta)
 		if respawn_on_death_sec > 0.0:
 			_respawn_timer -= delta
 			if _respawn_timer <= 0.0:
 				reset_enemy()
+				if not spawn_on_arena_enter:
+					trigger_spawn_effect(0.0)
 		return
 
 	if not is_spawned:
-		return
-
-	if _spawn_delay > 0.0:
-		_spawn_delay -= delta
-		return
-
-	if _spawn_anim_t > 0.0:
-		_spawn_anim_t += delta
-		var p := clampf(_spawn_anim_t / 0.30, 0.0, 1.0)
-		var ease_p := 1.0 - pow(1.0 - p, 3.0)
-		if _visual_root != null:
-			_visual_root.visible = true
-			_visual_root.scale = Vector3(lerpf(0.14, 1.0, ease_p), lerpf(2.35, 1.0, ease_p), lerpf(0.14, 1.0, ease_p))
-		if _body_mat != null:
-			_body_mat.albedo_color = _base_color.lerp(Color(0.14, 0.15, 0.19), ease_p)
-		if p >= 1.0:
-			_spawn_anim_t = 0.0
-			if _visual_root != null:
-				_visual_root.scale = Vector3.ONE
-			if _body_mat != null:
-				_body_mat.albedo_color = Color(0.14, 0.15, 0.19)
 		return
 
 	if _player == null or not is_instance_valid(_player):
@@ -592,17 +667,63 @@ func _physics_process(delta: float) -> void:
 	if _player.console_open:
 		return
 
+	if _spawn_delay > 0.0:
+		_spawn_delay -= delta
+		return
+
+	if _spawn_anim_t > 0.0:
+		_spawn_anim_t += delta
+		var dur := 0.62
+		var p := clampf(_spawn_anim_t / dur, 0.0, 1.0)
+		if not _spawn_audio_done:
+			_spawn_audio_done = true
+			if _spawn_fx_root != null:
+				_spawn_fx_root.visible = true
+			KineticAudio.play_world_3d("enemy_charge", global_position + Vector3(0.0, 1.6, 0.0), -2.5, 0.72, 0.05, 22.0, 165.0, KineticAudio.BUS_WORLD)
+		if _spawn_rift_mat != null:
+			_spawn_rift_mat.set_shader_parameter(&"progress", p)
+		if _spawn_sigil_mat != null:
+			_spawn_sigil_mat.set_shader_parameter(&"progress", p)
+		if p >= 0.36:
+			if not _spawn_snap_done:
+				_spawn_snap_done = true
+				KineticAudio.play_world_3d("metal_slam_01", global_position + Vector3(0.0, 1.4, 0.0), -3.5, 0.68, 0.06, 20.0, 150.0, KineticAudio.BUS_WORLD)
+				var burst_p := global_position + Vector3(0.0, 1.55, 0.0)
+				_player._spawn_fx_spark_burst(burst_p, Color(0.96, 0.93, 0.84), 8, 12.0, 0.09, 0.36, 0.55)
+				_player._spawn_fx_spark_burst(burst_p, Color(0.86, 0.22, 0.16), 8, 14.5, 0.11, 0.42, 0.65)
+			var body_t := clampf((p - 0.36) / 0.44, 0.0, 1.0)
+			var ease_b := 1.0 - pow(1.0 - body_t, 3.0)
+			if _visual_root != null:
+				_visual_root.visible = true
+				_visual_root.scale = Vector3(lerpf(0.10, 1.0, ease_b), lerpf(1.72, 1.0, ease_b), lerpf(0.10, 1.0, ease_b))
+			if _sprite != null:
+				var strobe := int(_spawn_anim_t * 28.0) % 2
+				var flash_c := Color(1.95, 1.88, 1.72, 1.0) if strobe == 0 else Color(0.24, 0.14, 0.14, 1.0)
+				_sprite.modulate = flash_c.lerp(Color.WHITE, ease_b)
+		if p >= 1.0:
+			_spawn_anim_t = 0.0
+			if _spawn_fx_root != null:
+				_spawn_fx_root.visible = false
+			if _visual_root != null:
+				_visual_root.visible = true
+				_visual_root.scale = Vector3.ONE
+			if _sprite != null:
+				_sprite.modulate = Color.WHITE
+		return
+
 	_hover_t += delta
 	if _visual_root != null:
 		if enemy_type == EnemyType.RUSHER:
-			_visual_root.position.y = absf(sin(_hover_t * 14.0)) * 0.14 if is_on_floor() and velocity.length() > 3.0 else 0.0
+			_visual_root.position.y = sin(_hover_t * 6.5 + _patrol_phase) * 0.16
+		elif enemy_type == EnemyType.RAIL_SNIPER or enemy_type == EnemyType.BOMBARDIER:
+			_visual_root.position.y = sin(_hover_t * 1.9 + _patrol_phase) * 0.14
 		else:
-			_visual_root.position.y = sin(_hover_t * 3.0) * 0.14
+			_visual_root.position.y = sin(_hover_t * 3.1 + _patrol_phase) * 0.18
 
 	if _hit_flash > 0.0:
 		_hit_flash = maxf(0.0, _hit_flash - delta)
-		if _body_mat != null:
-			_body_mat.albedo_color = Color(0.95, 0.95, 0.96) if _hit_flash > 0.0 else Color(0.19, 0.20, 0.22)
+
+	_update_25d_sprite(delta)
 
 	if enemy_type == EnemyType.RUSHER:
 		_process_rusher(delta)

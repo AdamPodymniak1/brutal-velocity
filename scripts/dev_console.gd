@@ -78,6 +78,15 @@ const UNLOCK_ENTRIES: Array[Dictionary] = [
 	{"id": "double_jump", "label": "Rechargeable Double Jump [SPACE]"},
 ]
 
+const ENEMY_ENTRIES: Array[Dictionary] = [
+	{"id": "striker", "type": 0, "label": "Striker (Signal Wraith)", "color": Color(0.92, 0.42, 0.24)},
+	{"id": "sniper", "type": 1, "label": "Rail Sniper (Monolith Eye)", "color": Color(0.90, 0.72, 0.30)},
+	{"id": "sweeper", "type": 2, "label": "Sweeper (Geometric Seraph)", "color": Color(0.76, 0.46, 0.92)},
+	{"id": "rusher", "type": 3, "label": "Rusher (Rebar Horror)", "color": Color(0.94, 0.24, 0.26)},
+	{"id": "bombardier", "type": 4, "label": "Bombardier (Furnace Bell)", "color": Color(0.50, 0.86, 0.34)},
+	{"id": "interceptor", "type": 5, "label": "Interceptor (Phase Prism)", "color": Color(0.32, 0.84, 0.92)},
+]
+
 
 func _ready() -> void:
 	layer = 10
@@ -93,7 +102,7 @@ func _ready() -> void:
 			_map_mode = String(mm)
 	_build_ui()
 	_panel.visible = false
-	_log_line("[color=#3cd8ff]BRUTAL VELOCITY DEV CONSOLE[/color]  —  Type [color=#ffd152]tp[/color], [color=#ffd152]give[/color], [color=#ffd152]ui[/color], [color=#ffd152]unlock[/color], [color=#ffd152]lock[/color], or [color=#ffd152]help[/color].")
+	_log_line("[color=#3cd8ff]BRUTAL VELOCITY DEV CONSOLE[/color]  —  Type [color=#ffd152]tp[/color], [color=#ffd152]give[/color], [color=#ffd152]spawn[/color], [color=#ffd152]god[/color], [color=#ffd152]noclip[/color], [color=#ffd152]ui[/color], [color=#ffd152]unlock[/color], or [color=#ffd152]help[/color].")
 
 
 func _build_ui() -> void:
@@ -136,6 +145,9 @@ func _build_ui() -> void:
 	for btn_def in [
 		["TP List", "tp"],
 		["Give Perks", "give"],
+		["Spawn Enemy", "spawn"],
+		["God", "god"],
+		["Noclip", "noclip"],
 		["UI Mode", "ui"],
 		["Unlocks", "unlocks"],
 		["Clear Perks", "clear_perks"],
@@ -178,7 +190,7 @@ func _build_ui() -> void:
 
 	_cmd_input = LineEdit.new()
 	_cmd_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cmd_input.placeholder_text = "Type 'tp <location>', 'give <perk>', 'tp' for location list, or 'give' for perk list..."
+	_cmd_input.placeholder_text = "Type 'tp <loc>', 'give <perk>', 'spawn <enemy>', 'god', 'noclip', or 'help'..."
 	_cmd_input.text_submitted.connect(_on_command_submitted)
 	_cmd_input.text_changed.connect(_on_input_changed)
 	_cmd_input.gui_input.connect(_on_input_gui_input)
@@ -306,6 +318,22 @@ func _try_autocomplete() -> void:
 				_cmd_input.text = "give " + pid
 				_cmd_input.caret_column = _cmd_input.text.length()
 				return
+	elif raw.begins_with("spawn "):
+		var q := raw.substr(6).strip_edges()
+		for ee in ENEMY_ENTRIES:
+			var eid: String = str(ee["id"])
+			if q.is_empty() or eid.begins_with(q) or eid.contains(q):
+				_cmd_input.text = "spawn " + eid
+				_cmd_input.caret_column = _cmd_input.text.length()
+				return
+	elif raw.begins_with("god ") or raw.begins_with("noclip "):
+		var verb := "god " if raw.begins_with("god ") else "noclip "
+		var q := raw.substr(verb.length()).strip_edges()
+		for opt: String in ["on", "off"]:
+			if q.is_empty() or opt.begins_with(q):
+				_cmd_input.text = verb + opt
+				_cmd_input.caret_column = _cmd_input.text.length()
+				return
 	elif raw.begins_with("ui "):
 		var q := raw.substr(3).strip_edges()
 		for opt: String in ["minimal", "classic", "toggle"]:
@@ -329,6 +357,24 @@ func _refresh_chips(text: String) -> void:
 		child.queue_free()
 
 	var lower := text.strip_edges().to_lower()
+	if lower.begins_with("spawn"):
+		var q := lower.substr(5).strip_edges()
+		for i in range(ENEMY_ENTRIES.size()):
+			var ee := ENEMY_ENTRIES[i]
+			var eid: String = str(ee["id"])
+			var elbl: String = str(ee["label"])
+			if q.is_empty() or eid.contains(q) or elbl.to_lower().contains(q) or str(i + 1) == q:
+				_add_chip("%d. %s" % [i + 1, elbl], "spawn " + eid, ee["color"])
+		_add_chip("RANDOM ENEMY", "spawn random", Color(0.95, 0.90, 0.80))
+		return
+
+	if lower.begins_with("god") or lower.begins_with("noclip"):
+		var g_on := _player.god_mode if _player != null else false
+		var nc_on := _player.noclip_mode if _player != null else false
+		_add_chip("GOD MODE: " + ("ON" if g_on else "OFF"), "god", Color(0.24, 1.0, 0.65) if g_on else Color(1.0, 0.82, 0.32))
+		_add_chip("NOCLIP: " + ("ON" if nc_on else "OFF"), "noclip", Color(0.24, 0.94, 1.0) if nc_on else Color(1.0, 0.82, 0.32))
+		return
+
 	if lower.begins_with("ui"):
 		var is_min := KineticHUD.instance.minimal_ui if (KineticHUD.instance != null and is_instance_valid(KineticHUD.instance)) else true
 		_add_chip("MINIMAL UI" + (" [ACTIVE]" if is_min else ""), "ui minimal", Color(0.86, 0.87, 0.84))
@@ -388,7 +434,7 @@ func _add_chip(caption: String, cmd: String, accent: Color) -> void:
 	btn.add_theme_color_override(&"font_color", accent)
 	btn.pressed.connect(func() -> void:
 		_execute_command(cmd)
-		if cmd.begins_with("tp "):
+		if cmd.begins_with("tp ") or cmd.begins_with("spawn "):
 			_set_open(false)
 		else:
 			_cmd_input.grab_focus()
@@ -416,6 +462,7 @@ func _execute_command(raw_cmd: String) -> void:
 		return
 	var cmd := parts[0].to_lower()
 	var arg := parts[1].to_lower() if parts.size() >= 2 else ""
+	var arg2 := parts[2].to_lower() if parts.size() >= 3 else ""
 
 	match cmd:
 		"help":
@@ -424,6 +471,10 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]tp <name|number>[/color] — teleport to a segment (e.g. [color=#c8d2dc]tp c3_arena1[/color] or [color=#c8d2dc]tp 17[/color])")
 			_log_line("  [color=#ffd152]give[/color] — show all perks (clickable buttons below)")
 			_log_line("  [color=#ffd152]give <perk|number|all>[/color] — give perk (e.g. [color=#c8d2dc]give side_dash[/color], [color=#c8d2dc]give 4[/color], [color=#c8d2dc]give all[/color])")
+			_log_line("  [color=#ffd152]spawn[/color] — show all enemies (clickable buttons below)")
+			_log_line("  [color=#ffd152]spawn <enemy|number|random> [count][/color] — spawn enemy in front of you (e.g. [color=#c8d2dc]spawn rusher[/color], [color=#c8d2dc]spawn 1 3[/color])")
+			_log_line("  [color=#ffd152]god [on|off][/color] — toggle invulnerability (god-mode)")
+			_log_line("  [color=#ffd152]noclip [on|off][/color] — toggle free-flight through walls ([SPACE] up, [CTRL] down, [SHIFT] fast)")
 			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
 			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
 			_log_line("  [color=#ffd152]ui <minimal|classic|toggle>[/color] — switch between brutalist minimal HUD and classic HUD")
@@ -438,6 +489,13 @@ func _execute_command(raw_cmd: String) -> void:
 			_handle_tp(arg)
 		"give":
 			_handle_give(arg)
+		"spawn":
+			if _handle_spawn(arg, arg2):
+				_set_open(false)
+		"god", "godmode", "god_mode":
+			_handle_god(arg)
+		"noclip", "nc", "fly":
+			_handle_noclip(arg)
 		"ui":
 			_handle_ui_mode(arg)
 		"unlocks":
@@ -603,6 +661,129 @@ func _handle_give(arg: String) -> void:
 	var p_type: int = int(matched["type"])
 	_player.collect_perk(p_type)
 	_log_line("[color=#66ff99]Granted perk:[/color] %s" % str(matched["label"]))
+
+
+func _handle_spawn(arg: String, count_arg: String = "") -> bool:
+	if arg.is_empty() or arg == "list":
+		_log_line("[color=#3cd8ff]Available Enemies (type 'spawn <name|number|random> [count]' or click below):[/color]")
+		for i in range(ENEMY_ENTRIES.size()):
+			var ee := ENEMY_ENTRIES[i]
+			_log_line("  %d. [color=#ffd152]%s[/color]  —  %s" % [i + 1, str(ee["id"]), str(ee["label"])])
+		_log_line("  *  [color=#ffd152]random[/color]  —  Spawn a random enemy in front of you")
+		_refresh_chips("spawn")
+		return false
+
+	if _player == null or not is_instance_valid(_player):
+		_log_line("[color=#ff5a36]Player not found.[/color]")
+		return false
+
+	var matched: Dictionary = {}
+	var is_random := (arg == "random" or arg == "rand" or arg == "r")
+	if not is_random:
+		if arg.is_valid_int():
+			var idx := int(arg) - 1
+			if idx >= 0 and idx < ENEMY_ENTRIES.size():
+				matched = ENEMY_ENTRIES[idx]
+		else:
+			var norm := arg.replace("-", "_")
+			for ee in ENEMY_ENTRIES:
+				var eid: String = str(ee["id"])
+				var elbl: String = str(ee["label"]).to_lower().replace(" ", "_")
+				if eid == norm or elbl == norm or eid.contains(norm) or elbl.contains(norm):
+					matched = ee
+					break
+		if matched.is_empty():
+			_log_line("[color=#ff5a36]Unknown enemy:[/color] '%s'. Type [color=#ffd152]spawn[/color] for the list." % arg)
+			return false
+
+	var spawn_count := 1
+	if count_arg.is_valid_int():
+		spawn_count = clampi(int(count_arg), 1, 8)
+
+	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else _player.get_parent()
+	if parent_node == null:
+		_log_line("[color=#ff5a36]Cannot find active scene to spawn enemy.[/color]")
+		return false
+
+	var cam := _player.camera
+	var eye_pos := cam.global_position if cam != null else (_player.global_position + Vector3(0.0, 1.55, 0.0))
+	var fwd := (-cam.global_basis.z) if cam != null else (-_player.global_basis.z)
+	var flat_fwd := Vector3(fwd.x, 0.0, fwd.z)
+	if flat_fwd.length_squared() < 0.01:
+		flat_fwd = Vector3.FORWARD
+	flat_fwd = flat_fwd.normalized()
+	var right_v := Vector3.UP.cross(flat_fwd).normalized()
+
+	var space := _player.get_world_3d().direct_space_state
+	var dist := 11.5
+	if space != null:
+		var q_fwd := PhysicsRayQueryParameters3D.create(eye_pos, eye_pos + flat_fwd * dist, 1)
+		q_fwd.collide_with_areas = false
+		q_fwd.collide_with_bodies = true
+		var wall_hit := space.intersect_ray(q_fwd)
+		if not wall_hit.is_empty():
+			var hit_p: Vector3 = wall_hit["position"]
+			dist = maxf(3.2, eye_pos.distance_to(hit_p) - 2.2)
+
+	var base_pt := Vector3(eye_pos.x, _player.global_position.y, eye_pos.z) + flat_fwd * dist
+	var spawned_labels: Array[String] = []
+	for si in range(spawn_count):
+		var pick := ENEMY_ENTRIES[randi() % ENEMY_ENTRIES.size()] if is_random else matched
+		var lat_off := (float(si) - float(spawn_count - 1) * 0.5) * 3.0
+		var pt := base_pt + right_v * lat_off
+		if space != null:
+			var q_down := PhysicsRayQueryParameters3D.create(pt + Vector3(0.0, 3.0, 0.0), pt + Vector3(0.0, -24.0, 0.0), 1)
+			q_down.collide_with_areas = false
+			q_down.collide_with_bodies = true
+			var fl_hit := space.intersect_ray(q_down)
+			if not fl_hit.is_empty():
+				var fh: Vector3 = fl_hit["position"]
+				pt.y = fh.y + 0.05
+
+		var en := KineticEnemy.new()
+		en.enemy_type = int(pick["type"])
+		en.spawn_on_arena_enter = false
+		en.patrol_radius = 6.5
+		en.position = pt
+		parent_node.add_child(en)
+		en.trigger_spawn_effect(float(si) * 0.08)
+		spawned_labels.append(str(pick["label"]))
+
+	if spawn_count == 1:
+		_log_line("[color=#66ff99]Spawned:[/color] %s in front of player." % spawned_labels[0])
+	else:
+		_log_line("[color=#66ff99]Spawned %d enemies[/color] in front of player." % spawn_count)
+	return true
+
+
+func _parse_toggle_arg(arg: String, current_state: bool) -> bool:
+	if arg == "on" or arg == "1" or arg == "true":
+		return true
+	if arg == "off" or arg == "0" or arg == "false":
+		return false
+	return not current_state
+
+
+func _handle_god(arg: String) -> void:
+	if _player == null or not is_instance_valid(_player):
+		_log_line("[color=#ff5a36]Player not found.[/color]")
+		return
+	var next_state := _parse_toggle_arg(arg, _player.god_mode)
+	_player.set_god_mode(next_state)
+	var tag := "[color=#66ff99]ON[/color]" if next_state else "[color=#ff5a36]OFF[/color]"
+	_log_line("God-mode: " + tag)
+	_refresh_chips("god")
+
+
+func _handle_noclip(arg: String) -> void:
+	if _player == null or not is_instance_valid(_player):
+		_log_line("[color=#ff5a36]Player not found.[/color]")
+		return
+	var next_state := _parse_toggle_arg(arg, _player.noclip_mode)
+	_player.set_noclip_mode(next_state)
+	var tag := "[color=#66ff99]ON[/color] ([color=#c8d2dc]WASD + SPACE/CTRL + SHIFT boost[/color])" if next_state else "[color=#ff5a36]OFF[/color]"
+	_log_line("Noclip: " + tag)
+	_refresh_chips("noclip")
 
 
 func _log_line(bbcode: String) -> void:

@@ -195,6 +195,10 @@ var _ghost_sample_accum: float = 0.0
 var perks: Array[Dictionary] = []
 var active_perk_index: int = 0
 var console_open: bool = false
+var god_mode: bool = false
+var noclip_mode: bool = false
+var _saved_collision_layer: int = 2
+var _saved_collision_mask: int = 1
 var dash_slowmo_active: bool = false
 var dash_slowmo_ratio: float = 0.0
 var great_stomp_active: bool = false
@@ -242,11 +246,16 @@ var _combat_hud_timer: float = 0.0
 var _damage_invuln_timer: float = 0.0
 var _tether_track_node: Node3D = null
 var _tracers: Array[Dictionary] = []
-var _tracer_mesh: CylinderMesh
+var _tracer_mesh: ArrayMesh
+var _tracer_shader: Shader = preload("res://shaders/tracer_25d.gdshader")
 var _weapon_rig: Node3D
 var _weapon_models: Dictionary = {}
 var _weapon_model_paths: Dictionary = {}
 var _weapon_model_scales: Dictionary = {}
+var _weapon_25d_layer: CanvasLayer
+var _weapon_25d_sprite: Sprite2D
+var _weapon_25d_flash: Sprite2D
+var _weapon_25d_textures: Dictionary = {}
 var _active_weapon_visual_type: int = -1
 var _muzzle_flash: MeshInstance3D
 var _muzzle_light: OmniLight3D
@@ -480,62 +489,61 @@ func _setup_weapon_rig() -> void:
 		return
 	_weapon_rig = Node3D.new()
 	_weapon_rig.name = "WeaponRig"
-	_weapon_rig.position = Vector3(0.32, -0.26, -0.52)
+	_weapon_rig.position = Vector3(0.0, -0.24, -0.52)
 	camera.add_child(_weapon_rig)
 
 	_weapon_model_paths = {
-		PerkType.PULL_GRAPPLE: "res://assets/models/guns/blaster-c.glb",
-		PerkType.SIDE_DASH: "res://assets/models/guns/blaster-e.glb",
-		PerkType.GREAT_STOMP: "res://assets/models/guns/blaster-l.glb",
-		PerkType.ACCELERATION: "res://assets/models/guns/blaster-o.glb",
-		PerkType.REPULSION_BLAST: "res://assets/models/guns/blaster-g.glb",
-		PerkType.VELOCITY_CONVERTER: "res://assets/models/guns/blaster-a.glb",
-		PerkType.SPATIAL_ECHO: "res://assets/models/guns/blaster-h.glb",
-		PerkType.KINETIC_RICOCHET: "res://assets/models/guns/blaster-f.glb",
-		PerkType.CONCRETE_CONJURE: "res://assets/models/guns/blaster-d.glb",
+		PerkType.PULL_GRAPPLE: "res://assets/sprites/pickups/0_smg.png",
+		PerkType.SIDE_DASH: "res://assets/sprites/pickups/1_sniper.png",
+		PerkType.GREAT_STOMP: "res://assets/sprites/pickups/2_shotgun.png",
+		PerkType.ACCELERATION: "res://assets/sprites/pickups/3_rocket.png",
+		PerkType.REPULSION_BLAST: "res://assets/sprites/pickups/4_doublebarrel.png",
+		PerkType.VELOCITY_CONVERTER: "res://assets/sprites/pickups/5_gravorb.png",
+		PerkType.SPATIAL_ECHO: "res://assets/sprites/pickups/6_needler.png",
+		PerkType.KINETIC_RICOCHET: "res://assets/sprites/pickups/7_orbital.png",
+		PerkType.CONCRETE_CONJURE: "res://assets/sprites/pickups/8_railgun.png",
 	}
 	_weapon_model_scales = {
-		PerkType.PULL_GRAPPLE: 0.72,
-		PerkType.SIDE_DASH: 0.44,
-		PerkType.GREAT_STOMP: 0.72,
-		PerkType.ACCELERATION: 0.76,
-		PerkType.REPULSION_BLAST: 0.62,
-		PerkType.VELOCITY_CONVERTER: 0.60,
-		PerkType.SPATIAL_ECHO: 0.66,
-		PerkType.KINETIC_RICOCHET: 0.50,
-		PerkType.CONCRETE_CONJURE: 0.58,
+		PerkType.PULL_GRAPPLE: 1.0,
+		PerkType.SIDE_DASH: 1.0,
+		PerkType.GREAT_STOMP: 1.0,
+		PerkType.ACCELERATION: 1.0,
+		PerkType.REPULSION_BLAST: 1.0,
+		PerkType.VELOCITY_CONVERTER: 1.0,
+		PerkType.SPATIAL_ECHO: 1.0,
+		PerkType.KINETIC_RICOCHET: 1.0,
+		PerkType.CONCRETE_CONJURE: 1.0,
 	}
 
-	for p_type in _weapon_model_paths.keys():
-		var path: String = _weapon_model_paths[p_type]
-		if ResourceLoader.exists(path):
-			var packed := ResourceLoader.load(path) as PackedScene
-			if packed != null:
-				var inst := packed.instantiate() as Node3D
-				if inst != null:
-					inst.rotation_degrees = Vector3.ZERO
-					var sc: float = float(_weapon_model_scales.get(p_type, 0.62))
-					inst.scale = Vector3.ONE * sc
-					_apply_brutalist_weapon_grade(inst, get_perk_color(int(p_type)))
-					inst.visible = false
-					_weapon_rig.add_child(inst)
-					_weapon_models[p_type] = inst
+	_weapon_25d_textures.clear()
+	for p_type: int in range(9):
+		_weapon_25d_textures[p_type] = Sprite25DAtlas.get_weapon_textures(p_type)
+
+	_weapon_25d_layer = CanvasLayer.new()
+	_weapon_25d_layer.name = "Weapon25DLayer"
+	_weapon_25d_layer.layer = 1
+	add_child(_weapon_25d_layer)
+
+	_weapon_25d_sprite = Sprite2D.new()
+	_weapon_25d_sprite.name = "WeaponSprite25D"
+	_weapon_25d_sprite.centered = true
+	_weapon_25d_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_weapon_25d_sprite.visible = false
+	_weapon_25d_layer.add_child(_weapon_25d_sprite)
+
+	_weapon_25d_flash = Sprite2D.new()
+	_weapon_25d_flash.name = "WeaponFlash25D"
+	_weapon_25d_flash.centered = true
+	_weapon_25d_flash.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_weapon_25d_flash.visible = false
+	_weapon_25d_layer.add_child(_weapon_25d_flash)
 
 	_muzzle_flash = MeshInstance3D.new()
-	var fm := SphereMesh.new()
-	fm.radius = 0.085
-	fm.height = 0.17
-	_muzzle_flash.mesh = fm
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color(1.0, 0.92, 0.58)
-	_muzzle_flash.material_override = fmat
-	_muzzle_flash.position = Vector3(0.0, 0.04, -0.38)
 	_muzzle_flash.visible = false
 	_weapon_rig.add_child(_muzzle_flash)
 
 	_muzzle_light = OmniLight3D.new()
-	_muzzle_light.light_color = Color(0.86, 0.84, 0.72)
+	_muzzle_light.light_color = Color(0.95, 0.84, 0.62)
 	_muzzle_light.light_energy = 3.2
 	_muzzle_light.omni_range = 7.5
 	_muzzle_light.position = Vector3(0.0, 0.05, -0.45)
@@ -1025,7 +1033,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("melee_kick"):
 			_cancel_reload_gesture()
 			_trigger_melee_kick()
-		elif event.is_action_pressed("activate_perk"):
+		elif event.is_action_pressed("activate_perk") and not noclip_mode:
 			_cancel_reload_gesture()
 		return
 	if dash_slowmo_active:
@@ -1189,6 +1197,13 @@ func _physics_process(delta: float) -> void:
 			_ghost_samples.append(global_position.y)
 			_ghost_samples.append(global_position.z)
 			_ghost_samples.append(rotation.y)
+
+	if noclip_mode:
+		_process_noclip_movement(delta)
+		_update_collider_height(delta)
+		_update_state_enum()
+		_update_telemetry_and_visuals(delta)
+		return
 
 	if _slide_boost_cd > 0.0:
 		_slide_boost_cd = max(0.0, _slide_boost_cd - move_dt)
@@ -2244,7 +2259,7 @@ func _update_grapple_targeting_and_input() -> void:
 		_release_grapple(false, true)
 
 	if _mouse_capture_cooldown <= 0.0 and not reload_active:
-		if Input.is_action_just_pressed("activate_perk"):
+		if Input.is_action_just_pressed("activate_perk") and not noclip_mode:
 			if dash_slowmo_active:
 				_cancel_side_dash_slowmo()
 			elif not perks.is_empty():
@@ -3606,6 +3621,8 @@ func on_arena_cleared(gate_pos: Vector3 = Vector3.ZERO) -> void:
 
 
 func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -> void:
+	if noclip_mode:
+		return
 	_end_wallrun()
 	_release_grapple()
 	if _active_rail != null:
@@ -3621,14 +3638,15 @@ func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -
 	_peak_fall_speed = 0.0
 	_recharge_air_jump()
 
-	player_hp -= hp_cost
-	damage_flash = 1.0
-	_hp_regen_delay = 5.0
-	_combat_hud_timer = 6.0
-	if player_hp <= 0.0:
-		kinetic_event.emit("VOID CONSUMED - RESPAWNING", 0.0, 0.95, global_position)
-		respawn_at_active()
-		return
+	if not god_mode:
+		player_hp -= hp_cost
+		damage_flash = 1.0
+		_hp_regen_delay = 5.0
+		_combat_hud_timer = 6.0
+		if player_hp <= 0.0:
+			kinetic_event.emit("VOID CONSUMED - RESPAWNING", 0.0, 0.95, global_position)
+			respawn_at_active()
+			return
 
 	_just_launched = true
 	floor_snap_length = 0.0
@@ -3647,7 +3665,61 @@ func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -
 	_trigger_kinetic_feedback("VOID UPDRAFT! -%d HP" % int(round(hp_cost)), 0.0, 0.95)
 
 
+func set_god_mode(enabled: bool) -> void:
+	god_mode = enabled
+	if god_mode:
+		player_hp = player_max_hp
+		damage_flash = 0.0
+	kinetic_event.emit("GOD MODE: ON" if god_mode else "GOD MODE: OFF", 0.0, 0.55, global_position)
+
+
+func set_noclip_mode(enabled: bool) -> void:
+	if noclip_mode == enabled:
+		return
+	noclip_mode = enabled
+	if noclip_mode:
+		_saved_collision_layer = collision_layer
+		_saved_collision_mask = collision_mask
+		collision_layer = 0
+		collision_mask = 0
+		if _active_rail != null:
+			_detach_rail()
+		_end_wallrun()
+		_release_grapple()
+		_is_sliding = false
+		_is_slamming = false
+		_was_slamming = false
+		_is_vaulting = false
+		great_stomp_active = false
+		velocity = Vector3.ZERO
+		kinetic_event.emit("NOCLIP: ON [SPACE/CTRL/SHIFT]", 0.0, 0.65, global_position)
+	else:
+		collision_layer = _saved_collision_layer if _saved_collision_layer != 0 else 2
+		collision_mask = _saved_collision_mask if _saved_collision_mask != 0 else 1
+		velocity = Vector3.ZERO
+		_just_launched = false
+		kinetic_event.emit("NOCLIP: OFF", 0.0, 0.55, global_position)
+
+
+func _process_noclip_movement(delta: float) -> void:
+	var input_vec := _get_input_vector()
+	var fwd := (-camera.global_basis.z).normalized() if camera != null else (-global_basis.z).normalized()
+	var right := camera.global_basis.x.normalized() if camera != null else global_basis.x.normalized()
+	var wish := fwd * (-input_vec.y) + right * input_vec.x
+	if Input.is_action_pressed("jump"):
+		wish += Vector3.UP
+	if Input.is_action_pressed("slide"):
+		wish -= Vector3.UP
+	var fly_speed := 78.0 if Input.is_key_pressed(KEY_SHIFT) else 28.0
+	var target_vel := wish.normalized() * fly_speed if wish.length_squared() > 0.001 else Vector3.ZERO
+	velocity = velocity.lerp(target_vel, clampf(14.0 * delta, 0.0, 1.0))
+	global_position += velocity * delta
+
+
 func take_damage(amount: float, from_pos: Vector3, knockback_force: float = 0.0) -> void:
+	if god_mode:
+		player_hp = player_max_hp
+		return
 	if _damage_invuln_timer > 0.0:
 		return
 	_damage_invuln_timer = 0.38
@@ -3929,8 +4001,17 @@ func _try_fire_active_weapon() -> void:
 			kinetic_event.emit("EMPTY - [Q] THROW / [SHIFT] PERK", 0.0, 0.32, global_position)
 
 
-func _muzzle_pos() -> Vector3:
-	return camera.global_position + camera.global_basis * Vector3(0.28, -0.18, -0.65)
+func _muzzle_pos(depth: float = 0.85) -> Vector3:
+	if _weapon_25d_sprite != null and _weapon_25d_sprite.visible and _weapon_25d_sprite.texture != null and camera != null:
+		var vp_sz := get_viewport().get_visible_rect().size
+		if vp_sz.x > 16.0 and vp_sz.y > 16.0:
+			var h_px := float(_weapon_25d_sprite.texture.get_height())
+			var tip_off := Vector2(0.0, -h_px * _weapon_25d_sprite.scale.y * 0.40).rotated(_weapon_25d_sprite.rotation)
+			var screen_tip := _weapon_25d_sprite.position + tip_off
+			screen_tip.x = clampf(screen_tip.x, vp_sz.x * 0.36, vp_sz.x * 0.64)
+			screen_tip.y = clampf(screen_tip.y, vp_sz.y * 0.54, vp_sz.y * 0.92)
+			return camera.project_position(screen_tip, maxf(depth, 0.22))
+	return camera.global_position + camera.global_basis * Vector3(0.0, -0.22, -maxf(depth, 0.25))
 
 
 func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, knock: float, col: Color, thick: float = 0.045) -> void:
@@ -3959,7 +4040,8 @@ func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, 
 				hit_enemy = e
 				end_pt = closest
 
-	_spawn_tracer(_muzzle_pos(), end_pt, col, 0.12, thick)
+	var muzzle_d := clampf(origin.distance_to(end_pt) * 0.34, 0.24, 0.85)
+	_spawn_tracer(_muzzle_pos(muzzle_d), end_pt, col, 0.17, thick)
 	var is_pellet := dmg < 20.0
 	if hit_enemy != null:
 		_spawn_fx_spark_burst(end_pt, col, 2 if is_pellet else 6, 11.5, 0.075, 0.26, 0.85)
@@ -4006,7 +4088,7 @@ func _fire_vortex_smg() -> void:
 	var spread_x := randf_range(-0.095, 0.095)
 	var spread_y := randf_range(-0.075, 0.075)
 	var dir := (fwd + camera.global_basis.x * spread_x + camera.global_basis.y * spread_y).normalized()
-	_ray_hit_shot(origin, dir, 82.0, 24.0, 5.5, Color(0.86, 0.84, 0.78), 0.036)
+	_ray_hit_shot(origin, dir, 82.0, 24.0, 5.5, Color(0.95, 0.68, 0.30), 0.040)
 	_cam_pitch_kick += 0.012
 	_shake_trauma = clampf(_shake_trauma + 0.058, 0.0, 1.0)
 	_trigger_weapon_punch(0.055, 0.075, Color(0.90, 0.86, 0.76), 0.88)
@@ -4019,7 +4101,7 @@ func _fire_bolt_sniper() -> void:
 	var dir := (-camera.global_basis.z).normalized()
 	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
 		dir = (gun_lock_pos - origin).normalized()
-	_ray_hit_shot(origin, dir, 155.0, 155.0, 18.0, Color(0.92, 0.90, 0.84), 0.095)
+	_ray_hit_shot(origin, dir, 155.0, 155.0, 18.0, Color(0.96, 0.64, 0.26), 0.092)
 	_cam_pitch_kick += 0.078
 	_shake_trauma = clampf(_shake_trauma + 0.36, 0.0, 1.0)
 	_trigger_weapon_punch(0.18, 0.28, Color(0.92, 0.88, 0.78), 1.48)
@@ -4038,7 +4120,7 @@ func _fire_kinetic_shotgun() -> void:
 		var sx := randf_range(-0.085, 0.085) if is_core else randf_range(-0.145, 0.145)
 		var sy := randf_range(-0.068, 0.068) if is_core else randf_range(-0.11, 0.11)
 		var d := (base_d + camera.global_basis.x * sx + camera.global_basis.y * sy).normalized()
-		_ray_hit_shot(origin, d, 92.0, 18.0, 9.0, Color(0.88, 0.80, 0.68), 0.040)
+		_ray_hit_shot(origin, d, 92.0, 18.0, 9.0, Color(0.94, 0.62, 0.28), 0.042)
 
 	if _active_rail != null:
 		_detach_rail()
@@ -4058,7 +4140,6 @@ func _fire_kinetic_shotgun() -> void:
 	_shake_trauma = clampf(_shake_trauma + 0.52, 0.0, 1.0)
 	_trigger_weapon_punch(0.22, 0.36, Color(0.90, 0.82, 0.68), 1.85)
 	weapon_sfx_requested.emit("shotgun", 3.8, 0.92, 1.0)
-	_spawn_fx_ring(_muzzle_pos(), fwd, Color(0.84, 0.80, 0.72), 0.22, 2.8)
 
 
 func _fire_grapple_rocket() -> void:
@@ -4089,7 +4170,7 @@ func _fire_breach_double_barrel() -> void:
 		var sx := fan_t + randf_range(-0.022, 0.022)
 		var sy := randf_range(-0.060, 0.060)
 		var d := (base_d + camera.global_basis.x * sx + camera.global_basis.y * sy).normalized()
-		_ray_hit_shot(origin, d, 108.0, 16.0, 12.0, Color(0.86, 0.74, 0.66), 0.048)
+		_ray_hit_shot(origin, d, 108.0, 16.0, 12.0, Color(0.95, 0.56, 0.26), 0.048)
 
 	if _active_rail != null:
 		_detach_rail()
@@ -4109,7 +4190,6 @@ func _fire_breach_double_barrel() -> void:
 	_shake_trauma = clampf(_shake_trauma + 0.62, 0.0, 1.0)
 	_trigger_weapon_punch(0.24, 0.40, Color(0.88, 0.78, 0.68), 2.1)
 	weapon_sfx_requested.emit("flak", 3.0, 0.74, 1.0)
-	_spawn_fx_ring(_muzzle_pos(), fwd, Color(0.84, 0.78, 0.72), 0.26, 3.6)
 
 
 func _fire_grav_orb_launcher() -> void:
@@ -4125,7 +4205,6 @@ func _fire_grav_orb_launcher() -> void:
 	_shake_trauma = clampf(_shake_trauma + 0.30, 0.0, 1.0)
 	_trigger_weapon_punch(0.18, 0.22, Color(0.86, 0.82, 0.72), 1.55)
 	weapon_sfx_requested.emit("mortar_fire", 2.2, 0.72, 0.85)
-	_spawn_fx_ring(_muzzle_pos(), dir, Color(0.84, 0.82, 0.74), 0.26, 2.5)
 	kinetic_event.emit("GRAV-ORB LAUNCHED [RMB] TO HOOK!", 0.0, 0.72, global_position)
 
 
@@ -4165,8 +4244,9 @@ func _fire_orbital_cannon() -> void:
 	var seg_len := origin.distance_to(end_pt)
 	var impact_pt := end_pt
 	var hit_ids: Dictionary = {}
-	_spawn_tracer(_muzzle_pos(), end_pt, Color(0.94, 0.90, 0.82), 0.30, 0.19)
-	_spawn_fx_ring(_muzzle_pos() + dir * 0.7, dir, Color(0.88, 0.84, 0.78), 0.34, 3.8)
+	var muzzle_d := clampf(seg_len * 0.34, 0.26, 0.85)
+	var m_pos := _muzzle_pos(muzzle_d)
+	_spawn_tracer(m_pos, end_pt, Color(1.0, 0.72, 0.28), 0.32, 0.16)
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
 		if e == null or not e.is_alive or not e.is_spawned:
@@ -4218,8 +4298,9 @@ func _fire_railgun_sniper() -> void:
 		end_pt = wall_hit["position"]
 
 	var seg_len := origin.distance_to(end_pt)
-	_spawn_tracer(_muzzle_pos(), end_pt, Color(0.90, 0.92, 0.92), 0.24, 0.145)
-	_spawn_fx_ring(_muzzle_pos() + dir * 0.6, dir, Color(0.84, 0.86, 0.88), 0.28, 3.0)
+	var muzzle_d := clampf(seg_len * 0.34, 0.26, 0.85)
+	var m_pos := _muzzle_pos(muzzle_d)
+	_spawn_tracer(m_pos, end_pt, Color(0.32, 0.92, 1.0), 0.28, 0.135)
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
 		if e == null or not e.is_alive or not e.is_spawned:
@@ -4238,29 +4319,43 @@ func _fire_railgun_sniper() -> void:
 	weapon_sfx_requested.emit("rifle", 3.2, 0.78, 1.0)
 
 
-func _make_tracer_node(col: Color, a: float) -> Array:
-	if _tracer_mesh == null:
-		_tracer_mesh = CylinderMesh.new()
-		_tracer_mesh.top_radius = 1.0
-		_tracer_mesh.bottom_radius = 1.0
-		_tracer_mesh.height = 1.0
-		_tracer_mesh.radial_segments = 4
-		_tracer_mesh.rings = 1
-		_tracer_mesh.cap_top = false
-		_tracer_mesh.cap_bottom = false
-	var mi := MeshInstance3D.new()
-	mi.mesh = _tracer_mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(col.r, col.g, col.b, a)
-	mi.material_override = mat
-	return [mi, mat]
+func _ensure_tracer_mesh() -> ArrayMesh:
+	if _tracer_mesh != null:
+		return _tracer_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(Vector3(-0.5, -0.5, 0.0))
+	st.set_uv(Vector2(1.0, 0.0))
+	st.add_vertex(Vector3(0.5, -0.5, 0.0))
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(Vector3(0.5, 0.5, 0.0))
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(Vector3(-0.5, -0.5, 0.0))
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(Vector3(0.5, 0.5, 0.0))
+	st.set_uv(Vector2(0.0, 1.0))
+	st.add_vertex(Vector3(-0.5, 0.5, 0.0))
+
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(Vector3(-0.5, 0.0, -0.5))
+	st.set_uv(Vector2(1.0, 0.0))
+	st.add_vertex(Vector3(0.5, 0.0, -0.5))
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(Vector3(0.5, 0.0, 0.5))
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(Vector3(-0.5, 0.0, -0.5))
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(Vector3(0.5, 0.0, 0.5))
+	st.set_uv(Vector2(0.0, 1.0))
+	st.add_vertex(Vector3(-0.5, 0.0, 0.5))
+
+	_tracer_mesh = st.commit()
+	return _tracer_mesh
 
 
-func _place_tracer_segment(mi: MeshInstance3D, p0: Vector3, p1: Vector3, radius: float) -> void:
+func _place_tracer_ribbon(mi: MeshInstance3D, p0: Vector3, p1: Vector3, width: float) -> void:
 	var diff := p1 - p0
 	var dist := diff.length()
 	if dist < 0.02:
@@ -4269,9 +4364,9 @@ func _place_tracer_segment(mi: MeshInstance3D, p0: Vector3, p1: Vector3, radius:
 	mi.visible = true
 	var dir := diff / dist
 	var up_ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
-	var right := up_ref.cross(dir).normalized()
-	var fwd := dir.cross(right).normalized()
-	mi.global_transform = Transform3D(Basis(right * radius, dir * dist, fwd * radius), (p0 + p1) * 0.5)
+	var side := dir.cross(up_ref).normalized()
+	var up_v := side.cross(dir).normalized()
+	mi.global_transform = Transform3D(Basis(dir * dist, up_v * width, side * width), (p0 + p1) * 0.5)
 
 
 func _spawn_tracer(p0: Vector3, p1: Vector3, col: Color, dur: float, radius: float = 0.045) -> void:
@@ -4283,21 +4378,29 @@ func _spawn_tracer(p0: Vector3, p1: Vector3, col: Color, dur: float, radius: flo
 	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
 	if parent_node == null:
 		return
-	var rad := maxf(radius * 0.85, 0.028)
-	var life := maxf(dur, 0.18) * 1.25
-	var trail := _make_tracer_node(col.lerp(Color(0.80, 0.82, 0.80), 0.35), 0.62)
-	var trail_mi: MeshInstance3D = trail[0]
-	parent_node.add_child(trail_mi)
-	_place_tracer_segment(trail_mi, p0, p1, rad * 0.55)
-	var slug := _make_tracer_node(Color(1.0, 0.97, 0.88), 1.0)
-	var slug_mi: MeshInstance3D = slug[0]
-	parent_node.add_child(slug_mi)
-	_place_tracer_segment(slug_mi, p0, p0 + (p1 - p0) / dist * minf(dist, 0.5), rad * 1.7)
+	var ribbon_w := clampf(radius * 1.48, 0.060, 0.22)
+	var life := maxf(dur, 0.19) * 1.25
+	var mat := ShaderMaterial.new()
+	mat.shader = _tracer_shader
+	var core_c := col.lerp(Color(1.0, 0.97, 0.86), 0.68)
+	mat.set_shader_parameter(&"core_color", core_c)
+	mat.set_shader_parameter(&"trail_color", col)
+	mat.set_shader_parameter(&"progress", 0.0)
+	mat.set_shader_parameter(&"beam_len", dist)
+	mat.set_shader_parameter(&"pixel_density", 9.0 if radius > 0.10 else 11.5)
+	mat.set_shader_parameter(&"seed_val", randf() * 97.0)
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ensure_tracer_mesh()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent_node.add_child(mi)
+	_place_tracer_ribbon(mi, p0, p1, ribbon_w)
 	_tracers.append({
-		"node": trail_mi, "mat": trail[1], "slug": slug_mi, "slug_mat": slug[1],
-		"p0": p0, "p1": p1, "dist": dist, "rad": rad,
-		"slug_len": clampf(dist * 0.30, 1.8, 7.5),
-		"t": 0.0, "dur": life,
+		"node": mi,
+		"mat": mat,
+		"t": 0.0,
+		"dur": life,
 	})
 
 
@@ -4306,34 +4409,17 @@ func _update_tracers(delta: float) -> void:
 	while i >= 0:
 		var item: Dictionary = _tracers[i]
 		var node: MeshInstance3D = item["node"]
-		var slug_mi: MeshInstance3D = item["slug"]
 		var t: float = float(item["t"]) + delta
 		var dur: float = float(item["dur"])
 		item["t"] = t
 		if not is_instance_valid(node) or t >= dur:
 			if is_instance_valid(node):
 				node.queue_free()
-			if is_instance_valid(slug_mi):
-				slug_mi.queue_free()
 			_tracers.remove_at(i)
 		else:
-			var mat: StandardMaterial3D = item["mat"]
-			var frac := clampf(t / dur, 0.0, 1.0)
-			var steps := floorf((1.0 - frac) * 4.0 + 0.999) / 4.0
-			if is_instance_valid(mat):
-				mat.albedo_color.a = steps * 0.62
-			var p0: Vector3 = item["p0"]
-			var p1: Vector3 = item["p1"]
-			var dist: float = float(item["dist"])
-			var rad: float = float(item["rad"])
-			var head := minf(dist, t * 340.0)
-			var tail := maxf(0.0, head - float(item["slug_len"]))
-			var d := (p1 - p0) / dist
-			if is_instance_valid(slug_mi):
-				if tail >= dist - 0.05:
-					slug_mi.visible = false
-				else:
-					_place_tracer_segment(slug_mi, p0 + d * tail, p0 + d * head, rad * 1.7)
+			var mat := item["mat"] as ShaderMaterial
+			if mat != null:
+				mat.set_shader_parameter(&"progress", clampf(t / maxf(dur, 0.01), 0.0, 1.0))
 		i -= 1
 
 
@@ -4342,9 +4428,6 @@ func _clear_tracers() -> void:
 		var node: MeshInstance3D = item["node"]
 		if is_instance_valid(node):
 			node.queue_free()
-		var slug_mi: MeshInstance3D = item["slug"]
-		if is_instance_valid(slug_mi):
-			slug_mi.queue_free()
 	_tracers.clear()
 
 func _is_ceiling_blocked() -> bool:
@@ -4761,11 +4844,7 @@ func _update_weapon_rig(delta: float) -> void:
 
 	if target_type != _active_weapon_visual_type:
 		_active_weapon_visual_type = target_type
-		_wpn_equip_dip = maxf(_wpn_equip_dip, 0.24)
-		for k in _weapon_models.keys():
-			var n: Node3D = _weapon_models[k]
-			if is_instance_valid(n):
-				n.visible = (int(k) == target_type)
+		_wpn_equip_dip = maxf(_wpn_equip_dip, 0.30)
 
 	if _wpn_throw_anim > 0.0:
 		_wpn_throw_anim = maxf(0.0, _wpn_throw_anim - delta)
@@ -4773,69 +4852,100 @@ func _update_weapon_rig(delta: float) -> void:
 	_wpn_kick_z = lerpf(_wpn_kick_z, 0.0, clampf(16.0 * delta, 0.0, 1.0))
 	_wpn_kick_pitch = lerpf(_wpn_kick_pitch, 0.0, clampf(14.0 * delta, 0.0, 1.0))
 	_wpn_kick_roll = lerpf(_wpn_kick_roll, 0.0, clampf(12.0 * delta, 0.0, 1.0))
-	_wpn_equip_dip = lerpf(_wpn_equip_dip, 0.0, clampf(12.0 * delta, 0.0, 1.0))
+	_wpn_equip_dip = lerpf(_wpn_equip_dip, 0.0, clampf(11.0 * delta, 0.0, 1.0))
 	_wpn_sway_x = lerpf(_wpn_sway_x, 0.0, clampf(10.0 * delta, 0.0, 1.0))
 	_wpn_sway_y = lerpf(_wpn_sway_y, 0.0, clampf(10.0 * delta, 0.0, 1.0))
 
 	_weapon_rig.visible = (target_type >= 0)
-	if not _weapon_rig.visible:
-		return
-
 	if _muzzle_flash_timer > 0.0:
 		_muzzle_flash_timer = maxf(0.0, _muzzle_flash_timer - delta)
-		if _muzzle_flash_timer <= 0.0:
-			if _muzzle_flash != null:
-				_muzzle_flash.visible = false
-			if _muzzle_light != null:
-				_muzzle_light.visible = false
+		if _muzzle_flash_timer <= 0.0 and _muzzle_light != null:
+			_muzzle_light.visible = false
 
-	var run_bob_x := sin(_bob_phase) * 0.012 if horiz_speed > 1.2 and is_on_floor() else 0.0
-	var run_bob_y := absf(cos(_bob_phase)) * 0.010 if horiz_speed > 1.2 and is_on_floor() else 0.0
+	if _weapon_25d_sprite == null:
+		return
+	if target_type < 0:
+		_weapon_25d_sprite.visible = false
+		if _weapon_25d_flash != null:
+			_weapon_25d_flash.visible = false
+		return
+
+	var tex_set: Dictionary = _weapon_25d_textures.get(target_type, {})
+	var base_tex := tex_set.get("idle", null) as Texture2D
+	if reload_active:
+		var r_tex := tex_set.get("reload", null) as Texture2D
+		if r_tex != null:
+			base_tex = r_tex
+	elif _muzzle_flash_timer > 0.0 or _wpn_kick_z > 0.035:
+		var k_tex := tex_set.get("recoil", null) as Texture2D
+		if k_tex != null:
+			base_tex = k_tex
+	if base_tex == null:
+		_weapon_25d_sprite.visible = false
+		return
+
+	var vp_sz := get_viewport().get_visible_rect().size
+	var px_scale := maxf(2.0, roundf(vp_sz.y / 305.0))
+	if target_type == PerkType.KINETIC_RICOCHET:
+		px_scale *= 0.96
+
+	var run_bob_x := sin(_bob_phase) * 26.0 if horiz_speed > 1.2 and is_on_floor() else 0.0
+	var run_bob_y := absf(cos(_bob_phase)) * 18.0 if horiz_speed > 1.2 and is_on_floor() else 0.0
 
 	var rel_x := 0.0
 	var rel_y := 0.0
-	var rel_z := 0.0
-	var rel_roll := 0.0
-	var rel_pitch := 0.0
+	var rel_rot := 0.0
 	if reload_active and reload_step_idx < reload_steps.size():
 		var cur_step: String = reload_steps[reload_step_idx]
-		rel_roll = deg_to_rad(24.0)
+		rel_rot = deg_to_rad(8.0)
 		match cur_step:
 			"DOWN":
-				rel_y = -reload_step_progress * 0.08
-				rel_z = reload_step_progress * 0.12
-				rel_pitch = deg_to_rad(-14.0 * reload_step_progress)
+				rel_y = reload_step_progress * 68.0
 			"UP":
-				rel_y = reload_step_progress * 0.07
-				rel_z = (1.0 - reload_step_progress) * 0.11
-				rel_pitch = deg_to_rad(16.0 * reload_step_progress)
+				rel_y = -reload_step_progress * 52.0
 			"LEFT":
-				rel_x = -reload_step_progress * 0.10
-				rel_roll = deg_to_rad(24.0 + 26.0 * reload_step_progress)
+				rel_x = -reload_step_progress * 74.0
+				rel_rot = deg_to_rad(-10.0 * reload_step_progress)
 			"RIGHT":
-				rel_x = reload_step_progress * 0.10
-				rel_roll = deg_to_rad(24.0 - 38.0 * reload_step_progress)
+				rel_x = reload_step_progress * 74.0
+				rel_rot = deg_to_rad(10.0 * reload_step_progress)
 
 	var throw_t := clampf(_wpn_throw_anim / 0.22, 0.0, 1.0)
-	var throw_z := -sin(throw_t * PI) * 0.26
-	var throw_pitch := -sin(throw_t * PI) * 0.52
-	var throw_roll := sin(throw_t * PI) * 0.45
+	var throw_y := -sin(throw_t * PI) * 180.0
+	var throw_rot := sin(throw_t * PI) * 0.48
 
-	var slide_tilt := deg_to_rad(-18.0) if _is_sliding else 0.0
-	var wind_vib := smoothstep(0.68, 1.30, speed_norm) * 0.0038
+	var slide_tilt := deg_to_rad(-11.0) if _is_sliding else 0.0
+	var wind_vib := smoothstep(0.68, 1.30, speed_norm) * 3.2
 	var vib_x := sin(_bob_phase * 5.0 + float(Time.get_ticks_msec()) * 0.055) * wind_vib
 	var vib_y := cos(_bob_phase * 4.0 + float(Time.get_ticks_msec()) * 0.048) * wind_vib
-	var speed_pull_z := clampf(speed_norm * 0.036 + accel_burst * 0.028, 0.0, 0.075)
-	_weapon_rig.position = Vector3(
-		0.33 + _wpn_sway_x + run_bob_x + rel_x + vib_x,
-		-0.25 + _wpn_sway_y - run_bob_y - _wpn_equip_dip + rel_y + vib_y,
-		-0.52 + _wpn_kick_z + rel_z + throw_z + speed_pull_z
-	)
-	_weapon_rig.rotation = Vector3(
-		_wpn_kick_pitch + rel_pitch - _wpn_equip_dip * 1.4 + throw_pitch,
-		0.0,
-		_wpn_kick_roll + rel_roll + slide_tilt - _cam_roll * 0.62 + throw_roll
-	)
+
+	var h_px := float(base_tex.get_height())
+	var dip_y := _wpn_equip_dip * 420.0 + _wpn_kick_z * 280.0
+	var base_x := vp_sz.x * 0.50 + _wpn_sway_x * 620.0 + run_bob_x + rel_x + vib_x
+	var base_y := vp_sz.y + 18.0 - (h_px * px_scale * 0.5) + _wpn_sway_y * 420.0 + run_bob_y + dip_y + rel_y + vib_y + throw_y
+
+	_weapon_25d_sprite.texture = base_tex
+	_weapon_25d_sprite.scale = Vector2(px_scale, px_scale)
+	_weapon_25d_sprite.position = Vector2(roundf(base_x), roundf(base_y))
+	_weapon_25d_sprite.rotation = slide_tilt - _cam_roll * 0.52 + rel_rot + throw_rot + _wpn_kick_roll * 0.35
+	_weapon_25d_sprite.modulate = Color(1.26, 1.18, 1.05, 1.0) if _muzzle_flash_timer > 0.0 else Color(0.94, 0.94, 0.95, 1.0)
+	_weapon_25d_sprite.visible = true
+
+	if _weapon_25d_flash != null:
+		var f_tex := tex_set.get("flash", null) as Texture2D
+		if _muzzle_flash_timer > 0.0 and f_tex != null:
+			_weapon_25d_flash.texture = f_tex
+			_weapon_25d_flash.scale = Vector2(px_scale, px_scale)
+			var fh := float(f_tex.get_height()) * px_scale
+			_weapon_25d_flash.position = Vector2(roundf(base_x), roundf(base_y - h_px * px_scale * 0.48 - fh * 0.08))
+			_weapon_25d_flash.rotation = _weapon_25d_sprite.rotation
+			_weapon_25d_flash.modulate = Color(1.25, 1.16, 0.96, 0.96)
+			_weapon_25d_flash.visible = true
+		else:
+			_weapon_25d_flash.visible = false
+
+	_weapon_rig.position = Vector3(0.06, -0.22, -0.58)
+	_weapon_rig.rotation = Vector3.ZERO
 
 
 func _update_camera_rig(delta: float) -> void:

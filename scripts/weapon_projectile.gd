@@ -2,6 +2,8 @@ class_name WeaponProjectile
 extends Node3D
 
 
+const PROJ_BILLBOARD_SHADER: Shader = preload("res://shaders/proj_25d_billboard.gdshader")
+
 enum ProjKind {
 	ROCKET,
 	GRAV_ORB,
@@ -19,10 +21,10 @@ var assist_cone_deg: float = 24.0
 var assist_max_range: float = 78.0
 
 var _owner_player: PlayerController
-var _mesh: MeshInstance3D
-var _ring: MeshInstance3D
-var _ring_outer: MeshInstance3D
-var _mat: StandardMaterial3D
+var _visual_root: Node3D
+var _billboard_mats: Array[ShaderMaterial] = []
+var _crossed_mat: StandardMaterial3D
+var _base_scale: float = 1.0
 var _is_targeted: bool = false
 var _hit_enemies: Dictionary = {}
 var _spin_t: float = 0.0
@@ -59,6 +61,11 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 			life = 2.6
 
 	_build_visual()
+	if velocity.length_squared() > 0.01 and kind != ProjKind.GRAV_ORB:
+		var fwd := velocity.normalized()
+		var up_ref := Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+		look_at(global_position + fwd, up_ref)
+
 	if kind == ProjKind.ROCKET:
 		KineticAudio.attach_loop_3d(self, "rocket_thruster_loop", -3.5, 12.0, 110.0)
 	elif kind == ProjKind.GRAV_ORB:
@@ -67,84 +74,88 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 			loop_p.pitch_scale = 0.72
 
 
+func _make_billboard_quad(tex_key: String, world_size: float) -> MeshInstance3D:
+	var tex := Sprite25DAtlas.get_projectile_tex(tex_key)
+	var aspect := 1.0
+	if tex != null and tex.get_height() > 0:
+		aspect = float(tex.get_width()) / float(tex.get_height())
+	var qm := QuadMesh.new()
+	qm.size = Vector2(world_size * aspect, world_size)
+	var mat := ShaderMaterial.new()
+	mat.shader = PROJ_BILLBOARD_SHADER
+	mat.set_shader_parameter(&"tex_albedo", tex)
+	mat.set_shader_parameter(&"tint_color", Color.WHITE)
+	mat.set_shader_parameter(&"spin_angle", 0.0)
+	mat.set_shader_parameter(&"alpha_cutoff", 0.45)
+	_billboard_mats.append(mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = qm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _make_crossed_directional(tex_key: String, world_len: float, add_rear_flare: bool = false) -> Node3D:
+	var root := Node3D.new()
+	var tex := Sprite25DAtlas.get_projectile_tex(tex_key)
+	var aspect := 2.4
+	if tex != null and tex.get_height() > 0:
+		aspect = float(tex.get_width()) / float(tex.get_height())
+	var world_h := world_len / maxf(aspect, 0.5)
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.45
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_crossed_mat = mat
+
+	var qm := QuadMesh.new()
+	qm.size = Vector2(world_len, world_h)
+
+	var v_plane := MeshInstance3D.new()
+	v_plane.mesh = qm
+	v_plane.material_override = mat
+	v_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	v_plane.basis = Basis(Vector3(0.0, 0.0, -1.0), Vector3(0.0, 1.0, 0.0), Vector3(1.0, 0.0, 0.0))
+	root.add_child(v_plane)
+
+	var h_plane := MeshInstance3D.new()
+	h_plane.mesh = qm
+	h_plane.material_override = mat
+	h_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	h_plane.basis = Basis(Vector3(0.0, 0.0, -1.0), Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
+	root.add_child(h_plane)
+
+	if add_rear_flare:
+		var flare := _make_billboard_quad("enemy_orb", world_h * 0.85)
+		flare.position = Vector3(0.0, 0.0, world_len * 0.34)
+		root.add_child(flare)
+
+	return root
+
+
 func _build_visual() -> void:
-	_mat = StandardMaterial3D.new()
-	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_billboard_mats.clear()
+	_crossed_mat = null
+	_visual_root = Node3D.new()
+	add_child(_visual_root)
+
 	match kind:
 		ProjKind.ROCKET:
-			_mat.albedo_color = Color(0.84, 0.80, 0.70)
-			_mesh = MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.45, 0.45, 1.25)
-			_mesh.mesh = bm
-			_mesh.material_override = _mat
-			add_child(_mesh)
-
-			_ring = MeshInstance3D.new()
-			var tm := TorusMesh.new()
-			tm.inner_radius = 0.55
-			tm.outer_radius = 0.72
-			tm.rings = 16
-			tm.ring_segments = 8
-			_ring.mesh = tm
-			var rmat := StandardMaterial3D.new()
-			rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			rmat.albedo_color = Color(0.74, 0.76, 0.78)
-			_ring.material_override = rmat
-			_ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-			add_child(_ring)
+			_visual_root.add_child(_make_crossed_directional("rocket", 2.35, true))
 		ProjKind.GRAV_ORB:
-			_mat.albedo_color = Color(0.82, 0.78, 0.68)
-			_mesh = MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.56
-			sm.height = 1.12
-			_mesh.mesh = sm
-			_mesh.material_override = _mat
-			add_child(_mesh)
-
-			_ring = MeshInstance3D.new()
-			var tm_g := TorusMesh.new()
-			tm_g.inner_radius = 0.78
-			tm_g.outer_radius = 0.96
-			tm_g.rings = 20
-			tm_g.ring_segments = 8
-			_ring.mesh = tm_g
-			var rmat_g := StandardMaterial3D.new()
-			rmat_g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			rmat_g.albedo_color = Color(0.76, 0.78, 0.80)
-			_ring.material_override = rmat_g
-			add_child(_ring)
-
-			_ring_outer = MeshInstance3D.new()
-			var tm_o := TorusMesh.new()
-			tm_o.inner_radius = 1.06
-			tm_o.outer_radius = 1.18
-			tm_o.rings = 20
-			tm_o.ring_segments = 8
-			_ring_outer.mesh = tm_o
-			var rmat_o := StandardMaterial3D.new()
-			rmat_o.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			rmat_o.albedo_color = Color(0.68, 0.64, 0.54)
-			_ring_outer.material_override = rmat_o
-			_ring_outer.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-			add_child(_ring_outer)
+			_visual_root.add_child(_make_billboard_quad("gravorb", 2.15))
 		ProjKind.DISC:
-			_mat.albedo_color = Color(0.82, 0.84, 0.84)
-			_mesh = MeshInstance3D.new()
-			var cm := BoxMesh.new()
-			cm.size = Vector3(0.24, 0.16, 1.05)
-			_mesh.mesh = cm
-			_mesh.material_override = _mat
-			add_child(_mesh)
+			_visual_root.add_child(_make_crossed_directional("needler", 1.55, false))
 		ProjKind.SHRAPNEL_WAVE:
-			_mat.albedo_color = Color(0.84, 0.86, 0.86)
-			_mesh = MeshInstance3D.new()
-			var wm := BoxMesh.new()
-			wm.size = Vector3(3.4, 0.45, 1.4)
-			_mesh.mesh = wm
-			_mesh.material_override = _mat
-			add_child(_mesh)
+			_visual_root.add_child(_make_billboard_quad("enemy_blade", 1.25))
+			for sx: float in [-1.15, 1.15]:
+				var side_mi := _make_billboard_quad("enemy_blade", 1.05)
+				side_mi.position = Vector3(sx, 0.0, 0.0)
+				_visual_root.add_child(side_mi)
 
 
 func get_anchor_point() -> Vector3:
@@ -165,14 +176,33 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_spin_t += delta
-	if _ring != null:
-		_ring.scale = Vector3.ONE * (1.45 if _is_targeted else 1.0)
-		_ring.rotation.z = _spin_t * 4.5
+	var tgt_boost := 1.28 if _is_targeted else 1.0
+	var tint := Color(1.35, 1.24, 0.96, 1.0) if _is_targeted else Color.WHITE
+
+	if _visual_root != null:
+		if kind == ProjKind.ROCKET:
+			var flicker := 1.0 + sin(_spin_t * 22.0) * 0.04
+			_visual_root.scale = Vector3(tgt_boost, tgt_boost * flicker, tgt_boost) * _base_scale
+		elif kind == ProjKind.DISC:
+			_visual_root.rotation.z = _spin_t * 9.0
+			_visual_root.scale = Vector3.ONE * (_base_scale * tgt_boost)
+		else:
+			var pulse := 1.0 + sin(_spin_t * 7.5) * 0.06
+			_visual_root.scale = Vector3.ONE * (_base_scale * pulse * tgt_boost)
+
+	if _crossed_mat != null:
+		_crossed_mat.albedo_color = tint
+
+	for bi in range(_billboard_mats.size()):
+		var bmat := _billboard_mats[bi]
+		bmat.set_shader_parameter(&"tint_color", tint)
 		if kind == ProjKind.GRAV_ORB:
-			_ring.rotation.x = _spin_t * 3.1
-	if _ring_outer != null:
-		_ring_outer.scale = Vector3.ONE * (1.35 if _is_targeted else 1.0)
-		_ring_outer.rotation.y = -_spin_t * 3.8
+			bmat.set_shader_parameter(&"spin_angle", _spin_t * 2.6)
+		elif kind == ProjKind.SHRAPNEL_WAVE:
+			var dir_s := 1.0 if (bi % 2 == 0) else -1.0
+			bmat.set_shader_parameter(&"spin_angle", _spin_t * 11.5 * dir_s)
+		elif kind == ProjKind.ROCKET:
+			bmat.set_shader_parameter(&"spin_angle", _spin_t * 7.5)
 
 	if kind == ProjKind.GRAV_ORB:
 		_pull_nearby_enemies(delta)

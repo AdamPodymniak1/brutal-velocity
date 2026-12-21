@@ -10,6 +10,7 @@ const CHECKPOINT_SCRIPT: Script = preload("res://scripts/checkpoint_gate.gd")
 const GRIND_RAIL_SCRIPT: Script = preload("res://scripts/grind_rail.gd")
 const ARENA_TRIGGER_SCRIPT: Script = preload("res://scripts/arena_trigger.gd")
 const VOID_UPDRAFT_SCRIPT: Script = preload("res://scripts/void_updraft.gd")
+const PROP_SPRITE_25D_SCRIPT: Script = preload("res://scripts/prop_sprite_25d.gd")
 const DEFAULT_BAKED_PATH: String = "res://scenes/baked_world.tscn"
 const CABLE_TOP_Y: float = 1400.0
 const ABYSS_Y: float = -360.0
@@ -2360,23 +2361,23 @@ func _build_ambient_brutalist_skyline() -> void:
 			continue
 		var sz: Vector3 = m[1]
 		var use_mat: Material = _mat_megastructure if (idx % 2 == 0) else _mat_dark_concrete
-		_add_visual_box(pos, sz, use_mat)
-		_add_visual_box(pos + Vector3(0.0, 45.0, 0.0), Vector3(sz.x * 1.18, 16.0, sz.z * 1.18), _mat_dark_concrete)
-		_add_visual_box(pos + Vector3(0.0, -55.0, 0.0), Vector3(sz.x * 1.16, 14.0, sz.z * 1.16), _mat_dark_concrete)
+		_add_visual_box(pos, sz, use_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_visual_box(pos + Vector3(0.0, 45.0, 0.0), Vector3(sz.x * 1.18, 16.0, sz.z * 1.18), _mat_dark_concrete).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_visual_box(pos + Vector3(0.0, -55.0, 0.0), Vector3(sz.x * 1.16, 14.0, sz.z * 1.16), _mat_dark_concrete).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if idx % 3 == 0:
-			_add_visual_box(pos + Vector3(0.0, 120.0, sz.z * 0.5 + 0.6), Vector3(sz.x * 0.42, 3.2, 1.2), _mat_distant_slit)
-			_add_visual_box(pos + Vector3(0.0, 28.0, sz.z * 0.5 + 0.6), Vector3(2.4, 38.0, 1.2), _mat_distant_slit)
+			_add_visual_box(pos + Vector3(0.0, 120.0, sz.z * 0.5 + 0.6), Vector3(sz.x * 0.42, 3.2, 1.2), _mat_distant_slit).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_add_visual_box(pos + Vector3(0.0, 28.0, sz.z * 0.5 + 0.6), Vector3(2.4, 38.0, 1.2), _mat_distant_slit).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var sky_beam_zs: Array[float] = [80.0, -220.0, -560.0, -940.0, -1340.0, -1740.0, -2140.0, -2540.0]
 	for bz: float in sky_beam_zs:
-		_add_visual_box(Vector3(160.0, 215.0, bz), Vector3(2200.0, 26.0, 28.0), _mat_megastructure)
-		_add_visual_box(Vector3(160.0, 198.0, bz), Vector3(2200.0, 8.0, 44.0), _mat_dark_concrete)
-		_add_visual_box(Vector3(160.0, 193.0, bz), Vector3(1800.0, 1.6, 3.2), _mat_distant_slit)
+		_add_visual_box(Vector3(160.0, 215.0, bz), Vector3(2200.0, 26.0, 28.0), _mat_megastructure).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_visual_box(Vector3(160.0, 198.0, bz), Vector3(2200.0, 8.0, 44.0), _mat_dark_concrete).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_visual_box(Vector3(160.0, 193.0, bz), Vector3(1800.0, 1.6, 3.2), _mat_distant_slit).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var sky_spine_xs: Array[float] = [-620.0, -458.0, -260.0, -140.0, 260.0, 446.0, 780.0, 880.0]
 	for sx: float in sky_spine_xs:
-		_add_visual_box(Vector3(sx, 224.0, -1240.0), Vector3(22.0, 28.0, 3100.0), _mat_dark_concrete)
-		_add_visual_box(Vector3(sx, 208.0, -1240.0), Vector3(12.0, 10.0, 3100.0), _mat_megastructure)
+		_add_visual_box(Vector3(sx, 224.0, -1240.0), Vector3(22.0, 28.0, 3100.0), _mat_dark_concrete).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_visual_box(Vector3(sx, 208.0, -1240.0), Vector3(12.0, 10.0, 3100.0), _mat_megastructure).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var horizon_walls: Array = [
 		[Vector3(-920.0, 60.0, -1200.0), Vector3(80.0, 1100.0, 3400.0)],
@@ -2385,12 +2386,12 @@ func _build_ambient_brutalist_skyline() -> void:
 		[Vector3(150.0, 60.0, 380.0), Vector3(2400.0, 1100.0, 90.0)],
 	]
 	for hw in horizon_walls:
-		_add_visual_box(hw[0], hw[1], _mat_megastructure)
+		_add_visual_box(hw[0], hw[1], _mat_megastructure).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var cathedral_slits_z: Array[float] = [-180.0, -680.0, -1180.0, -1680.0, -2180.0]
 	for cz: float in cathedral_slits_z:
-		_add_visual_box(Vector3(-875.0, 85.0, cz), Vector3(4.0, 260.0, 12.0), _mat_distant_slit)
-		_add_visual_box(Vector3(1175.0, 85.0, cz), Vector3(4.0, 260.0, 12.0), _mat_distant_slit)
+		_add_visual_box(Vector3(-875.0, 85.0, cz), Vector3(4.0, 260.0, 12.0), _mat_distant_slit).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_visual_box(Vector3(1175.0, 85.0, cz), Vector3(4.0, 260.0, 12.0), _mat_distant_slit).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _load_foliage_scene(path: String) -> PackedScene:
@@ -2461,9 +2462,14 @@ func _add_brutalist_bio_planter(floor_center: Vector3, basin_size: Vector3, has_
 	var dark_olive := Color(0.20, 0.25, 0.19)
 
 	if has_tree:
-		var tree_rot := float((seed_v * 47) % 360)
-		var tree_sc := 1.05 + float(seed_v % 4) * 0.14
-		_spawn_foliage_prop("res://assets/models/foliage/quiver_tree_01/quiver_tree_01_1k.gltf", Vector3(floor_center.x, soil_y, floor_center.z), tree_rot, tree_sc, dark_olive)
+		var tree_h := 5.6 + float(seed_v % 4) * 0.55
+		var tree_pick := seed_v % 3
+		if tree_pick == 0:
+			_spawn_prop_25d(Vector3(floor_center.x, soil_y, floor_center.z), ["res://assets/sprites/props/tre2/tre2a0.png"], tree_h, 0.0)
+		elif tree_pick == 1:
+			_spawn_prop_25d(Vector3(floor_center.x, soil_y, floor_center.z), ["res://assets/sprites/props/smit/smita0.png"], tree_h * 0.88, 0.0)
+		else:
+			_spawn_prop_25d(Vector3(floor_center.x, soil_y, floor_center.z), ["res://assets/sprites/props/tre1/tre1a0.png"], tree_h * 0.72, 0.0)
 
 	var usable_x := maxf(w * 0.5 - 1.5, 0.8)
 	var usable_z := maxf(d * 0.5 - 1.5, 0.8)
@@ -2553,9 +2559,9 @@ func _add_cable_segment(p0: Vector3, p1: Vector3, thickness: float = 0.10) -> vo
 
 
 func _add_hanging_sky_beam(center: Vector3, beam_size: Vector3, tilt_deg: Vector3, cable_top_y: float = CABLE_TOP_Y) -> void:
-	_add_visual_box_rot(center, beam_size, _mat_light_concrete, tilt_deg)
-	_add_visual_box_rot(center + Vector3(0.0, beam_size.y * 0.45, 0.0), Vector3(beam_size.x * 1.04, 0.45, beam_size.z * 1.18), _mat_dark_concrete, tilt_deg)
-	_add_visual_box_rot(center - Vector3(0.0, beam_size.y * 0.45, 0.0), Vector3(beam_size.x * 1.04, 0.45, beam_size.z * 1.18), _mat_dark_concrete, tilt_deg)
+	_add_visual_box_rot(center, beam_size, _mat_light_concrete, tilt_deg).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_visual_box_rot(center + Vector3(0.0, beam_size.y * 0.45, 0.0), Vector3(beam_size.x * 1.04, 0.45, beam_size.z * 1.18), _mat_dark_concrete, tilt_deg).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_visual_box_rot(center - Vector3(0.0, beam_size.y * 0.45, 0.0), Vector3(beam_size.x * 1.04, 0.45, beam_size.z * 1.18), _mat_dark_concrete, tilt_deg).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var rot_basis := Basis.from_euler(Vector3(deg_to_rad(tilt_deg.x), deg_to_rad(tilt_deg.y), deg_to_rad(tilt_deg.z)))
 	var span_axis := Vector3(beam_size.x * 0.36, 0.0, 0.0) if beam_size.x >= beam_size.z else Vector3(0.0, 0.0, beam_size.z * 0.36)
@@ -2690,7 +2696,85 @@ func _build_megastructure_details() -> void:
 	_build_distinct_megastructure_zones()
 
 
+const SOVIET_PROPS: Dictionary = {
+	"wardrobe": ["res://assets/sprites/props/soviet/soviet_wardrobe.png", 2.45],
+	"armchair": ["res://assets/sprites/props/soviet/soviet_armchair.png", 1.35],
+	"sofa": ["res://assets/sprites/props/soviet/soviet_sofa.png", 1.45],
+	"tv": ["res://assets/sprites/props/soviet/soviet_tv.png", 1.25],
+	"radiator": ["res://assets/sprites/props/soviet/soviet_radiator.png", 1.05],
+	"bed": ["res://assets/sprites/props/soviet/soviet_bed.png", 1.40],
+	"fridge": ["res://assets/sprites/props/soviet/soviet_fridge.png", 2.15],
+	"desk": ["res://assets/sprites/props/soviet/soviet_desk.png", 1.35],
+	"chair": ["res://assets/sprites/props/soviet/soviet_chair.png", 1.18],
+	"locker": ["res://assets/sprites/props/soviet/soviet_locker.png", 2.25],
+	"radio_table": ["res://assets/sprites/props/soviet/soviet_radio_table.png", 1.35],
+	"ficus": ["res://assets/sprites/props/soviet/soviet_ficus.png", 1.65],
+}
+
+
+func _spawn_soviet_prop(key: String, pos: Vector3, scale_mult: float = 1.0, parent_override: Node3D = null) -> void:
+	if not SOVIET_PROPS.has(key):
+		return
+	var entry: Array = SOVIET_PROPS[key]
+	var tex_path: String = String(entry[0])
+	var base_h: float = float(entry[1]) * clampf(scale_mult, 0.75, 1.55)
+	_spawn_prop_25d(pos, [tex_path], base_h, 0.0, parent_override)
+
+
+func _spawn_prop_25d(pos: Vector3, frames: Array[String], world_h: float, fps: float = 5.0, parent_override: Node3D = null) -> void:
+	var sp := PROP_SPRITE_25D_SCRIPT.new() as PropSprite25D
+	sp.name = "Prop25D"
+	sp.position = pos
+	sp.frame_paths = frames
+	sp.world_height = world_h
+	sp.anim_fps = fps
+	var target_parent := parent_override if parent_override != null else _current_parent
+	target_parent.add_child(sp)
+
+
 func _spawn_prop_model(path: String, pos: Vector3, rot_y_deg: float, sc: float = 1.0, parent_override: Node3D = null) -> void:
+	var h_seed: int = int(abs(round(pos.x * 7.0 + pos.y * 3.0 + pos.z * 11.0)))
+	if path.contains("street_lamp_01"):
+		_spawn_prop_25d(pos, ["res://assets/sprites/props/tlmp/tlmpa0.png", "res://assets/sprites/props/tlmp/tlmpb0.png", "res://assets/sprites/props/tlmp/tlmpc0.png", "res://assets/sprites/props/tlmp/tlmpd0.png"], 3.85 * clampf(sc, 0.85, 1.35), 4.5, parent_override)
+		return
+	if path.contains("Barrel_01"):
+		var picks: Array[String] = ["fridge", "radiator", "locker", "tv"]
+		_spawn_soviet_prop(picks[h_seed % picks.size()], pos, 1.0, parent_override)
+		return
+	if path.contains("barrel_03") or path.contains("metal_trash_can"):
+		if h_seed % 4 == 0:
+			_spawn_prop_25d(pos, ["res://assets/sprites/props/fcan/fcana0.png", "res://assets/sprites/props/fcan/fcanb0.png", "res://assets/sprites/props/fcan/fcanc0.png"], 1.45, 7.5, parent_override)
+		else:
+			var picks_b: Array[String] = ["radiator", "chair", "ficus", "tv"]
+			_spawn_soviet_prop(picks_b[h_seed % picks_b.size()], pos, 1.0, parent_override)
+		return
+	if path.contains("old_military_crate"):
+		var picks_c: Array[String] = ["wardrobe", "desk", "sofa", "bed"]
+		_spawn_soviet_prop(picks_c[h_seed % picks_c.size()], pos, 1.0, parent_override)
+		return
+	if path.contains("metal_tool_chest"):
+		var picks_t: Array[String] = ["tv", "radio_table", "armchair"]
+		_spawn_soviet_prop(picks_t[h_seed % picks_t.size()], pos, 1.0, parent_override)
+		return
+	if path.contains("portable_generator"):
+		var picks_g: Array[String] = ["fridge", "locker", "radiator"]
+		_spawn_soviet_prop(picks_g[h_seed % picks_g.size()], pos, 1.0, parent_override)
+		return
+	if path.contains("propane_tank"):
+		_spawn_soviet_prop("radiator" if (h_seed % 2 == 0) else "tv", pos, 1.05, parent_override)
+		return
+	if path.contains("painted_wooden_bench") or path.contains("modular_street_seating"):
+		var picks_s: Array[String] = ["sofa", "armchair", "chair", "desk"]
+		_spawn_soviet_prop(picks_s[h_seed % picks_s.size()], pos, 1.05, parent_override)
+		return
+	if path.contains("planter_box_01") or path.contains("planter_box_02"):
+		_spawn_soviet_prop("ficus", pos, 1.10, parent_override)
+		return
+	if path.contains("concrete_road_barrier"):
+		var picks_r: Array[String] = ["sofa", "bed", "desk", "radiator", "wardrobe"]
+		_spawn_soviet_prop(picks_r[h_seed % picks_r.size()], pos, 1.0, parent_override)
+		return
+
 	var packed := _load_foliage_scene(path)
 	if packed == null:
 		return
@@ -3477,20 +3561,6 @@ func _populate_deck_micro_details(
 	if edge_x < 2.4 or edge_z < 2.2:
 		return
 
-	var barrier_a := "res://assets/models/props/concrete_road_barrier/concrete_road_barrier_1k.gltf"
-	var barrier_b := "res://assets/models/props/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf"
-	var barrel_a := "res://assets/models/props/Barrel_01/Barrel_01_1k.gltf"
-	var barrel_b := "res://assets/models/props/barrel_03/barrel_03_1k.gltf"
-	var chest_p := "res://assets/models/props/metal_tool_chest/metal_tool_chest_1k.gltf"
-	var crate_p := "res://assets/models/props/old_military_crate/old_military_crate_1k.gltf"
-	var tank_p := "res://assets/models/props/propane_tank/propane_tank_1k.gltf"
-	var gen_p := "res://assets/models/props/portable_generator/portable_generator_1k.gltf"
-	var cable_p := "res://assets/models/props/modular_electric_cables/modular_electric_cables_1k.gltf"
-	var bench_p := "res://assets/models/props/painted_wooden_bench/painted_wooden_bench_1k.gltf"
-	var seat_p := "res://assets/models/props/modular_street_seating/modular_street_seating_1k.gltf"
-	var bin_p := "res://assets/models/props/metal_trash_can/metal_trash_can_1k.gltf"
-	var plan1_p := "res://assets/models/props/planter_box_01/planter_box_01_1k.gltf"
-	var plan2_p := "res://assets/models/props/planter_box_02/planter_box_02_1k.gltf"
 	var lamp_st := "res://assets/models/props/street_lamp_01/street_lamp_01_1k.gltf"
 
 	var side_a := -1.0 if (seed_s % 2 == 0) else 1.0
@@ -3498,45 +3568,42 @@ func _populate_deck_micro_details(
 
 	_add_visual_box(Vector3(side_a * (edge_x - 0.25), top_y + 0.03, 0.0), Vector3(1.1, 0.05, minf(sz * 0.45, 5.5)), _mat_metal_cladding, body)
 
+	var vig := seed_s % 6
 	if is_hanging_park or is_a1:
-		_spawn_prop_model(plan1_p if (seed_s % 2 == 0) else plan2_p, top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.55), 0.0, 1.85)
-		_spawn_prop_model(bin_p, top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.45), float((seed_s * 31) % 360), 1.95)
+		_spawn_soviet_prop("ficus", top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.55), 1.15)
+		_spawn_soviet_prop("sofa" if (seed_s % 2 == 0) else "armchair", top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.42), 1.05)
 		if sx >= 11.5:
-			_spawn_prop_model(bench_p if (seed_s % 2 == 0) else seat_p, top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.35), 90.0 * side_a, 1.75)
+			_spawn_soviet_prop("radio_table" if (seed_s % 2 == 0) else "tv", top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.35), 1.05)
 		if sx >= 13.0 and sz >= 16.0 and not in_arena:
-			_spawn_prop_model(lamp_st, top_w + Vector3(side_b * (edge_x + 0.2), 0.0, -edge_z * 0.5), -90.0 * side_b, 1.45)
-	elif is_c2 or is_a2:
-		var pat := seed_s % 4
-		if pat == 0:
-			_spawn_prop_model(barrel_a, top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.52), 25.0, 1.85)
-			_spawn_prop_model(barrel_b, top_w + Vector3(side_a * (edge_x - 1.1), 0.0, -edge_z * 0.52 + 1.2), 115.0, 1.85)
-			_spawn_prop_model(crate_p, top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.48), float(seed_s % 90), 2.10)
-		elif pat == 1:
-			_spawn_prop_model(gen_p, top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.45), 90.0 * side_a, 1.95)
-			_spawn_prop_model(cable_p, top_w + Vector3(side_a * (edge_x - 0.5), 0.0, edge_z * 0.35), 0.0, 2.05)
-		elif pat == 2:
-			_spawn_prop_model(tank_p, top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.42), -30.0, 2.15)
-			_spawn_prop_model(crate_p, top_w + Vector3(side_b * edge_x, 0.0, -edge_z * 0.30), 22.0, 2.05)
-		else:
-			_spawn_prop_model(chest_p, top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.40), 90.0 * side_a, 2.05)
-			_spawn_prop_model(barrier_a if (seed_s % 2 == 0) else barrier_b, top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.25), 90.0, 1.65)
+			_spawn_prop_model(lamp_st, top_w + Vector3(side_b * (edge_x + 0.2), 0.0, -edge_z * 0.5), -90.0 * side_b, 1.35)
+	elif vig == 0:
+		_spawn_soviet_prop("sofa", top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.42), 1.08)
+		_spawn_soviet_prop("tv", top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.42), 1.05)
+		if sz >= 16.0:
+			_spawn_soviet_prop("ficus", top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.45), 1.08)
+	elif vig == 1:
+		_spawn_soviet_prop("desk", top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.38), 1.05)
+		_spawn_soviet_prop("chair", top_w + Vector3(side_a * (edge_x - 0.8), 0.0, -edge_z * 0.38 + 1.5), 1.02)
+		_spawn_soviet_prop("radio_table", top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.36), 1.05)
+	elif vig == 2:
+		_spawn_soviet_prop("bed", top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.40), 1.05)
+		_spawn_soviet_prop("wardrobe", top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.42), 1.02)
+		if sz >= 15.0:
+			_spawn_soviet_prop("radiator", top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.42), 1.05)
+	elif vig == 3:
+		_spawn_soviet_prop("fridge", top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.45), 1.04)
+		_spawn_soviet_prop("radiator", top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.40), 1.05)
+		_spawn_soviet_prop("chair", top_w + Vector3(side_b * edge_x, 0.0, -edge_z * 0.35), 1.04)
+	elif vig == 4:
+		_spawn_soviet_prop("locker", top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.42), 1.04)
+		_spawn_soviet_prop("armchair", top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.38), 1.08)
+		_spawn_soviet_prop("ficus", top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.44), 1.05)
 	else:
-		var pat_r := seed_s % 4
-		if pat_r == 0:
-			_spawn_prop_model(barrier_a, top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.35), 90.0, 1.65)
-			_spawn_prop_model(barrel_a, top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.48), 40.0, 1.85)
-		elif pat_r == 1:
-			_add_solid_prop_box(Vector3(side_a * (edge_x - 0.1), top_y + 0.65, -edge_z * 0.48), Vector3(1.8, 1.3, 2.4), _mat_dark_concrete, Vector3.ZERO, body)
-			_add_visual_box(Vector3(side_a * (edge_x - 0.1), top_y + 1.32, -edge_z * 0.48), Vector3(1.9, 0.10, 2.5), _mat_rust_steel, body)
-			_spawn_prop_model(barrel_b, top_w + Vector3(side_b * edge_x, 0.0, edge_z * 0.38), 35.0, 1.85)
-		elif pat_r == 2:
-			_spawn_prop_model(crate_p, top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.44), 18.0, 2.05)
-			_spawn_prop_model(bin_p, top_w + Vector3(side_b * edge_x, 0.0, -edge_z * 0.46), 70.0, 1.95)
-		else:
-			_spawn_prop_model(barrier_b, top_w + Vector3(side_a * edge_x, 0.0, 0.0), 90.0, 1.65)
-			_spawn_prop_model(cable_p, top_w + Vector3(side_b * edge_x, 0.0, -edge_z * 0.35), 25.0, 2.0)
-		if sx >= 13.0 and sz >= 18.0 and not in_arena and seed_s % 2 == 0:
-			_spawn_prop_model(lamp_st, top_w + Vector3(side_b * (edge_x + 0.15), 0.0, edge_z * 0.45), -90.0 * side_b, 1.45)
+		_spawn_soviet_prop("armchair", top_w + Vector3(side_a * edge_x, 0.0, -edge_z * 0.35), 1.08)
+		_spawn_soviet_prop("tv", top_w + Vector3(side_a * edge_x, 0.0, edge_z * 0.38), 1.05)
+		_spawn_soviet_prop("wardrobe", top_w + Vector3(side_b * edge_x, 0.0, 0.0), 1.02)
+		if sx >= 13.0 and sz >= 18.0 and not in_arena:
+			_spawn_prop_model(lamp_st, top_w + Vector3(side_b * (edge_x + 0.15), 0.0, -edge_z * 0.50), -90.0 * side_b, 1.35)
 
 	if is_c1 and sx >= 14.0 and sz >= 18.0 and seed_s % 3 == 1:
 		_add_solid_prop_box(Vector3(side_a * (edge_x - 0.6), top_y + 0.24, edge_z * 0.55), Vector3(2.2, 0.42, 3.2), _mat_window_dark, Vector3.ZERO, body)
@@ -3999,16 +4066,6 @@ func _build_course_starting_room(x0: float, course_id: int) -> void:
 
 	var lamp_hang := "res://assets/models/props/hanging_industrial_lamp/hanging_industrial_lamp_1k.gltf"
 	var lamp_wall := "res://assets/models/props/industrial_wall_lamp/industrial_wall_lamp_1k.gltf"
-	var bench_p := "res://assets/models/props/painted_wooden_bench/painted_wooden_bench_1k.gltf"
-	var crate_p := "res://assets/models/props/old_military_crate/old_military_crate_1k.gltf"
-	var chest_p := "res://assets/models/props/metal_tool_chest/metal_tool_chest_1k.gltf"
-	var gen_p := "res://assets/models/props/portable_generator/portable_generator_1k.gltf"
-	var barrel_p := "res://assets/models/props/Barrel_01/Barrel_01_1k.gltf"
-	var plan1_p := "res://assets/models/props/planter_box_01/planter_box_01_1k.gltf"
-	var plan2_p := "res://assets/models/props/planter_box_02/planter_box_02_1k.gltf"
-	var bin_p := "res://assets/models/props/metal_trash_can/metal_trash_can_1k.gltf"
-	var fern_p := "res://assets/models/foliage/fern_02/fern_02_1k.gltf"
-	var shrub_p := "res://assets/models/foliage/shrub_02/shrub_02_1k.gltf"
 
 	_spawn_prop_model(lamp_hang, Vector3(x0, 5.42, -103.5), 0.0, 1.0, room)
 	_spawn_prop_model(lamp_hang, Vector3(x0, 5.42, -110.8), 0.0, 1.0, room)
@@ -4017,16 +4074,18 @@ func _build_course_starting_room(x0: float, course_id: int) -> void:
 	_spawn_prop_model(lamp_wall, Vector3(x0 - 2.8, 3.65, -100.18), 0.0, 1.25, room)
 	_spawn_prop_model(lamp_wall, Vector3(x0 + 2.8, 3.65, -100.18), 0.0, 1.25, room)
 
-	_spawn_prop_model(bench_p, Vector3(x0 - 5.55, 0.0, -107.6), 90.0, 1.18, room)
-	_spawn_prop_model(plan1_p, Vector3(x0 - 5.45, 0.0, -102.2), 0.0, 1.15, room)
-	_spawn_foliage_prop(fern_p, Vector3(x0 - 5.45, 0.58, -102.2), 35.0, 1.35, Color(0.20, 0.27, 0.17))
-	_spawn_prop_model(bin_p, Vector3(x0 - 5.55, 0.0, -112.0), 25.0, 1.15, room)
+	_spawn_soviet_prop("sofa", Vector3(x0 - 5.35, 0.0, -107.6), 1.02, room)
+	_spawn_soviet_prop("radio_table", Vector3(x0 - 5.25, 0.0, -102.0), 1.02, room)
+	_spawn_soviet_prop("tv", Vector3(x0 - 5.35, 0.0, -112.4), 1.04, room)
+	_spawn_soviet_prop("ficus", Vector3(x0 - 3.65, 0.0, -101.2), 1.05, room)
+	_spawn_soviet_prop("radiator", Vector3(x0 - 6.10, 0.0, -110.2), 0.95, room)
 
-	_spawn_prop_model(crate_p, Vector3(x0 + 5.45, 0.0, -103.0), -18.0, 1.25, room)
-	_spawn_prop_model(chest_p, Vector3(x0 + 5.55, 0.0, -107.4), -90.0, 1.35, room)
-	_spawn_prop_model(gen_p if course_id != 1 else barrel_p, Vector3(x0 + 5.45, 0.0, -111.5), -110.0, 1.20, room)
-	_spawn_prop_model(plan2_p, Vector3(x0 + 4.95, 0.0, -100.8), 180.0, 1.10, room)
-	_spawn_foliage_prop(shrub_p, Vector3(x0 + 4.95, 0.52, -100.8), 120.0, 0.95, Color(0.18, 0.24, 0.16))
+	var tall_right := "wardrobe" if course_id == 1 else ("fridge" if course_id == 2 else "locker")
+	_spawn_soviet_prop(tall_right, Vector3(x0 + 5.25, 0.0, -102.4), 1.0, room)
+	_spawn_soviet_prop("armchair", Vector3(x0 + 5.35, 0.0, -106.8), 1.04, room)
+	_spawn_soviet_prop("desk" if course_id != 3 else "bed", Vector3(x0 + 5.20, 0.0, -111.8), 1.0, room)
+	_spawn_soviet_prop("chair", Vector3(x0 + 3.65, 0.0, -101.4), 1.02, room)
+	_spawn_soviet_prop("radiator", Vector3(x0 + 6.10, 0.0, -109.4), 0.95, room)
 
 	var main_light := OmniLight3D.new()
 	main_light.name = "WarmRoomLight"

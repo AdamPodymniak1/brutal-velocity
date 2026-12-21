@@ -136,28 +136,27 @@ func _rebuild_visuals() -> void:
 	_visual_root.add_child(color_collar)
 
 	_gun_holder = Node3D.new()
-	_gun_holder.position = Vector3(0.0, 1.32 * pickup_scale, 0.0)
+	_gun_holder.position = Vector3(0.0, 1.28 * pickup_scale, 0.0)
 	_visual_root.add_child(_gun_holder)
 
-	var gun_path := _get_gun_model_path(perk_type)
-	var gun_loaded := false
-	if not gun_path.is_empty() and ResourceLoader.exists(gun_path):
-		var packed: PackedScene = _gun_scene_cache.get(gun_path, null) as PackedScene
-		if packed == null:
-			packed = ResourceLoader.load(gun_path) as PackedScene
-			if packed != null:
-				_gun_scene_cache[gun_path] = packed
-		if packed != null:
-			var gun_inst := packed.instantiate() as Node3D
-			if gun_inst != null:
-				var g_sc := _get_gun_model_scale(perk_type) * pickup_scale
-				gun_inst.scale = Vector3.ONE * g_sc
-				gun_inst.rotation_degrees = Vector3(0.0, 90.0, -14.0)
-				_apply_matte_gun_grade(gun_inst, col)
-				_gun_holder.add_child(gun_inst)
-				gun_loaded = true
-
-	if not gun_loaded:
+	var w_tex_map := Sprite25DAtlas.get_weapon_textures(perk_type)
+	var pick_tex := w_tex_map.get("pickup", null) as Texture2D
+	if pick_tex != null:
+		var sp := Sprite3D.new()
+		sp.name = "WeaponPickupSprite25D"
+		sp.texture = pick_tex
+		sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		sp.alpha_scissor_threshold = 0.5
+		sp.shaded = true
+		sp.double_sided = true
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.visibility_range_end = 245.0
+		var max_dim := maxf(float(pick_tex.get_width()), float(pick_tex.get_height()))
+		sp.pixel_size = (1.65 * pickup_scale) / maxf(max_dim, 16.0)
+		_gun_holder.add_child(sp)
+	else:
 		var fallback := MeshInstance3D.new()
 		var prism := BoxMesh.new()
 		prism.size = Vector3(0.32, 0.32, 1.10) * pickup_scale
@@ -224,8 +223,7 @@ func _rebuild_visuals() -> void:
 func _process(delta: float) -> void:
 	_spin_t += delta
 	if _gun_holder != null:
-		_gun_holder.rotation.y = _spin_t * 1.45
-		_gun_holder.position.y = (1.32 + sin(_spin_t * 2.4) * 0.14) * pickup_scale
+		_gun_holder.position.y = (1.28 + sin(_spin_t * 2.6) * 0.14) * pickup_scale
 	if _ring_mesh != null:
 		_ring_mesh.rotation.y = -_spin_t * 1.15
 

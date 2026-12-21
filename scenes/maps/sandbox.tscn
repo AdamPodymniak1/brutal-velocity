@@ -76,7 +76,11 @@ light_color = Color(0.97, 0.94, 0.89, 1)
 light_energy = 1.52
 shadow_enabled = true
 shadow_bias = 0.04
-directional_shadow_max_distance = 320.0
+shadow_normal_bias = 1.5
+directional_shadow_blend_splits = true
+directional_shadow_fade_start = 0.8
+directional_shadow_max_distance = 240.0
+directional_shadow_pancake_size = 180.0
 
 [node name="BrutalistWorld" type="Node3D" parent="."]
 script = ExtResource("2_world")

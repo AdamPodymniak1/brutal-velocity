@@ -34,7 +34,18 @@ func setup(
 	col.shape = bs
 	add_child(col)
 
-	if ResourceLoader.exists(model_path):
+	if model_path.ends_with(".png") and ResourceLoader.exists(model_path):
+		var tex := Sprite25DAtlas.load_tex(model_path)
+		if tex != null:
+			var sp := Sprite3D.new()
+			sp.texture = tex
+			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+			sp.shaded = true
+			sp.pixel_size = 1.15 / maxf(float(tex.get_width()), 16.0)
+			add_child(sp)
+	elif ResourceLoader.exists(model_path):
 		var packed := ResourceLoader.load(model_path) as PackedScene
 		if packed != null:
 			var inst := packed.instantiate() as Node3D

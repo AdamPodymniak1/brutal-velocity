@@ -2,6 +2,8 @@ class_name EnemyProjectile
 extends Node3D
 
 
+const PROJ_BILLBOARD_SHADER: Shader = preload("res://shaders/proj_25d_billboard.gdshader")
+
 enum ProjMode {
 	ORB,
 	SEEKER,
@@ -19,7 +21,8 @@ var life: float = 6.0
 
 var _player: PlayerController
 var _spin_t: float = 0.0
-var _halo_mesh: MeshInstance3D
+var _visual_root: Node3D
+var _billboard_mats: Array[ShaderMaterial] = []
 var _ring_mesh: MeshInstance3D
 var _ring_radius: float = 1.4
 var _ring_expand_speed: float = 20.0
@@ -34,10 +37,6 @@ var _mortar_gravity: float = 24.0
 var _hit_done: bool = false
 var _whiz_played: bool = false
 
-static var _core_mesh_cache: SphereMesh = null
-static var _halo_mesh_cache: SphereMesh = null
-static var _core_mat_cache: StandardMaterial3D = null
-
 
 func setup(start_pos: Vector3, start_vel: Vector3, col: Color, dmg: float, orb_scale: float, p_player: PlayerController, max_life: float = 6.0, p_mode: ProjMode = ProjMode.ORB, p_knockback: float = 5.5) -> void:
 	mode = p_mode
@@ -48,23 +47,6 @@ func setup(start_pos: Vector3, start_vel: Vector3, col: Color, dmg: float, orb_s
 	knockback_force = p_knockback
 	_player = p_player
 	add_to_group(&"enemy_projectiles")
-
-	if _core_mesh_cache == null:
-		_core_mesh_cache = SphereMesh.new()
-		_core_mesh_cache.radius = 0.34
-		_core_mesh_cache.height = 0.68
-		_core_mesh_cache.radial_segments = 10
-		_core_mesh_cache.rings = 6
-	if _halo_mesh_cache == null:
-		_halo_mesh_cache = SphereMesh.new()
-		_halo_mesh_cache.radius = 0.62
-		_halo_mesh_cache.height = 1.24
-		_halo_mesh_cache.radial_segments = 10
-		_halo_mesh_cache.rings = 6
-	if _core_mat_cache == null:
-		_core_mat_cache = StandardMaterial3D.new()
-		_core_mat_cache.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_core_mat_cache.albedo_color = Color(1.0, 0.96, 0.92)
 
 	match mode:
 		ProjMode.ORB:
@@ -87,122 +69,82 @@ func setup(start_pos: Vector3, start_vel: Vector3, col: Color, dmg: float, orb_s
 			_mortar_color = col
 			_build_mortar_visual(col, orb_scale)
 
-
-func _build_orb_visual(col: Color, orb_scale: float) -> void:
-	var core := MeshInstance3D.new()
-	core.mesh = _core_mesh_cache
-	core.material_override = _core_mat_cache
-	core.scale = Vector3.ONE * orb_scale
-	add_child(core)
-
-	var halo_mat := StandardMaterial3D.new()
-	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.albedo_color = Color(col.r, col.g, col.b, 0.62)
-	halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	_halo_mesh = MeshInstance3D.new()
-	_halo_mesh.mesh = _halo_mesh_cache
-	_halo_mesh.material_override = halo_mat
-	_halo_mesh.scale = Vector3.ONE * orb_scale
-	add_child(_halo_mesh)
+	if mode == ProjMode.BLADE and velocity.length_squared() > 0.01:
+		var fwd := velocity.normalized()
+		var up_ref := Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+		look_at(global_position + fwd, up_ref)
 
 
-func _build_seeker_visual(col: Color, orb_scale: float) -> void:
-	var core := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.46, 0.46, 1.35) * orb_scale
-	core.mesh = bm
-	core.material_override = _core_mat_cache
-	add_child(core)
-
-	var halo_mat := StandardMaterial3D.new()
-	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.albedo_color = Color(col.r, col.g, col.b, 0.78)
-	halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	_halo_mesh = MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.50 * orb_scale
-	tm.outer_radius = 0.72 * orb_scale
-	tm.rings = 14
-	tm.ring_segments = 6
-	_halo_mesh.mesh = tm
-	_halo_mesh.material_override = halo_mat
-	_halo_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	add_child(_halo_mesh)
+func _make_billboard_quad(tex_key: String, world_size: float) -> MeshInstance3D:
+	var tex := Sprite25DAtlas.get_projectile_tex(tex_key)
+	var aspect := 1.0
+	if tex != null and tex.get_height() > 0:
+		aspect = float(tex.get_width()) / float(tex.get_height())
+	var qm := QuadMesh.new()
+	qm.size = Vector2(world_size * aspect, world_size)
+	var mat := ShaderMaterial.new()
+	mat.shader = PROJ_BILLBOARD_SHADER
+	mat.set_shader_parameter(&"tex_albedo", tex)
+	mat.set_shader_parameter(&"tint_color", Color.WHITE)
+	mat.set_shader_parameter(&"spin_angle", 0.0)
+	mat.set_shader_parameter(&"alpha_cutoff", 0.45)
+	_billboard_mats.append(mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = qm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
-func _build_blade_visual(col: Color, orb_scale: float) -> void:
-	var core := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(4.7 * orb_scale, 0.30, 0.78)
-	core.mesh = bm
-	core.material_override = _core_mat_cache
-	add_child(core)
+func _build_orb_visual(_col: Color, orb_scale: float) -> void:
+	_billboard_mats.clear()
+	_visual_root = Node3D.new()
+	add_child(_visual_root)
+	_visual_root.add_child(_make_billboard_quad("enemy_orb", 1.38 * orb_scale))
 
-	var halo_mat := StandardMaterial3D.new()
-	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.albedo_color = Color(col.r, col.g, col.b, 0.64)
-	halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	_halo_mesh = MeshInstance3D.new()
-	var hm := BoxMesh.new()
-	hm.size = Vector3(5.1 * orb_scale, 0.58, 1.15)
-	_halo_mesh.mesh = hm
-	_halo_mesh.material_override = halo_mat
-	add_child(_halo_mesh)
+func _build_seeker_visual(_col: Color, orb_scale: float) -> void:
+	_billboard_mats.clear()
+	_visual_root = Node3D.new()
+	add_child(_visual_root)
+	_visual_root.add_child(_make_billboard_quad("enemy_seeker", 1.50 * orb_scale))
+
+
+func _build_blade_visual(_col: Color, orb_scale: float) -> void:
+	_billboard_mats.clear()
+	_visual_root = Node3D.new()
+	add_child(_visual_root)
+	_visual_root.add_child(_make_billboard_quad("enemy_blade", 1.45 * orb_scale))
+	for sx: float in [-1.45 * orb_scale, 1.45 * orb_scale]:
+		var s_mi := _make_billboard_quad("enemy_blade", 1.25 * orb_scale)
+		s_mi.position = Vector3(sx, 0.0, 0.0)
+		_visual_root.add_child(s_mi)
 
 
 func _build_ring_visual(col: Color) -> void:
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.albedo_color = Color(col.r, col.g, col.b, 0.86)
+	rmat.albedo_color = Color(col.r, col.g, col.b, 0.90)
 	rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	_ring_mesh = MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = 0.90
-	tm.outer_radius = 1.04
-	tm.rings = 32
-	tm.ring_segments = 8
+	tm.inner_radius = 0.88
+	tm.outer_radius = 1.06
+	tm.rings = 24
+	tm.ring_segments = 4
 	_ring_mesh.mesh = tm
 	_ring_mesh.material_override = rmat
 	_ring_mesh.scale = Vector3(_ring_radius, 0.55, _ring_radius)
 	add_child(_ring_mesh)
 
 
-func _build_mortar_visual(col: Color, orb_scale: float) -> void:
-	var core := MeshInstance3D.new()
-	core.mesh = _core_mesh_cache
-	core.material_override = _core_mat_cache
-	core.scale = Vector3.ONE * (1.28 * orb_scale)
-	add_child(core)
-
-	var halo_mat := StandardMaterial3D.new()
-	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.albedo_color = Color(col.r, col.g, col.b, 0.72)
-	halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	_halo_mesh = MeshInstance3D.new()
-	_halo_mesh.mesh = _halo_mesh_cache
-	_halo_mesh.material_override = halo_mat
-	_halo_mesh.scale = Vector3.ONE * (1.35 * orb_scale)
-	add_child(_halo_mesh)
-
-	var ring_m := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.65 * orb_scale
-	tm.outer_radius = 0.85 * orb_scale
-	tm.rings = 16
-	tm.ring_segments = 6
-	ring_m.mesh = tm
-	ring_m.material_override = halo_mat
-	add_child(ring_m)
+func _build_mortar_visual(_col: Color, orb_scale: float) -> void:
+	_billboard_mats.clear()
+	_visual_root = Node3D.new()
+	add_child(_visual_root)
+	_visual_root.add_child(_make_billboard_quad("enemy_mortar", 1.90 * orb_scale))
 
 
 func _detonate_mortar(impact_pos: Vector3) -> void:
@@ -261,15 +203,21 @@ func _physics_process(delta: float) -> void:
 			_whiz_played = true
 			KineticAudio.play_bullet_whiz_3d(global_position, velocity.length() / 24.0)
 
-	if _halo_mesh != null:
-		if mode == ProjMode.ORB or mode == ProjMode.MORTAR:
-			var base_sc := 1.35 if mode == ProjMode.MORTAR else 1.0
-			var pulse := base_sc * (1.0 + sin(_spin_t * 14.0) * 0.16)
-			_halo_mesh.scale = Vector3.ONE * pulse
-		elif mode == ProjMode.SEEKER:
-			_halo_mesh.rotation.z = _spin_t * 8.0
+	if _visual_root != null:
+		var pulse := 1.0 + sin(_spin_t * 9.5) * 0.07
+		_visual_root.scale = Vector3.ONE * pulse
 
-	if velocity.length_squared() > 0.1:
+	for bi in range(_billboard_mats.size()):
+		var bmat := _billboard_mats[bi]
+		if mode == ProjMode.ORB or mode == ProjMode.MORTAR:
+			bmat.set_shader_parameter(&"spin_angle", _spin_t * 2.8)
+		elif mode == ProjMode.BLADE:
+			var dir_s := 1.0 if (bi % 2 == 0) else -1.0
+			bmat.set_shader_parameter(&"spin_angle", _spin_t * 12.0 * dir_s)
+		elif mode == ProjMode.SEEKER:
+			bmat.set_shader_parameter(&"spin_angle", 0.0)
+
+	if mode == ProjMode.BLADE and velocity.length_squared() > 0.1:
 		var fwd := velocity.normalized()
 		var up_ref := Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 		look_at(global_position + fwd, up_ref)
