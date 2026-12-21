@@ -39,6 +39,7 @@ var _acoustics_timer: float = 0.0
 var _enclosure_smooth: float = 0.35
 var _avg_wall_dist_smooth: float = 28.0
 var _dmg_muffle: float = 0.0
+var _pause_muffled: bool = false
 var _creak_timer: float = 5.5
 var _step_idx: int = 0
 var _rail_clink_timer: float = 0.0
@@ -214,6 +215,7 @@ func _setup_audio_buses() -> void:
 	_world_delay.feedback_level_db = -20.5
 	_world_delay.feedback_lowpass = 1550.0
 	AudioServer.add_bus_effect(world_idx, _world_delay)
+	GameSettings.apply_audio_volumes()
 
 
 func _load_audio_library() -> void:
@@ -294,6 +296,8 @@ func _load_audio_library() -> void:
 		"enemy_shot_burst": "res://assets/audio/world/enemy_shot_burst.ogg",
 		"enemy_shot_heavy": "res://assets/audio/world/enemy_shot_heavy.ogg",
 		"player_hit_thud": "res://assets/audio/world/player_hit_thud.ogg",
+		"gate_slam_shut": "res://assets/audio/world/gate_slam_shut.ogg",
+		"title_baaam": "res://assets/audio/world/title_baaam.ogg",
 	}
 	var loop_keys := [
 		"ambience_megastructure",
@@ -402,6 +406,24 @@ func play_3d(key: String, world_pos: Vector3, vol_db: float = 0.0, pitch_base: f
 static func play_world_3d(key: String, world_pos: Vector3, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: float = 0.06, unit_sz: float = 12.0, max_dist: float = 145.0, bus_name: StringName = BUS_WORLD) -> void:
 	if instance != null and is_instance_valid(instance):
 		instance.play_3d(key, world_pos, vol_db, pitch_base, jitter, unit_sz, max_dist, bus_name)
+
+
+static func play_gate_slam(world_pos: Vector3) -> void:
+	if instance != null and is_instance_valid(instance):
+		instance.play_3d("gate_slam_shut", world_pos, 3.5, 1.0, 0.03, 18.0, 120.0, BUS_WORLD)
+		instance.play_2d("gate_slam_shut", -3.0, 0.96, 0.02, BUS_WORLD)
+
+
+static func play_title_baaam() -> void:
+	if instance != null and is_instance_valid(instance):
+		instance.play_2d("title_baaam", 1.5, 1.0, 0.01, &"Master")
+
+
+static func set_pause_muffle(paused: bool) -> void:
+	if instance != null and is_instance_valid(instance):
+		instance._pause_muffled = paused
+		if instance._master_lp != null:
+			instance._master_lp.cutoff_hz = 760.0 if paused else 20500.0
 
 
 static func play_bullet_whiz_3d(world_pos: Vector3, speed_ratio: float = 1.0) -> void:
@@ -649,7 +671,7 @@ func _update_acoustics(delta: float) -> void:
 
 	if _dmg_muffle > 0.0:
 		_dmg_muffle = maxf(0.0, _dmg_muffle - delta * 2.4)
-	if _master_lp != null:
+	if _master_lp != null and not _pause_muffled:
 		var target_cut := lerpf(20500.0, 950.0, _dmg_muffle * _dmg_muffle)
 		_master_lp.cutoff_hz = lerpf(_master_lp.cutoff_hz, target_cut, clampf(14.0 * delta, 0.0, 1.0))
 

@@ -14,6 +14,7 @@ const DEFAULT_BAKED_PATH: String = "res://scenes/baked_world.tscn"
 const CABLE_TOP_Y: float = 1400.0
 const ABYSS_Y: float = -360.0
 
+@export_enum("all", "sandbox", "course1", "course2", "course3") var map_mode: String = "all"
 @export var use_baked_scene: bool = false
 @export var baked_scene_path: String = DEFAULT_BAKED_PATH
 @export_tool_button("Bake to Editable Scene", "PackedScene") var bake_button: Callable = _bake_to_editable_scene
@@ -105,17 +106,63 @@ func _strip_baked_track_signs(baked_root: Node3D) -> void:
 				child.queue_free()
 
 
+func _wants_map(key: String) -> bool:
+	return map_mode == "all" or map_mode == key
+
+
+func _pos_matches_map(p: Vector3) -> bool:
+	if map_mode == "all":
+		return true
+	if map_mode == "sandbox":
+		return absf(p.x) <= 150.0 and p.z >= -210.0
+	if map_mode == "course1":
+		return p.x <= -130.0 or (p.z < -2000.0 and p.x <= 60.0)
+	if map_mode == "course2":
+		return p.x >= 40.0 and p.x <= 575.0 and (p.z < -80.0 or p.x >= 160.0)
+	if map_mode == "course3":
+		return p.x >= 575.0
+	return true
+
+
 func _configure_player_spawns() -> void:
 	if Engine.is_editor_hint():
 		return
 	var player := get_tree().root.find_child("Player", true, false) as PlayerController
 	if player != null:
 		player.sandbox_spawn = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.3, 8.0))
-		player.course_spawn = Transform3D(Basis.IDENTITY, Vector3(-260.0, 1.3, -112.0))
-		player.course_2_spawn = Transform3D(Basis.IDENTITY, Vector3(260.0, 1.3, -112.0))
-		player.course_3_spawn = Transform3D(Basis.IDENTITY, Vector3(780.0, 1.3, -112.0))
-		player.active_respawn = player.sandbox_spawn
-		player.total_checkpoints = 2
+		player.course_spawn = Transform3D(Basis.IDENTITY, Vector3(-260.0, 1.3, -106.0))
+		player.course_2_spawn = Transform3D(Basis.IDENTITY, Vector3(260.0, 1.3, -106.0))
+		player.course_3_spawn = Transform3D(Basis.IDENTITY, Vector3(780.0, 1.3, -106.0))
+		player.single_map_mode = (map_mode != "all")
+		match map_mode:
+			"course1":
+				player.active_respawn = player.course_spawn
+				player.global_transform = player.course_spawn
+				player.active_course_id = 1
+				player.total_checkpoints = 2
+				player.current_zone = "COURSE 1"
+				player.course_best_time = GameSettings.get_best_time(1)
+			"course2":
+				player.active_respawn = player.course_2_spawn
+				player.global_transform = player.course_2_spawn
+				player.active_course_id = 2
+				player.total_checkpoints = 3
+				player.current_zone = "COURSE 2"
+				player.course_best_time = GameSettings.get_best_time(2)
+			"course3":
+				player.active_respawn = player.course_3_spawn
+				player.global_transform = player.course_3_spawn
+				player.active_course_id = 3
+				player.total_checkpoints = 4
+				player.current_zone = "COURSE 3"
+				player.course_best_time = GameSettings.get_best_time(3)
+			_:
+				player.active_respawn = player.sandbox_spawn
+				player.global_transform = player.sandbox_spawn
+				player.active_course_id = 0
+				player.total_checkpoints = 2
+				player.current_zone = "SANDBOX"
+		player.zone_changed.emit(player.current_zone)
 
 
 func _build_world() -> void:
@@ -145,29 +192,33 @@ func _populate_world_into(root: Node3D) -> void:
 		_unit_box_mesh = BoxMesh.new()
 		_unit_box_mesh.size = Vector3.ONE
 
-	var sandbox_node := Node3D.new()
-	sandbox_node.name = "Sandbox"
-	root.add_child(sandbox_node)
-	_current_parent = sandbox_node
-	_build_sandbox_proving_grounds()
+	if _wants_map("sandbox"):
+		var sandbox_node := Node3D.new()
+		sandbox_node.name = "Sandbox"
+		root.add_child(sandbox_node)
+		_current_parent = sandbox_node
+		_build_sandbox_proving_grounds()
 
-	var course_node := Node3D.new()
-	course_node.name = "Course1"
-	root.add_child(course_node)
-	_current_parent = course_node
-	_build_void_citadel_course()
+	if _wants_map("course1"):
+		var course_node := Node3D.new()
+		course_node.name = "Course1"
+		root.add_child(course_node)
+		_current_parent = course_node
+		_build_void_citadel_course()
 
-	var course_2_node := Node3D.new()
-	course_2_node.name = "Course2"
-	root.add_child(course_2_node)
-	_current_parent = course_2_node
-	_build_overclock_course_2()
+	if _wants_map("course2"):
+		var course_2_node := Node3D.new()
+		course_2_node.name = "Course2"
+		root.add_child(course_2_node)
+		_current_parent = course_2_node
+		_build_overclock_course_2()
 
-	var course_3_node := Node3D.new()
-	course_3_node.name = "Course3"
-	root.add_child(course_3_node)
-	_current_parent = course_3_node
-	_build_killbox_course_3()
+	if _wants_map("course3"):
+		var course_3_node := Node3D.new()
+		course_3_node.name = "Course3"
+		root.add_child(course_3_node)
+		_current_parent = course_3_node
+		_build_killbox_course_3()
 
 	var skyline_node := Node3D.new()
 	skyline_node.name = "Skyline"
@@ -752,8 +803,9 @@ func _build_void_citadel_course() -> void:
 	const CTITLE := "COURSE 1"
 	const X0 := -260.0
 
-	_add_box(Vector3(X0, -1.5, -121.0), Vector3(14.0, 3.0, 24.0), _mat_concrete)
-	_add_checkpoint_arch(Vector3(X0, 0.0, -116.0), 13.0, 10.0, 0, TOTAL_CP, true, false, _mat_slide_hazard, 0.0, CID, CTITLE)
+	_add_box(Vector3(X0, -1.5, -125.0), Vector3(14.0, 3.0, 16.0), _mat_concrete)
+	_build_course_starting_room(X0, CID)
+	_add_checkpoint_arch(Vector3(X0, 0.0, -116.0), 9.0, 5.4, 0, TOTAL_CP, true, false, _mat_slide_hazard, 0.0, CID, CTITLE)
 	_add_sign(
 		Vector3(X0, 11.4, -115.0),
 		"COURSE 1  //  3-STAGE VELOCITY GAUNTLET\nSTAGE 1: IRONMAN -> CP 1 -> STAGE 2: CRUCIBLE -> CP 2 -> STAGE 3: THE MONOLITH ABYSS",
@@ -1173,8 +1225,9 @@ func _build_overclock_course_2() -> void:
 	const CTITLE := "COURSE 2"
 	const X0 := 260.0
 
-	_add_box(Vector3(X0, -1.5, -121.0), Vector3(14.0, 3.0, 24.0), _mat_concrete)
-	_add_checkpoint_arch(Vector3(X0, 0.0, -116.0), 13.0, 10.0, 0, TOTAL_CP, true, false, _mat_slide_hazard, 0.0, CID, CTITLE)
+	_add_box(Vector3(X0, -1.5, -125.0), Vector3(14.0, 3.0, 16.0), _mat_concrete)
+	_build_course_starting_room(X0, CID)
+	_add_checkpoint_arch(Vector3(X0, 0.0, -116.0), 9.0, 5.4, 0, TOTAL_CP, true, false, _mat_slide_hazard, 0.0, CID, CTITLE)
 	_add_sign(
 		Vector3(X0, 11.4, -115.0),
 		"COURSE 2  //  2-SEGMENT QUANTUM VELOCITY GAUNTLET\nSEGMENT 1: THE OVERCLOCK CITADEL -> SEGMENT 2: THE QUANTUM MONOLITH ([SHIFT] PERK | [RMB] TETHER)",
@@ -1559,8 +1612,9 @@ func _build_killbox_course_3() -> void:
 	const CTITLE := "COURSE 3"
 	const X0 := 780.0
 
-	_add_box(Vector3(X0, -1.5, -121.0), Vector3(14.0, 3.0, 24.0), _mat_concrete)
-	_add_checkpoint_arch(Vector3(X0, 0.0, -116.0), 13.0, 10.0, 0, TOTAL_CP, true, false, _mat_slide_hazard, 0.0, CID, CTITLE)
+	_add_box(Vector3(X0, -1.5, -125.0), Vector3(14.0, 3.0, 16.0), _mat_concrete)
+	_build_course_starting_room(X0, CID)
+	_add_checkpoint_arch(Vector3(X0, 0.0, -116.0), 9.0, 5.4, 0, TOTAL_CP, true, false, _mat_slide_hazard, 0.0, CID, CTITLE)
 	_add_sign(
 		Vector3(X0, 11.4, -115.0),
 		"COURSE 3  //  THE KILLBOX CORRIDOR\n[LMB] FIRE GUN  |  [SHIFT] SAVE-PERK ANYTIME  |  [Q] THROW EMPTY  |  [X] VELOCITY KICK",
@@ -2302,6 +2356,8 @@ func _build_ambient_brutalist_skyline() -> void:
 	for idx in range(monoliths.size()):
 		var m: Array = monoliths[idx]
 		var pos: Vector3 = m[0]
+		if not _pos_matches_map(pos):
+			continue
 		var sz: Vector3 = m[1]
 		var use_mat: Material = _mat_megastructure if (idx % 2 == 0) else _mat_dark_concrete
 		_add_visual_box(pos, sz, use_mat)
@@ -2431,12 +2487,13 @@ func _add_brutalist_bio_planter(floor_center: Vector3, basin_size: Vector3, has_
 
 
 func _build_artificial_green_zones() -> void:
-	_add_brutalist_bio_planter(Vector3(-54.0, 0.0, -14.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
-	_add_brutalist_bio_planter(Vector3(54.0, 0.0, -14.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
-	_add_brutalist_bio_planter(Vector3(-54.0, 0.0, -78.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
-	_add_brutalist_bio_planter(Vector3(54.0, 0.0, -78.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
-	_add_brutalist_bio_planter(Vector3(-24.0, 0.0, 14.0), Vector3(10.0, 0.9, 8.0), false, 5, true)
-	_add_brutalist_bio_planter(Vector3(24.0, 0.0, 14.0), Vector3(10.0, 0.9, 8.0), false, 5, true)
+	if _wants_map("sandbox"):
+		_add_brutalist_bio_planter(Vector3(-54.0, 0.0, -14.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
+		_add_brutalist_bio_planter(Vector3(54.0, 0.0, -14.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
+		_add_brutalist_bio_planter(Vector3(-54.0, 0.0, -78.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
+		_add_brutalist_bio_planter(Vector3(54.0, 0.0, -78.0), Vector3(14.0, 1.1, 18.0), true, 6, true)
+		_add_brutalist_bio_planter(Vector3(-24.0, 0.0, 14.0), Vector3(10.0, 0.9, 8.0), false, 5, true)
+		_add_brutalist_bio_planter(Vector3(24.0, 0.0, 14.0), Vector3(10.0, 0.9, 8.0), false, 5, true)
 
 	for pi in [
 		[Vector3(-278.0, 0.0, -114.0), Vector3(14.0, 3.0, 18.0), Vector3(12.0, 1.0, 15.0), 5],
@@ -2455,6 +2512,8 @@ func _build_artificial_green_zones() -> void:
 		[Vector3(804.0, -47.0, -2198.0), Vector3(14.0, 3.0, 36.0), Vector3(11.5, 1.1, 32.0), 7],
 	]:
 		var p_top: Vector3 = pi[0]
+		if not _pos_matches_map(p_top):
+			continue
 		var slab_sz: Vector3 = pi[1]
 		var pl_sz: Vector3 = pi[2]
 		var bc: int = int(pi[3])
@@ -2464,12 +2523,13 @@ func _build_artificial_green_zones() -> void:
 		_add_solid_prop_box(Vector3(p_top.x, pier_top - pier_h * 0.5, p_top.z), Vector3(slab_sz.x * 0.72, pier_h, slab_sz.z * 0.72), _mat_cracked_wall)
 		_add_brutalist_bio_planter(p_top, pl_sz, true, bc, true)
 
-	_add_brutalist_bio_planter(Vector3(780.0 - 82.0, -19.5, -403.0), Vector3(6.5, 0.85, 8.0), false, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 + 82.0, -15.5, -403.0), Vector3(6.5, 0.85, 8.0), false, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 - 80.5, -23.0, -1148.0), Vector3(6.0, 0.85, 9.0), false, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 + 80.5, -23.0, -1148.0), Vector3(6.0, 0.85, 9.0), false, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 - 86.0, -25.0, -1962.0), Vector3(6.5, 0.85, 7.5), false, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 + 86.0, -25.0, -1962.0), Vector3(6.5, 0.85, 7.5), false, 4, false)
+	if _wants_map("course3"):
+		_add_brutalist_bio_planter(Vector3(780.0 - 82.0, -19.5, -403.0), Vector3(6.5, 0.85, 8.0), false, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 + 82.0, -15.5, -403.0), Vector3(6.5, 0.85, 8.0), false, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 - 80.5, -23.0, -1148.0), Vector3(6.0, 0.85, 9.0), false, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 + 80.5, -23.0, -1148.0), Vector3(6.0, 0.85, 9.0), false, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 - 86.0, -25.0, -1962.0), Vector3(6.5, 0.85, 7.5), false, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 + 86.0, -25.0, -1962.0), Vector3(6.5, 0.85, 7.5), false, 4, false)
 
 
 func _add_visual_box_rot(center: Vector3, size: Vector3, mat: Material, rot_deg: Vector3, parent_override: Node3D = null) -> MeshInstance3D:
@@ -2558,76 +2618,73 @@ func _add_viaduct_suspension_cables(center: Vector3, half_w: float, half_len: fl
 
 
 func _build_megastructure_details() -> void:
-	_add_brutalist_apartment_block(Vector3(-102.0, 32.0, -36.0), Vector3(34.0, 128.0, 72.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(102.0, 38.0, -48.0), Vector3(34.0, 140.0, 72.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(0.0, 44.0, -142.0), Vector3(88.0, 146.0, 34.0), 1.0)
-	_add_hanging_sky_beam(Vector3(-34.0, 36.0, -56.0), Vector3(26.0, 3.6, 4.2), Vector3(0.0, 14.0, 6.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(38.0, 48.0, -24.0), Vector3(4.0, 3.4, 28.0), Vector3(-5.0, -18.0, 3.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(4.0, 64.0, -88.0), Vector3(34.0, 4.2, 4.8), Vector3(2.0, 8.0, -4.0), CABLE_TOP_Y)
-	_add_rooftop_utility_cluster(Vector3(-64.0, 0.0, 10.0), 0.0)
-	_add_rooftop_utility_cluster(Vector3(64.0, 0.0, 10.0), 180.0)
+	if _wants_map("sandbox"):
+		_add_brutalist_apartment_block(Vector3(-102.0, 32.0, -36.0), Vector3(34.0, 128.0, 72.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(102.0, 38.0, -48.0), Vector3(34.0, 140.0, 72.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(0.0, 44.0, -142.0), Vector3(88.0, 146.0, 34.0), 1.0)
+		_add_hanging_sky_beam(Vector3(-34.0, 36.0, -56.0), Vector3(26.0, 3.6, 4.2), Vector3(0.0, 14.0, 6.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(38.0, 48.0, -24.0), Vector3(4.0, 3.4, 28.0), Vector3(-5.0, -18.0, 3.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(4.0, 64.0, -88.0), Vector3(34.0, 4.2, 4.8), Vector3(2.0, 8.0, -4.0), CABLE_TOP_Y)
+		_add_rooftop_utility_cluster(Vector3(-64.0, 0.0, 10.0), 0.0)
+		_add_rooftop_utility_cluster(Vector3(64.0, 0.0, 10.0), 180.0)
 
-	_add_brutalist_apartment_block(Vector3(-318.0, 18.0, -195.0), Vector3(32.0, 125.0, 68.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(-202.0, 22.0, -260.0), Vector3(32.0, 132.0, 68.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(-366.0, 14.0, -366.0), Vector3(34.0, 136.0, 56.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(-495.0, -12.0, -735.0), Vector3(36.0, 148.0, 78.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(-405.0, -18.0, -1040.0), Vector3(36.0, 152.0, 74.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(-665.0, -24.0, -1620.0), Vector3(38.0, 160.0, 82.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(-485.0, -38.0, -2140.0), Vector3(38.0, 165.0, 80.0), -1.0)
+	if _wants_map("course1"):
+		_add_brutalist_apartment_block(Vector3(-318.0, 18.0, -195.0), Vector3(32.0, 125.0, 68.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(-202.0, 22.0, -260.0), Vector3(32.0, 132.0, 68.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(-366.0, 14.0, -366.0), Vector3(34.0, 136.0, 56.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(-495.0, -12.0, -735.0), Vector3(36.0, 148.0, 78.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(-405.0, -18.0, -1040.0), Vector3(36.0, 152.0, 74.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(-665.0, -24.0, -1620.0), Vector3(38.0, 160.0, 82.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(-485.0, -38.0, -2140.0), Vector3(38.0, 165.0, 80.0), -1.0)
+		_add_hanging_sky_beam(Vector3(-260.0, 38.0, -225.0), Vector3(32.0, 3.8, 4.4), Vector3(0.0, 10.0, -5.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(-292.0, 28.0, -490.0), Vector3(4.2, 3.6, 30.0), Vector3(6.0, 20.0, 0.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(-445.0, 22.0, -880.0), Vector3(36.0, 4.2, 4.8), Vector3(-4.0, -12.0, 7.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(-585.0, 16.0, -1520.0), Vector3(34.0, 4.0, 4.6), Vector3(3.0, 16.0, -6.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(-590.0, 10.0, -2060.0), Vector3(38.0, 4.4, 5.0), Vector3(0.0, -14.0, 5.0), CABLE_TOP_Y)
 
-	_add_hanging_sky_beam(Vector3(-260.0, 38.0, -225.0), Vector3(32.0, 3.8, 4.4), Vector3(0.0, 10.0, -5.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(-292.0, 28.0, -490.0), Vector3(4.2, 3.6, 30.0), Vector3(6.0, 20.0, 0.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(-445.0, 22.0, -880.0), Vector3(36.0, 4.2, 4.8), Vector3(-4.0, -12.0, 7.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(-585.0, 16.0, -1520.0), Vector3(34.0, 4.0, 4.6), Vector3(3.0, 16.0, -6.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(-590.0, 10.0, -2060.0), Vector3(38.0, 4.4, 5.0), Vector3(0.0, -14.0, 5.0), CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(-260.0, 0.0, -114.0), 10.0, 12.0, CABLE_TOP_Y)
+	if _wants_map("course2"):
+		_add_brutalist_apartment_block(Vector3(204.0, 20.0, -210.0), Vector3(32.0, 130.0, 70.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(318.0, 16.0, -360.0), Vector3(34.0, 136.0, 72.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(495.0, 4.0, -860.0), Vector3(36.0, 148.0, 76.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(380.0, -12.0, -1210.0), Vector3(36.0, 154.0, 78.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(105.0, -22.0, -1620.0), Vector3(38.0, 162.0, 82.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(315.0, -28.0, -2240.0), Vector3(38.0, 168.0, 80.0), -1.0)
+		_add_hanging_sky_beam(Vector3(260.0, 42.0, -280.0), Vector3(34.0, 4.0, 4.5), Vector3(0.0, -12.0, 6.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(445.0, 34.0, -720.0), Vector3(30.0, 3.8, 4.4), Vector3(5.0, 18.0, -4.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(245.0, 24.0, -1380.0), Vector3(36.0, 4.2, 4.8), Vector3(-3.0, -16.0, 7.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(210.0, 18.0, -1980.0), Vector3(38.0, 4.4, 5.0), Vector3(4.0, 11.0, -5.0), CABLE_TOP_Y)
 
-	_add_brutalist_apartment_block(Vector3(204.0, 20.0, -210.0), Vector3(32.0, 130.0, 70.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(318.0, 16.0, -360.0), Vector3(34.0, 136.0, 72.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(495.0, 4.0, -860.0), Vector3(36.0, 148.0, 76.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(380.0, -12.0, -1210.0), Vector3(36.0, 154.0, 78.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(105.0, -22.0, -1620.0), Vector3(38.0, 162.0, 82.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(315.0, -28.0, -2240.0), Vector3(38.0, 168.0, 80.0), -1.0)
-
-	_add_hanging_sky_beam(Vector3(260.0, 42.0, -280.0), Vector3(34.0, 4.0, 4.5), Vector3(0.0, -12.0, 6.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(445.0, 34.0, -720.0), Vector3(30.0, 3.8, 4.4), Vector3(5.0, 18.0, -4.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(245.0, 24.0, -1380.0), Vector3(36.0, 4.2, 4.8), Vector3(-3.0, -16.0, 7.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(210.0, 18.0, -1980.0), Vector3(38.0, 4.4, 5.0), Vector3(4.0, 11.0, -5.0), CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(260.0, 0.0, -114.0), 10.0, 12.0, CABLE_TOP_Y)
-
-	_add_brutalist_apartment_block(Vector3(716.0, 14.0, -210.0), Vector3(32.0, 134.0, 74.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(844.0, 18.0, -230.0), Vector3(32.0, 138.0, 74.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(655.0, 12.0, -396.0), Vector3(36.0, 152.0, 86.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(905.0, 16.0, -396.0), Vector3(36.0, 156.0, 86.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(716.0, -14.0, -730.0), Vector3(34.0, 146.0, 80.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(844.0, -10.0, -830.0), Vector3(34.0, 150.0, 80.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(648.0, 4.0, -1138.0), Vector3(38.0, 162.0, 96.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(912.0, 8.0, -1138.0), Vector3(38.0, 166.0, 96.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(712.0, -20.0, -1580.0), Vector3(36.0, 158.0, 88.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(848.0, -18.0, -1620.0), Vector3(36.0, 160.0, 88.0), -1.0)
-	_add_brutalist_apartment_block(Vector3(640.0, 8.0, -1982.0), Vector3(40.0, 178.0, 108.0), 1.0)
-	_add_brutalist_apartment_block(Vector3(920.0, 12.0, -1982.0), Vector3(40.0, 182.0, 108.0), -1.0)
-
-	_add_hanging_sky_beam(Vector3(780.0, 42.0, -215.0), Vector3(34.0, 4.0, 4.6), Vector3(0.0, 12.0, -5.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(736.0, 48.0, -396.0), Vector3(28.0, 3.8, 4.2), Vector3(4.0, -18.0, 7.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(824.0, 56.0, -404.0), Vector3(30.0, 4.0, 4.4), Vector3(-3.0, 16.0, -6.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(780.0, 18.0, -760.0), Vector3(38.0, 4.2, 4.8), Vector3(0.0, -9.0, 5.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(732.0, 42.0, -1138.0), Vector3(32.0, 4.0, 4.6), Vector3(5.0, 22.0, -6.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(828.0, 48.0, -1146.0), Vector3(30.0, 3.8, 4.4), Vector3(-4.0, -15.0, 8.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(780.0, 16.0, -1580.0), Vector3(40.0, 4.4, 5.0), Vector3(2.0, 11.0, -4.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(724.0, 58.0, -1982.0), Vector3(34.0, 4.2, 4.8), Vector3(4.0, -16.0, 6.0), CABLE_TOP_Y)
-	_add_hanging_sky_beam(Vector3(836.0, 64.0, -1990.0), Vector3(36.0, 4.4, 5.0), Vector3(-5.0, 14.0, -7.0), CABLE_TOP_Y)
-
-	_add_viaduct_suspension_cables(Vector3(780.0, -29.0, -360.0), 12.0, 8.0, CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(780.0, -29.5, -450.0), 12.0, 9.0, CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1042.0), 11.0, 18.0, CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1202.0), 13.0, 8.0, CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1874.0), 12.0, 18.0, CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(780.0, -47.5, -2050.0), 12.0, 8.0, CABLE_TOP_Y)
-	_add_viaduct_suspension_cables(Vector3(780.0, -48.5, -2198.0), 16.0, 24.0, CABLE_TOP_Y)
-
-	_add_rooftop_utility_cluster(Vector3(780.0 - 11.0, -47.0, -2216.0), 0.0)
-	_add_rooftop_utility_cluster(Vector3(780.0 + 11.0, -47.0, -2216.0), 180.0)
+	if _wants_map("course3"):
+		_add_brutalist_apartment_block(Vector3(716.0, 14.0, -210.0), Vector3(32.0, 134.0, 74.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(844.0, 18.0, -230.0), Vector3(32.0, 138.0, 74.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(655.0, 12.0, -396.0), Vector3(36.0, 152.0, 86.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(905.0, 16.0, -396.0), Vector3(36.0, 156.0, 86.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(716.0, -14.0, -730.0), Vector3(34.0, 146.0, 80.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(844.0, -10.0, -830.0), Vector3(34.0, 150.0, 80.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(648.0, 4.0, -1138.0), Vector3(38.0, 162.0, 96.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(912.0, 8.0, -1138.0), Vector3(38.0, 166.0, 96.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(712.0, -20.0, -1580.0), Vector3(36.0, 158.0, 88.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(848.0, -18.0, -1620.0), Vector3(36.0, 160.0, 88.0), -1.0)
+		_add_brutalist_apartment_block(Vector3(640.0, 8.0, -1982.0), Vector3(40.0, 178.0, 108.0), 1.0)
+		_add_brutalist_apartment_block(Vector3(920.0, 12.0, -1982.0), Vector3(40.0, 182.0, 108.0), -1.0)
+		_add_hanging_sky_beam(Vector3(780.0, 42.0, -215.0), Vector3(34.0, 4.0, 4.6), Vector3(0.0, 12.0, -5.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(736.0, 48.0, -396.0), Vector3(28.0, 3.8, 4.2), Vector3(4.0, -18.0, 7.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(824.0, 56.0, -404.0), Vector3(30.0, 4.0, 4.4), Vector3(-3.0, 16.0, -6.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(780.0, 18.0, -760.0), Vector3(38.0, 4.2, 4.8), Vector3(0.0, -9.0, 5.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(732.0, 42.0, -1138.0), Vector3(32.0, 4.0, 4.6), Vector3(5.0, 22.0, -6.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(828.0, 48.0, -1146.0), Vector3(30.0, 3.8, 4.4), Vector3(-4.0, -15.0, 8.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(780.0, 16.0, -1580.0), Vector3(40.0, 4.4, 5.0), Vector3(2.0, 11.0, -4.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(724.0, 58.0, -1982.0), Vector3(34.0, 4.2, 4.8), Vector3(4.0, -16.0, 6.0), CABLE_TOP_Y)
+		_add_hanging_sky_beam(Vector3(836.0, 64.0, -1990.0), Vector3(36.0, 4.4, 5.0), Vector3(-5.0, 14.0, -7.0), CABLE_TOP_Y)
+		_add_viaduct_suspension_cables(Vector3(780.0, -29.0, -360.0), 12.0, 8.0, CABLE_TOP_Y)
+		_add_viaduct_suspension_cables(Vector3(780.0, -29.5, -450.0), 12.0, 9.0, CABLE_TOP_Y)
+		_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1042.0), 11.0, 18.0, CABLE_TOP_Y)
+		_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1202.0), 13.0, 8.0, CABLE_TOP_Y)
+		_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1874.0), 12.0, 18.0, CABLE_TOP_Y)
+		_add_viaduct_suspension_cables(Vector3(780.0, -47.5, -2050.0), 12.0, 8.0, CABLE_TOP_Y)
+		_add_viaduct_suspension_cables(Vector3(780.0, -48.5, -2198.0), 16.0, 24.0, CABLE_TOP_Y)
+		_add_rooftop_utility_cluster(Vector3(780.0 - 11.0, -47.0, -2216.0), 0.0)
+		_add_rooftop_utility_cluster(Vector3(780.0 + 11.0, -47.0, -2216.0), 180.0)
 
 	_build_industrial_rooftop_props()
 	_build_distinct_megastructure_zones()
@@ -2711,47 +2768,46 @@ func _build_industrial_rooftop_props() -> void:
 	var bench := "res://assets/models/props/modular_street_seating/modular_street_seating_1k.gltf"
 	var chest := "res://assets/models/props/metal_tool_chest/metal_tool_chest_1k.gltf"
 
-	var sandbox_barriers: Array = [
-		[Vector3(-36.0, 0.0, 12.0), 0.0],
-		[Vector3(-12.0, 0.0, 16.0), 0.0],
-		[Vector3(12.0, 0.0, 16.0), 0.0],
-		[Vector3(36.0, 0.0, 12.0), 0.0],
-		[Vector3(-68.0, 0.0, -44.0), 90.0],
-		[Vector3(68.0, 0.0, -44.0), 90.0],
-	]
-	for idx in range(sandbox_barriers.size()):
-		var sb: Array = sandbox_barriers[idx]
-		_spawn_prop_model(barrier_a if (idx % 2 == 0) else barrier_b, sb[0], float(sb[1]), 1.65)
+	if _wants_map("sandbox"):
+		var sandbox_barriers: Array = [
+			[Vector3(-36.0, 0.0, 12.0), 0.0],
+			[Vector3(-12.0, 0.0, 16.0), 0.0],
+			[Vector3(12.0, 0.0, 16.0), 0.0],
+			[Vector3(36.0, 0.0, 12.0), 0.0],
+			[Vector3(-68.0, 0.0, -44.0), 90.0],
+			[Vector3(68.0, 0.0, -44.0), 90.0],
+		]
+		for idx in range(sandbox_barriers.size()):
+			var sb: Array = sandbox_barriers[idx]
+			_spawn_prop_model(barrier_a if (idx % 2 == 0) else barrier_b, sb[0], float(sb[1]), 1.65)
 
-	_spawn_prop_model(barrel_a, Vector3(-42.0, 0.0, 6.0), 22.0, 1.75)
-	_spawn_prop_model(barrel_b, Vector3(-40.2, 0.0, 7.5), 110.0, 1.75)
-	_spawn_prop_model(chest, Vector3(42.0, 0.0, 6.0), -35.0, 1.95)
-	_spawn_prop_model(bench, Vector3(-42.0, 0.0, -14.0), 90.0, 1.65)
-	_spawn_prop_model(bench, Vector3(42.0, 0.0, -14.0), -90.0, 1.65)
-	_spawn_prop_model(barrel_a, Vector3(41.0, 0.0, -76.0), 45.0, 1.75)
-	_spawn_prop_model(barrel_b, Vector3(-41.0, 0.0, -76.0), 140.0, 1.75)
+		_spawn_prop_model(barrel_a, Vector3(-42.0, 0.0, 6.0), 22.0, 1.75)
+		_spawn_prop_model(barrel_b, Vector3(-40.2, 0.0, 7.5), 110.0, 1.75)
+		_spawn_prop_model(chest, Vector3(42.0, 0.0, 6.0), -35.0, 1.95)
+		_spawn_prop_model(bench, Vector3(-42.0, 0.0, -14.0), 90.0, 1.65)
+		_spawn_prop_model(bench, Vector3(42.0, 0.0, -14.0), -90.0, 1.65)
+		_spawn_prop_model(barrel_a, Vector3(41.0, 0.0, -76.0), 45.0, 1.75)
+		_spawn_prop_model(barrel_b, Vector3(-41.0, 0.0, -76.0), 140.0, 1.75)
 
-	var hub_decks: Array = [
-		[Vector3(-260.0, 0.0, -114.0), 6.2],
-		[Vector3(260.0, 0.0, -114.0), 6.2],
-		[Vector3(780.0, 0.0, -116.0), 6.4],
-		[Vector3(780.0, -28.0, -474.0), 8.2],
-		[Vector3(780.0, -34.0, -1038.0), 10.5],
-		[Vector3(780.0, -34.0, -1228.0), 8.2],
-		[Vector3(780.0, -34.0, -1870.0), 11.2],
-		[Vector3(780.0, -47.0, -2196.0), 14.2],
-	]
-	for h_idx in range(hub_decks.size()):
-		var hd: Array = hub_decks[h_idx]
-		var hp: Vector3 = hd[0]
-		var hw: float = float(hd[1])
-		_spawn_prop_model(barrier_a, hp + Vector3(-hw, 0.0, -4.0), 90.0, 1.55)
-		_spawn_prop_model(barrier_b, hp + Vector3(hw, 0.0, -4.0), 90.0, 1.55)
-		_spawn_prop_model(barrel_a if (h_idx % 2 == 0) else barrel_b, hp + Vector3(-hw + 0.8, 0.0, 3.2), float(h_idx * 41), 1.75)
-		_spawn_prop_model(chest if (h_idx % 2 == 0) else bench, hp + Vector3(hw - 1.0, 0.0, 3.2), 90.0, 1.75)
-		var lamp_pos := hp + Vector3(0.0, 11.5, 0.0)
-		_spawn_prop_model(lamp, lamp_pos, 0.0, 2.2)
-		_add_cable_segment(lamp_pos + Vector3(0.0, 0.6, 0.0), Vector3(lamp_pos.x, CABLE_TOP_Y, lamp_pos.z), 0.13)
+	if _wants_map("course3"):
+		var hub_decks: Array = [
+			[Vector3(780.0, -28.0, -474.0), 8.2],
+			[Vector3(780.0, -34.0, -1038.0), 10.5],
+			[Vector3(780.0, -34.0, -1228.0), 8.2],
+			[Vector3(780.0, -34.0, -1870.0), 11.2],
+			[Vector3(780.0, -47.0, -2196.0), 14.2],
+		]
+		for h_idx in range(hub_decks.size()):
+			var hd: Array = hub_decks[h_idx]
+			var hp: Vector3 = hd[0]
+			var hw: float = float(hd[1])
+			_spawn_prop_model(barrier_a, hp + Vector3(-hw, 0.0, -4.0), 90.0, 1.55)
+			_spawn_prop_model(barrier_b, hp + Vector3(hw, 0.0, -4.0), 90.0, 1.55)
+			_spawn_prop_model(barrel_a if (h_idx % 2 == 0) else barrel_b, hp + Vector3(-hw + 0.8, 0.0, 3.2), float(h_idx * 41), 1.75)
+			_spawn_prop_model(chest if (h_idx % 2 == 0) else bench, hp + Vector3(hw - 1.0, 0.0, 3.2), 90.0, 1.75)
+			var lamp_pos := hp + Vector3(0.0, 11.5, 0.0)
+			_spawn_prop_model(lamp, lamp_pos, 0.0, 2.2)
+			_add_cable_segment(lamp_pos + Vector3(0.0, 0.6, 0.0), Vector3(lamp_pos.x, CABLE_TOP_Y, lamp_pos.z), 0.13)
 
 
 func _add_hanging_park_canopy(center: Vector3, span_x: float, span_z: float, arch_h: float, with_benches: bool = true) -> void:
@@ -2838,49 +2894,51 @@ func _build_distinct_megastructure_zones() -> void:
 	var crate_p := "res://assets/models/props/old_military_crate/old_military_crate_1k.gltf"
 	var street_lamp_p := "res://assets/models/props/street_lamp_01/street_lamp_01_1k.gltf"
 
-	_add_hanging_park_canopy(Vector3(-54.0, 0.0, -14.0), 14.0, 18.0, 7.6, false)
-	_add_hanging_park_canopy(Vector3(54.0, 0.0, -14.0), 14.0, 18.0, 7.6, false)
-	_add_rooftop_shack(Vector3(-60.0, 0.0, -46.0), 90.0)
-	_add_rooftop_shack(Vector3(60.0, 0.0, -46.0), -90.0)
-	_spawn_prop_model(street_lamp_p, Vector3(-44.0, 0.0, 4.0), 90.0, 1.05)
-	_spawn_prop_model(street_lamp_p, Vector3(44.0, 0.0, 4.0), -90.0, 1.05)
-	_spawn_prop_model(crate_p, Vector3(-39.0, 0.0, 11.0), 18.0, 1.25)
-	_spawn_prop_model(tank_p, Vector3(39.0, 0.0, 11.0), -25.0, 1.20)
-	_scatter_grass_on_rect(Vector3(0.0, 0.0, -44.0), 140.0, 120.0, 0.24, true, 101)
-	for si in range(6):
-		var sx_s := -62.0 if (si < 3) else 62.0
-		var sz_s := -2.0 - float(si % 3) * 34.0
-		_add_bush(si % 3, Vector3(sx_s, 0.0, sz_s), float(si * 67), 1.05 + float(si % 2) * 0.20)
+	if _wants_map("sandbox"):
+		_add_hanging_park_canopy(Vector3(-54.0, 0.0, -14.0), 14.0, 18.0, 7.6, false)
+		_add_hanging_park_canopy(Vector3(54.0, 0.0, -14.0), 14.0, 18.0, 7.6, false)
+		_add_rooftop_shack(Vector3(-60.0, 0.0, -46.0), 90.0)
+		_add_rooftop_shack(Vector3(60.0, 0.0, -46.0), -90.0)
+		_spawn_prop_model(street_lamp_p, Vector3(-44.0, 0.0, 4.0), 90.0, 1.05)
+		_spawn_prop_model(street_lamp_p, Vector3(44.0, 0.0, 4.0), -90.0, 1.05)
+		_spawn_prop_model(crate_p, Vector3(-39.0, 0.0, 11.0), 18.0, 1.25)
+		_spawn_prop_model(tank_p, Vector3(39.0, 0.0, 11.0), -25.0, 1.20)
+		_scatter_grass_on_rect(Vector3(0.0, 0.0, -44.0), 140.0, 120.0, 0.24, true, 101)
+		for si in range(6):
+			var sx_s := -62.0 if (si < 3) else 62.0
+			var sz_s := -2.0 - float(si % 3) * 34.0
+			_add_bush(si % 3, Vector3(sx_s, 0.0, sz_s), float(si * 67), 1.05 + float(si % 2) * 0.20)
 
-	_add_hanging_park_canopy(Vector3(780.0, 3.3, -396.0), 15.0, 15.0, 7.2, true)
-	_add_brutalist_bio_planter(Vector3(780.0 - 38.0, -25.0, -369.0), Vector3(7.0, 0.75, 6.5), false, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 + 38.0, -21.0, -369.0), Vector3(7.0, 0.75, 6.5), false, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 - 40.0, -18.0, -430.0), Vector3(7.5, 0.75, 6.5), true, 4, false)
-	_add_brutalist_bio_planter(Vector3(780.0 + 40.0, -14.0, -430.0), Vector3(7.5, 0.75, 6.5), true, 4, false)
-	_spawn_prop_model(plan2_p, Vector3(780.0 - 9.5, -27.5, -354.0), 0.0, 1.25)
-	_spawn_prop_model(plan2_p, Vector3(780.0 + 9.5, -27.5, -354.0), 0.0, 1.25)
-	_add_park_leaf_emitter(Vector3(780.0, -8.0, -396.0), Vector3(44.0, 14.0, 42.0))
+	if _wants_map("course3"):
+		_add_hanging_park_canopy(Vector3(780.0, 3.3, -396.0), 15.0, 15.0, 7.2, true)
+		_add_brutalist_bio_planter(Vector3(780.0 - 38.0, -25.0, -369.0), Vector3(7.0, 0.75, 6.5), false, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 + 38.0, -21.0, -369.0), Vector3(7.0, 0.75, 6.5), false, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 - 40.0, -18.0, -430.0), Vector3(7.5, 0.75, 6.5), true, 4, false)
+		_add_brutalist_bio_planter(Vector3(780.0 + 40.0, -14.0, -430.0), Vector3(7.5, 0.75, 6.5), true, 4, false)
+		_spawn_prop_model(plan2_p, Vector3(780.0 - 9.5, -27.5, -354.0), 0.0, 1.25)
+		_spawn_prop_model(plan2_p, Vector3(780.0 + 9.5, -27.5, -354.0), 0.0, 1.25)
+		_add_park_leaf_emitter(Vector3(780.0, -8.0, -396.0), Vector3(44.0, 14.0, 42.0))
 
-	for sx: float in [-1.0, 1.0]:
-		var wx := 780.0 + sx * 86.2
-		_add_visual_box(Vector3(wx, -18.0, -1124.0), Vector3(2.8, 72.0, 2.8), _mat_rust_steel)
-		_add_visual_box(Vector3(wx, -18.0, -1152.0), Vector3(2.8, 72.0, 2.8), _mat_rust_steel)
-		_spawn_prop_model(cable_p, Vector3(780.0 + sx * 80.0, -23.0, -1138.0), 0.0, 1.6)
-		_spawn_prop_model(ladder_p, Vector3(780.0 + sx * 86.4, -23.0, -1138.0), -90.0 if sx > 0.0 else 90.0, 1.35)
-		_add_visual_box(Vector3(780.0 + sx * 18.0, -56.0, -1138.0), Vector3(3.2, 48.0, 3.2), _mat_rust_corrugated)
+		for sx: float in [-1.0, 1.0]:
+			var wx := 780.0 + sx * 86.2
+			_add_visual_box(Vector3(wx, -18.0, -1124.0), Vector3(2.8, 72.0, 2.8), _mat_rust_steel)
+			_add_visual_box(Vector3(wx, -18.0, -1152.0), Vector3(2.8, 72.0, 2.8), _mat_rust_steel)
+			_spawn_prop_model(cable_p, Vector3(780.0 + sx * 80.0, -23.0, -1138.0), 0.0, 1.6)
+			_spawn_prop_model(ladder_p, Vector3(780.0 + sx * 86.4, -23.0, -1138.0), -90.0 if sx > 0.0 else 90.0, 1.35)
+			_add_visual_box(Vector3(780.0 + sx * 18.0, -56.0, -1138.0), Vector3(3.2, 48.0, 3.2), _mat_rust_corrugated)
 
-	_add_hanging_park_canopy(Vector3(780.0, 12.0, -1982.0), 18.0, 18.0, 8.0, true)
-	_add_brutalist_bio_planter(Vector3(780.0, 12.0, -1982.0), Vector3(8.5, 0.85, 8.5), true, 5, false)
-	_add_rooftop_radio_mast(Vector3(780.0 - 36.0, 3.0, -1960.0), 26.0)
-	_add_rooftop_radio_mast(Vector3(780.0 + 36.0, 3.0, -1960.0), 26.0)
-	_add_rooftop_radio_mast(Vector3(780.0 - 36.0, 3.0, -2014.0), 30.0)
-	_add_rooftop_radio_mast(Vector3(780.0 + 36.0, 3.0, -2014.0), 30.0)
-	for sx: float in [-1.0, 1.0]:
-		_spawn_prop_model(cable_p, Vector3(780.0 + sx * 91.0, -17.0, -2008.0), 90.0, 1.65)
+		_add_hanging_park_canopy(Vector3(780.0, 12.0, -1982.0), 18.0, 18.0, 8.0, true)
+		_add_brutalist_bio_planter(Vector3(780.0, 12.0, -1982.0), Vector3(8.5, 0.85, 8.5), true, 5, false)
+		_add_rooftop_radio_mast(Vector3(780.0 - 36.0, 3.0, -1960.0), 26.0)
+		_add_rooftop_radio_mast(Vector3(780.0 + 36.0, 3.0, -1960.0), 26.0)
+		_add_rooftop_radio_mast(Vector3(780.0 - 36.0, 3.0, -2014.0), 30.0)
+		_add_rooftop_radio_mast(Vector3(780.0 + 36.0, 3.0, -2014.0), 30.0)
+		for sx: float in [-1.0, 1.0]:
+			_spawn_prop_model(cable_p, Vector3(780.0 + sx * 91.0, -17.0, -2008.0), 90.0, 1.65)
 
-	_add_hanging_park_canopy(Vector3(780.0, -47.0, -2198.0), 28.0, 32.0, 9.5, true)
-	_spawn_prop_model(bin_p, Vector3(780.0 - 12.0, -47.0, -2186.0), 15.0, 1.15)
-	_spawn_prop_model(bin_p, Vector3(780.0 + 12.0, -47.0, -2186.0), -20.0, 1.15)
+		_add_hanging_park_canopy(Vector3(780.0, -47.0, -2198.0), 28.0, 32.0, 9.5, true)
+		_spawn_prop_model(bin_p, Vector3(780.0 - 12.0, -47.0, -2186.0), 15.0, 1.15)
+		_spawn_prop_model(bin_p, Vector3(780.0 + 12.0, -47.0, -2186.0), -20.0, 1.15)
 
 
 func _organic_moss_value(wx: float, wz: float) -> float:
@@ -3898,6 +3956,99 @@ func _add_bounce_pad(
 		area.add_child(col)
 
 
+func _build_course_starting_room(x0: float, course_id: int) -> void:
+	var room := Node3D.new()
+	room.name = "StartingRoom_%d" % course_id
+	_current_parent.add_child(room)
+
+	var accent_mat: Material = _mat_moss_brick if course_id == 1 else (_mat_blue_metal if course_id == 2 else _mat_rust_corrugated)
+	var warm_col: Color = Color(1.0, 0.78, 0.48) if course_id == 1 else (Color(0.95, 0.80, 0.56) if course_id == 2 else Color(1.0, 0.68, 0.38))
+
+	_add_box(Vector3(x0, -1.5, -108.0), Vector3(14.0, 3.0, 18.0), _mat_concrete, Vector3.ZERO, room)
+	var pier_h := maxf(-3.0 - ABYSS_Y, 60.0)
+	_add_solid_prop_box(Vector3(x0, -3.0 - pier_h * 0.5, -108.0), Vector3(11.5, pier_h, 15.5), _mat_cracked_wall, Vector3.ZERO, room)
+	_add_visual_box(Vector3(x0, 0.04, -107.4), Vector3(6.6, 0.06, 11.4), _mat_park_paving, room)
+	_add_visual_box(Vector3(x0, 0.04, -116.0), Vector3(8.9, 0.06, 1.2), _mat_rust_steel, room)
+
+	_add_box(Vector3(x0, 6.0, -107.18), Vector3(14.6, 1.0, 16.16), _mat_dark_concrete, Vector3.ZERO, room)
+	for rib_z: float in [-113.2, -109.2, -105.2, -101.4]:
+		_add_visual_box(Vector3(x0, 5.28, rib_z), Vector3(12.6, 0.34, 0.44), _mat_megastructure, room)
+
+	_add_box(Vector3(x0, 2.75, -99.5), Vector3(14.6, 5.5, 0.8), _mat_dark_concrete, Vector3.ZERO, room)
+	_add_visual_box(Vector3(x0, 2.55, -100.02), Vector3(9.6, 3.6, 0.18), accent_mat, room)
+	_add_visual_box(Vector3(x0, 0.58, -100.18), Vector3(12.4, 0.32, 0.14), _mat_megastructure, room)
+	_add_visual_box(Vector3(x0, 4.52, -100.18), Vector3(12.4, 0.28, 0.14), _mat_megastructure, room)
+
+	for sx: float in [-1.0, 1.0]:
+		var wx := x0 + sx * 6.75
+		_add_box(Vector3(wx, 0.72, -107.65), Vector3(0.74, 1.44, 15.5), _mat_dark_concrete, Vector3.ZERO, room)
+		_add_box(Vector3(wx, 4.53, -107.65), Vector3(0.74, 1.94, 15.5), _mat_dark_concrete, Vector3.ZERO, room)
+		_add_visual_box(Vector3(wx - sx * 0.20, 1.51, -107.65), Vector3(0.56, 0.14, 15.3), _mat_rust_steel, room)
+		_add_visual_box(Vector3(wx - sx * 0.20, 3.49, -107.65), Vector3(0.56, 0.14, 15.3), _mat_rust_steel, room)
+		for mz: float in [-114.4, -110.1, -105.8, -101.5]:
+			_add_box(Vector3(wx, 2.50, mz), Vector3(0.78, 1.84, 0.54), _mat_megastructure, Vector3.ZERO, room)
+
+	_add_box(Vector3(x0 - 6.12, 2.75, -115.65), Vector3(0.52, 5.5, 0.85), _mat_dark_concrete, Vector3.ZERO, room)
+	_add_box(Vector3(x0 + 6.12, 2.75, -115.65), Vector3(0.52, 5.5, 0.85), _mat_dark_concrete, Vector3.ZERO, room)
+	_add_box(Vector3(x0, 9.5, -116.0), Vector3(13.2, 5.4, 2.2), _mat_dark_concrete, Vector3.ZERO, room)
+	_add_visual_box(Vector3(x0, 5.65, -117.0), Vector3(10.6, 0.42, 0.45), _mat_rust_steel, room)
+
+	for sx: float in [-1.0, 1.0]:
+		for cz: float in [-114.5, -100.5]:
+			_add_cable_segment(Vector3(x0 + sx * 6.4, 6.4, cz), Vector3(x0 + sx * 6.4, CABLE_TOP_Y, cz), 0.12)
+
+	var lamp_hang := "res://assets/models/props/hanging_industrial_lamp/hanging_industrial_lamp_1k.gltf"
+	var lamp_wall := "res://assets/models/props/industrial_wall_lamp/industrial_wall_lamp_1k.gltf"
+	var bench_p := "res://assets/models/props/painted_wooden_bench/painted_wooden_bench_1k.gltf"
+	var crate_p := "res://assets/models/props/old_military_crate/old_military_crate_1k.gltf"
+	var chest_p := "res://assets/models/props/metal_tool_chest/metal_tool_chest_1k.gltf"
+	var gen_p := "res://assets/models/props/portable_generator/portable_generator_1k.gltf"
+	var barrel_p := "res://assets/models/props/Barrel_01/Barrel_01_1k.gltf"
+	var plan1_p := "res://assets/models/props/planter_box_01/planter_box_01_1k.gltf"
+	var plan2_p := "res://assets/models/props/planter_box_02/planter_box_02_1k.gltf"
+	var bin_p := "res://assets/models/props/metal_trash_can/metal_trash_can_1k.gltf"
+	var fern_p := "res://assets/models/foliage/fern_02/fern_02_1k.gltf"
+	var shrub_p := "res://assets/models/foliage/shrub_02/shrub_02_1k.gltf"
+
+	_spawn_prop_model(lamp_hang, Vector3(x0, 5.42, -103.5), 0.0, 1.0, room)
+	_spawn_prop_model(lamp_hang, Vector3(x0, 5.42, -110.8), 0.0, 1.0, room)
+	_spawn_prop_model(lamp_wall, Vector3(x0 - 6.22, 3.85, -107.6), 90.0, 1.25, room)
+	_spawn_prop_model(lamp_wall, Vector3(x0 + 6.22, 3.85, -107.6), -90.0, 1.25, room)
+	_spawn_prop_model(lamp_wall, Vector3(x0 - 2.8, 3.65, -100.18), 0.0, 1.25, room)
+	_spawn_prop_model(lamp_wall, Vector3(x0 + 2.8, 3.65, -100.18), 0.0, 1.25, room)
+
+	_spawn_prop_model(bench_p, Vector3(x0 - 5.55, 0.0, -107.6), 90.0, 1.18, room)
+	_spawn_prop_model(plan1_p, Vector3(x0 - 5.45, 0.0, -102.2), 0.0, 1.15, room)
+	_spawn_foliage_prop(fern_p, Vector3(x0 - 5.45, 0.58, -102.2), 35.0, 1.35, Color(0.20, 0.27, 0.17))
+	_spawn_prop_model(bin_p, Vector3(x0 - 5.55, 0.0, -112.0), 25.0, 1.15, room)
+
+	_spawn_prop_model(crate_p, Vector3(x0 + 5.45, 0.0, -103.0), -18.0, 1.25, room)
+	_spawn_prop_model(chest_p, Vector3(x0 + 5.55, 0.0, -107.4), -90.0, 1.35, room)
+	_spawn_prop_model(gen_p if course_id != 1 else barrel_p, Vector3(x0 + 5.45, 0.0, -111.5), -110.0, 1.20, room)
+	_spawn_prop_model(plan2_p, Vector3(x0 + 4.95, 0.0, -100.8), 180.0, 1.10, room)
+	_spawn_foliage_prop(shrub_p, Vector3(x0 + 4.95, 0.52, -100.8), 120.0, 0.95, Color(0.18, 0.24, 0.16))
+
+	var main_light := OmniLight3D.new()
+	main_light.name = "WarmRoomLight"
+	main_light.position = Vector3(x0, 4.35, -106.8)
+	main_light.light_color = warm_col
+	main_light.light_energy = 2.15
+	main_light.omni_range = 17.5
+	main_light.omni_attenuation = 1.25
+	main_light.shadow_enabled = false
+	room.add_child(main_light)
+
+	var back_light := OmniLight3D.new()
+	back_light.name = "WarmBackLight"
+	back_light.position = Vector3(x0, 3.25, -101.4)
+	back_light.light_color = warm_col.lerp(Color(1.0, 0.62, 0.30), 0.35)
+	back_light.light_energy = 1.15
+	back_light.omni_range = 11.0
+	back_light.omni_attenuation = 1.4
+	back_light.shadow_enabled = false
+	room.add_child(back_light)
+
+
 func _add_checkpoint_arch(
 	floor_center: Vector3,
 	width: float,
@@ -3927,7 +4078,7 @@ func _add_checkpoint_arch(
 	area.set(&"course_title", course_title)
 	area.set(&"is_start_gate", is_start)
 	area.set(&"is_finish_gate", is_finish)
-	area.set(&"respawn_offset", Vector3(0.0, 1.4, 1.5))
+	area.set(&"respawn_offset", Vector3(0.0, 1.4, -2.6 if is_start else 1.5))
 	area.set(&"respawn_yaw_deg", yaw_deg)
 	_current_parent.add_child(area)
 
@@ -3938,13 +4089,58 @@ func _add_checkpoint_arch(
 	var lintel := _add_box(Vector3(0.0, height + 0.67, 0.0), Vector3(width + 2.7, 1.3, 1.38), mat, Vector3.ZERO, area)
 	lintel.name = "Lintel"
 
+	if is_start:
+		var shutter_h := height + 0.1
+		var closed_y := shutter_h * 0.5
+		var open_y := height + shutter_h * 0.5 + 0.65
+		area.set(&"shutter_open_y", open_y)
+		area.set(&"shutter_closed_y", closed_y)
+
+		var shutter := StaticBody3D.new()
+		shutter.name = "BlastShutter"
+		shutter.collision_layer = 1
+		shutter.collision_mask = 0
+		shutter.position = Vector3(0.0, open_y, 0.0)
+		area.add_child(shutter)
+
+		var smesh := MeshInstance3D.new()
+		var sbox := BoxMesh.new()
+		sbox.size = Vector3(width + 0.35, shutter_h, 0.62)
+		smesh.mesh = sbox
+		smesh.material_override = _mat_rust_steel
+		shutter.add_child(smesh)
+
+		for rib_i in range(4):
+			var ry := -shutter_h * 0.36 + float(rib_i) * (shutter_h * 0.24)
+			var rib_mi := MeshInstance3D.new()
+			var rib_bm := BoxMesh.new()
+			rib_bm.size = Vector3(width + 0.45, 0.26, 0.78)
+			rib_mi.mesh = rib_bm
+			rib_mi.material_override = _mat_dark_concrete
+			rib_mi.position = Vector3(0.0, ry, 0.0)
+			shutter.add_child(rib_mi)
+
+		var lip_mi := MeshInstance3D.new()
+		var lip_bm := BoxMesh.new()
+		lip_bm.size = Vector3(width + 0.44, 0.42, 0.78)
+		lip_mi.mesh = lip_bm
+		lip_mi.material_override = _mat_slide_hazard
+		lip_mi.position = Vector3(0.0, -shutter_h * 0.5 + 0.27, 0.0)
+		shutter.add_child(lip_mi)
+
+		var scol := CollisionShape3D.new()
+		var sshape := BoxShape3D.new()
+		sshape.size = Vector3(width + 0.35, shutter_h, 0.72)
+		scol.shape = sshape
+		shutter.add_child(scol)
+
 	if not Engine.is_editor_hint() or _is_baking:
 		var col := CollisionShape3D.new()
 		col.name = "TriggerShape"
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(width, height, 3.0)
+		shape.size = Vector3(width + 2.0, height, 2.2 if is_start else 3.0)
 		col.shape = shape
-		col.position = Vector3(0.0, height * 0.5, 0.0)
+		col.position = Vector3(0.0, height * 0.5, -1.8 if is_start else 0.0)
 		area.add_child(col)
 
 

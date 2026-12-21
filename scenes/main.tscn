@@ -7,6 +7,7 @@
 [ext_resource type="Script" uid="uid://c0bdbebpyk3o6" path="res://scripts/hud.gd" id="5_hud"]
 [ext_resource type="Script" uid="uid://cruamsmphhct5" path="res://scripts/kinetic_audio.gd" id="6_audio"]
 [ext_resource type="Script" uid="uid://dmloqw2snkutr" path="res://scripts/dev_console.gd" id="7_console"]
+[ext_resource type="Script" path="res://scripts/pause_menu.gd" id="8_pause"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_brutalist"]
 sky_top_color = Color(0.56, 0.59, 0.62, 1)
@@ -113,6 +114,11 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("5_hud")
 player_path = NodePath("../../Player")
+
+[node name="PauseMenu" type="CanvasLayer" parent="."]
+layer = 8
+script = ExtResource("8_pause")
+player_path = NodePath("../Player")
 
 [node name="DevConsole" type="CanvasLayer" parent="." unique_id=1849203112]
 layer = 10

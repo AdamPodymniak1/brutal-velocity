@@ -28,6 +28,14 @@ var _last_finish_is_best: bool = false
 var _pickup_anims: Array[Dictionary] = []
 var _hp_ghost: float = 100.0
 var _hud_clock: float = 0.0
+var _loc_banner_title: String = ""
+var _loc_banner_sector: String = ""
+var _loc_banner_elapsed: float = 99.0
+var _loc_banner_duration: float = 3.5
+var _loc_banner_origin: Vector3 = Vector3.ZERO
+var _loc_banner_dismiss_dist: float = 54.0
+var _loc_banner_fading_out: bool = false
+var _loc_banner_fade_t: float = 0.0
 
 const COL_BG := Color(0.08, 0.09, 0.10, 0.74)
 const COL_HEAVY := Color(0.72, 0.68, 0.60, 0.94)
@@ -167,6 +175,18 @@ func _on_kinetic_event(label: String, bonus: float, _intensity: float, _pos: Vec
 		_event_color = COL_FLOW
 
 
+func show_location_banner(title: String, sector: String, origin_pos: Vector3) -> void:
+	_loc_banner_title = title.to_upper()
+	_loc_banner_sector = sector.to_upper()
+	_loc_banner_elapsed = 0.0
+	_loc_banner_duration = 3.4
+	_loc_banner_origin = origin_pos
+	_loc_banner_dismiss_dist = 54.0
+	_loc_banner_fading_out = false
+	_loc_banner_fade_t = 0.0
+	queue_redraw()
+
+
 func _on_course_finished(final_time: float, peak_spd: float, max_ch: int) -> void:
 	_last_finish_time = final_time
 	_last_finish_peak = peak_spd
@@ -187,6 +207,17 @@ func _process(delta: float) -> void:
 		_event_timer = maxf(0.0, _event_timer - real_dt)
 	if _finish_banner_timer > 0.0:
 		_finish_banner_timer = maxf(0.0, _finish_banner_timer - real_dt)
+	if _loc_banner_elapsed < _loc_banner_duration:
+		_loc_banner_elapsed += real_dt
+		if _player != null and not _loc_banner_fading_out and _loc_banner_elapsed > 0.65:
+			var dist_from_start := _player.global_position.distance_to(_loc_banner_origin)
+			if dist_from_start >= _loc_banner_dismiss_dist:
+				_loc_banner_fading_out = true
+				_loc_banner_fade_t = 0.0
+		if _loc_banner_fading_out:
+			_loc_banner_fade_t += real_dt / 0.42
+			if _loc_banner_fade_t >= 1.0:
+				_loc_banner_elapsed = _loc_banner_duration + 1.0
 	var i := _pickup_anims.size() - 1
 	while i >= 0:
 		var item: Dictionary = _pickup_anims[i]
@@ -278,10 +309,13 @@ func _draw() -> void:
 	_draw_top_right_course(sz)
 	_draw_speed_graph(sz)
 
+	if _loc_banner_elapsed < _loc_banner_duration:
+		_draw_location_banner(sz, center)
+
 	if _finish_banner_timer > 0.0:
 		_draw_finish_banner(center)
 
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open and not get_tree().paused:
 		_draw_mouse_paused_hint(center)
 
 
@@ -435,11 +469,54 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	_draw_minimal_echo_marker()
 	_draw_minimal_timer(sz)
 
+	if _loc_banner_elapsed < _loc_banner_duration:
+		_draw_location_banner(sz, center)
+
 	if _finish_banner_timer > 0.0:
 		_draw_minimal_finish_banner(center)
 
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open and not get_tree().paused:
 		_draw_minimal_paused_hint(center)
+
+
+func _draw_location_banner(sz: Vector2, center: Vector2) -> void:
+	if _loc_banner_title.is_empty():
+		return
+	var t := _loc_banner_elapsed
+	var in_t := clampf(t / 0.14, 0.0, 1.0)
+	var out_alpha := 1.0
+	if _loc_banner_fading_out:
+		out_alpha = clampf(1.0 - _loc_banner_fade_t, 0.0, 1.0)
+	elif t > _loc_banner_duration - 0.65:
+		out_alpha = clampf((_loc_banner_duration - t) / 0.65, 0.0, 1.0)
+	var alpha := in_t * out_alpha
+	if alpha <= 0.01:
+		return
+
+	var punch := 1.0 - ease(clampf(t / 0.24, 0.0, 1.0), 0.35)
+	var has_sector := not _loc_banner_sector.is_empty()
+	var band_y := floorf(sz.y * 0.20 / 2.0) * 2.0
+	var band_h := 112.0 if has_sector else 92.0
+	var bar_w := roundf(lerpf(sz.x * 0.14, minf(sz.x * 0.62, 640.0), clampf(t / 0.22, 0.0, 1.0)) / 2.0) * 2.0
+	var bx := floorf((center.x - bar_w * 0.5) / 2.0) * 2.0
+
+	draw_rect(Rect2(bx, band_y, bar_w, band_h), Color(0.04, 0.045, 0.05, 0.68 * alpha), true)
+	draw_rect(Rect2(bx, band_y, bar_w, 4.0), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.92 * alpha), true)
+	draw_rect(Rect2(bx, band_y + band_h - 4.0, bar_w, 4.0), Color(MIN_BORDER.r, MIN_BORDER.g, MIN_BORDER.b, 0.72 * alpha), true)
+
+	var flash_a := punch * 0.35 * out_alpha
+	if flash_a > 0.01:
+		draw_rect(Rect2(bx, band_y + 4.0, bar_w, band_h - 8.0), Color(0.92, 0.86, 0.72, flash_a), true)
+
+	var f_title := _font_display if minimal_ui else _font
+	var f_sub := _font_mono if minimal_ui else _font
+	if has_sector:
+		_draw_px_text(f_sub, Vector2(bx, band_y + 30.0), _loc_banner_sector, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 14, Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.95 * alpha))
+
+	var title_sz := 44 if sz.x >= 1200.0 else 32
+	var jitter_y := roundf((punch * 4.0) / 2.0) * 2.0
+	var title_y := (band_y + 82.0) if has_sector else (band_y + 62.0)
+	_draw_px_text(f_title, Vector2(bx, title_y + jitter_y), _loc_banner_title, HORIZONTAL_ALIGNMENT_CENTER, bar_w, title_sz, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.98 * alpha))
 
 
 func _draw_minimal_crosshair_and_arc(center: Vector2) -> void:

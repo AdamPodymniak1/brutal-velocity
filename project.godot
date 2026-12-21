@@ -16,14 +16,19 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="Brutal Velocity"
 config/description="Fluid brutalist 3D parkour movement prototype with heavy-to-flow acceleration, slope sliding, speed-capped wall running, momentum bouncing, and kinetic shaders."
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
+
+[autoload]
+
+GameSettings="*res://scripts/game_settings.gd"
 
 [display]
 
 window/size/viewport_width=1600
 window/size/viewport_height=900
+window/size/mode=3
 
 [editor_plugins]
 

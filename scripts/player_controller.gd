@@ -188,6 +188,9 @@ var current_checkpoint: int = -1
 var total_checkpoints: int = 1
 var course_peak_speed: float = 0.0
 var course_max_chain: int = 0
+var single_map_mode: bool = false
+var _ghost_samples: PackedFloat32Array = PackedFloat32Array()
+var _ghost_sample_accum: float = 0.0
 
 var perks: Array[Dictionary] = []
 var active_perk_index: int = 0
@@ -385,6 +388,9 @@ func _ready() -> void:
 	_setup_kinetic_particles()
 	_setup_psx_camera_pass()
 	_load_permanent_unlocks()
+	mouse_sensitivity = GameSettings.mouse_sensitivity
+	for cid: int in [1, 2, 3]:
+		course_best_times[cid] = GameSettings.get_best_time(cid)
 
 
 func _load_permanent_unlocks() -> void:
@@ -1056,20 +1062,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cycle_active_perk(1)
 	elif event.is_action_pressed("melee_kick"):
 		_trigger_melee_kick()
-	elif event.is_action_pressed("ui_cancel"):
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		else:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed("restart"):
 		respawn_at_active()
-	elif event.is_action_pressed("warp_sandbox"):
+	elif event.is_action_pressed("warp_sandbox") and not single_map_mode:
 		teleport_to_sandbox()
-	elif event.is_action_pressed("warp_course"):
+	elif event.is_action_pressed("warp_course") and not single_map_mode:
 		teleport_to_course(1)
-	elif event.is_action_pressed("warp_course_2"):
+	elif event.is_action_pressed("warp_course_2") and not single_map_mode:
 		teleport_to_course(2)
-	elif event.is_action_pressed("warp_course_3"):
+	elif event.is_action_pressed("warp_course_3") and not single_map_mode:
 		teleport_to_course(3)
 
 
@@ -1180,6 +1181,14 @@ func _physics_process(delta: float) -> void:
 
 	if course_active:
 		course_timer += delta
+		_ghost_sample_accum += delta
+		if _ghost_sample_accum >= 0.04:
+			_ghost_sample_accum -= 0.04
+			_ghost_samples.append(course_timer)
+			_ghost_samples.append(global_position.x)
+			_ghost_samples.append(global_position.y)
+			_ghost_samples.append(global_position.z)
+			_ghost_samples.append(rotation.y)
 
 	if _slide_boost_cd > 0.0:
 		_slide_boost_cd = max(0.0, _slide_boost_cd - move_dt)
@@ -2577,9 +2586,17 @@ func notify_checkpoint(
 			if is_instance_valid(eproj):
 				eproj.queue_free()
 		active_course_id = course_id
-		course_best_time = course_best_times.get(course_id, -1.0)
+		course_best_time = GameSettings.get_best_time(course_id)
+		course_best_times[course_id] = course_best_time
 		course_active = true
 		course_timer = 0.0
+		_ghost_samples.clear()
+		_ghost_sample_accum = 0.0
+		_ghost_samples.append(0.0)
+		_ghost_samples.append(global_position.x)
+		_ghost_samples.append(global_position.y)
+		_ghost_samples.append(global_position.z)
+		_ghost_samples.append(rotation.y)
 		current_checkpoint = 0
 		peak_speed = horiz_speed
 		max_bounce_chain = bounce_chain
@@ -2591,13 +2608,24 @@ func notify_checkpoint(
 		current_zone = course_title
 		zone_changed.emit(current_zone)
 		course_started.emit()
+		_shake_trauma = maxf(_shake_trauma, 0.36)
+		var minfo := GameSettings.get_map_info_by_course_id(course_id)
+		var loc_title := String(minfo.get("location_title", course_title))
+		var loc_sector := String(minfo.get("sector_tag", ""))
+		if KineticHUD.instance != null and is_instance_valid(KineticHUD.instance):
+			KineticHUD.instance.show_location_banner(loc_title, loc_sector, global_position)
+		KineticAudio.play_title_baaam()
 		_trigger_kinetic_feedback(course_title + " START", 0.0, 0.55)
 	elif is_finish:
 		if course_active and active_course_id == course_id:
 			course_active = false
-			var prev_best: float = course_best_times.get(course_id, -1.0)
-			if prev_best < 0.0 or course_timer < prev_best:
-				course_best_times[course_id] = course_timer
+			_ghost_samples.append(course_timer)
+			_ghost_samples.append(global_position.x)
+			_ghost_samples.append(global_position.y)
+			_ghost_samples.append(global_position.z)
+			_ghost_samples.append(rotation.y)
+			GameSettings.submit_course_time(course_id, course_timer, _ghost_samples)
+			course_best_times[course_id] = GameSettings.get_best_time(course_id)
 			course_best_time = course_best_times[course_id]
 			course_finished.emit(course_timer, course_peak_speed, course_max_chain)
 			_trigger_kinetic_feedback("COURSE COMPLETE!", 0.0, 1.0)
@@ -2660,7 +2688,7 @@ func respawn_at_active() -> void:
 	_recent_horiz_timer = 0.0
 	_speed_window_a = 0.0
 	_speed_window_b = 0.0
-	if not course_active or current_checkpoint <= 0:
+	if not course_active:
 		peak_speed = 0.0
 		max_bounce_chain = 0
 		course_timer = 0.0

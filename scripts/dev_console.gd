@@ -13,6 +13,7 @@ var _chip_flow: HFlowContainer
 var _chip_scroll: ScrollContainer
 var _history: Array[String] = []
 var _history_idx: int = -1
+var _map_mode: String = "all"
 
 const LOCATIONS: Array[Dictionary] = [
 	{"id": "sandbox_spawn", "label": "Sandbox: Spawn Plaza", "pos": Vector3(0.0, 1.3, 8.0), "yaw": 0.0, "course": false},
@@ -22,7 +23,7 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "sandbox_rails", "label": "Sandbox: Lane 3 Rails & Grapple", "pos": Vector3(54.0, 1.3, -6.0), "yaw": 0.0, "course": false},
 	{"id": "sandbox_wallcap", "label": "Sandbox: Lane 4 Wall-Run Cap", "pos": Vector3(-24.0, 1.3, -6.0), "yaw": 0.0, "course": false},
 	{"id": "sandbox_wallkick", "label": "Sandbox: Lane 5 Wall-Kick Corridor", "pos": Vector3(-50.0, 1.3, -6.0), "yaw": 0.0, "course": false},
-	{"id": "c1_start", "label": "Course 1: Start Gate", "pos": Vector3(-260.0, 1.3, -112.0), "yaw": 0.0, "course": true},
+	{"id": "c1_start", "label": "Course 1: Start Room", "pos": Vector3(-260.0, 1.3, -106.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch2_dam", "label": "Course 1 Ch 2: Under-Dam Dive", "pos": Vector3(-260.0, -17.5, -366.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch2_ricochet", "label": "Course 1 Ch 2: Pinball Ricochet", "pos": Vector3(-304.0, -27.2, -472.0), "yaw": 90.0, "course": true},
 	{"id": "c1_ch3_rails", "label": "Course 1 Ch 3: Broken Railways", "pos": Vector3(-422.0, -28.2, -506.0), "yaw": 0.0, "course": true},
@@ -37,7 +38,7 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "c1_ch11_tower", "label": "Course 1 Ch 11: Vertical Slam-Tower", "pos": Vector3(-608.0, -124.7, -2324.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch12_slalom", "label": "Course 1 Ch 12: Rail-Slalom Skyway", "pos": Vector3(-502.0, -133.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
 	{"id": "c1_finish", "label": "Course 1: Finish Monument", "pos": Vector3(-154.0, -123.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
-	{"id": "c2_start", "label": "Course 2: Start Gate (Overclock Citadel)", "pos": Vector3(260.0, 1.3, -112.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_start", "label": "Course 2: Start Room (Overclock Citadel)", "pos": Vector3(260.0, 1.3, -106.0), "yaw": 0.0, "course": true, "cid": 2},
 	{"id": "c2_ch2_helix", "label": "Course 2 Ch 2: Helix Rail & Side-Dash", "pos": Vector3(260.0, -25.2, -370.0), "yaw": 0.0, "course": true, "cid": 2},
 	{"id": "c2_ch3_cascade", "label": "Course 2 Ch 3: Aerial Bounce Cascade", "pos": Vector3(304.0, -36.2, -568.0), "yaw": -90.0, "course": true, "cid": 2},
 	{"id": "c2_ch4_meteor", "label": "Course 2 Ch 4: Open-Air Meteor Anvil", "pos": Vector3(446.0, -37.7, -606.0), "yaw": 0.0, "course": true, "cid": 2},
@@ -51,7 +52,7 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "c2_cp3_recoil", "label": "Course 2: CP 3 / Ch 12 Recoil Canyon", "pos": Vector3(140.0, -54.7, -2045.0), "yaw": 0.0, "course": true, "cid": 2},
 	{"id": "c2_ch13_finale", "label": "Course 2 Ch 13: Grand Quantum Gauntlet", "pos": Vector3(184.0, -58.7, -2434.0), "yaw": -90.0, "course": true, "cid": 2},
 	{"id": "c2_finish", "label": "Course 2: Grand Finish Monument", "pos": Vector3(266.0, -47.7, -2608.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c3_start", "label": "Course 3: Start Gate (Killbox Corridor)", "pos": Vector3(780.0, 1.3, -112.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_start", "label": "Course 3: Start Room (Killbox Corridor)", "pos": Vector3(780.0, 1.3, -106.0), "yaw": 0.0, "course": true, "cid": 3},
 	{"id": "c3_arena1", "label": "Course 3: Arena 1 (Suspended Orbital)", "pos": Vector3(780.0, -17.7, -323.0), "yaw": 0.0, "course": true, "cid": 3},
 	{"id": "c3_cp1_track2", "label": "Course 3: CP 1 / Track 2 (Hyper-Rail Canyon)", "pos": Vector3(780.0, -26.7, -474.0), "yaw": 0.0, "course": true, "cid": 3},
 	{"id": "c3_cp2_arena2", "label": "Course 3: CP 2 / Arena 2 (Shattered Helix)", "pos": Vector3(780.0, -32.7, -1036.0), "yaw": 0.0, "course": true, "cid": 3},
@@ -85,6 +86,11 @@ func _ready() -> void:
 		_player = get_node_or_null(player_path) as PlayerController
 	if _player == null:
 		_player = get_tree().root.find_child("Player", true, false) as PlayerController
+	var world := get_tree().root.find_child("BrutalistWorld", true, false)
+	if world != null:
+		var mm: Variant = world.get("map_mode")
+		if mm is String:
+			_map_mode = String(mm)
 	_build_ui()
 	_panel.visible = false
 	_log_line("[color=#3cd8ff]BRUTAL VELOCITY DEV CONSOLE[/color]  —  Type [color=#ffd152]tp[/color], [color=#ffd152]give[/color], [color=#ffd152]ui[/color], [color=#ffd152]unlock[/color], [color=#ffd152]lock[/color], or [color=#ffd152]help[/color].")
@@ -262,11 +268,31 @@ func _on_input_changed(new_text: String) -> void:
 	_refresh_chips(cleaned)
 
 
+func _get_available_locations() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for loc in LOCATIONS:
+		if _map_mode == "all":
+			result.append(loc)
+		elif _map_mode == "sandbox":
+			if not bool(loc["course"]):
+				result.append(loc)
+		elif _map_mode == "course1":
+			if bool(loc["course"]) and int(loc.get("cid", 1)) == 1:
+				result.append(loc)
+		elif _map_mode == "course2":
+			if bool(loc["course"]) and int(loc.get("cid", 1)) == 2:
+				result.append(loc)
+		elif _map_mode == "course3":
+			if bool(loc["course"]) and int(loc.get("cid", 1)) == 3:
+				result.append(loc)
+	return result
+
+
 func _try_autocomplete() -> void:
 	var raw := _cmd_input.text.strip_edges().to_lower()
 	if raw.begins_with("tp "):
 		var q := raw.substr(3).strip_edges()
-		for loc in LOCATIONS:
+		for loc in _get_available_locations():
 			var lid: String = str(loc["id"])
 			if q.is_empty() or lid.begins_with(q) or lid.contains(q):
 				_cmd_input.text = "tp " + lid
@@ -338,8 +364,9 @@ func _refresh_chips(text: String) -> void:
 	elif not lower.is_empty() and not lower.begins_with("help") and not lower.begins_with("clear"):
 		filter_tp = lower
 
-	for i in range(LOCATIONS.size()):
-		var loc := LOCATIONS[i]
+	var avail_locs := _get_available_locations()
+	for i in range(avail_locs.size()):
+		var loc := avail_locs[i]
 		var lid: String = str(loc["id"])
 		var lbl: String = str(loc["label"])
 		if filter_tp.is_empty() or lid.contains(filter_tp) or lbl.to_lower().contains(filter_tp) or str(i + 1) == filter_tp:
@@ -489,10 +516,11 @@ func _handle_unlock_toggle(arg: String, state: bool) -> void:
 
 
 func _handle_tp(arg: String) -> void:
+	var avail_locs := _get_available_locations()
 	if arg.is_empty() or arg == "list":
-		_log_line("[color=#3cd8ff]Teleport Locations (type 'tp <id|number>' or click a button below):[/color]")
-		for i in range(LOCATIONS.size()):
-			var loc := LOCATIONS[i]
+		_log_line("[color=#3cd8ff]Teleport Locations for this map (type 'tp <id|number>' or click a button below):[/color]")
+		for i in range(avail_locs.size()):
+			var loc := avail_locs[i]
 			var tag := "[color=#ffd152]" if bool(loc["course"]) else "[color=#3cd8ff]"
 			_log_line("  %2d. %s%s[/color]  —  %s" % [i + 1, tag, str(loc["id"]), str(loc["label"])])
 		_refresh_chips("tp")
@@ -505,16 +533,16 @@ func _handle_tp(arg: String) -> void:
 	var matched: Dictionary = {}
 	if arg.is_valid_int():
 		var idx := int(arg) - 1
-		if idx >= 0 and idx < LOCATIONS.size():
-			matched = LOCATIONS[idx]
+		if idx >= 0 and idx < avail_locs.size():
+			matched = avail_locs[idx]
 	else:
-		for loc in LOCATIONS:
+		for loc in avail_locs:
 			var lid: String = str(loc["id"])
 			if lid == arg:
 				matched = loc
 				break
 		if matched.is_empty():
-			for loc in LOCATIONS:
+			for loc in avail_locs:
 				var lid: String = str(loc["id"])
 				var lbl: String = str(loc["label"]).to_lower()
 				if lid.contains(arg) or lbl.contains(arg):
@@ -522,7 +550,7 @@ func _handle_tp(arg: String) -> void:
 					break
 
 	if matched.is_empty():
-		_log_line("[color=#ff5a36]Unknown location:[/color] '%s'. Type [color=#ffd152]tp[/color] for the full list." % arg)
+		_log_line("[color=#ff5a36]Location not available on this map:[/color] '%s'. Type [color=#ffd152]tp[/color] for available locations." % arg)
 		return
 
 	var pos: Vector3 = matched["pos"]
