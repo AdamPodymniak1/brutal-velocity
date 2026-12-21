@@ -87,7 +87,7 @@ func _ready() -> void:
 		_player = get_tree().root.find_child("Player", true, false) as PlayerController
 	_build_ui()
 	_panel.visible = false
-	_log_line("[color=#3cd8ff]BRUTAL VELOCITY DEV CONSOLE[/color]  —  Type [color=#ffd152]tp[/color], [color=#ffd152]give[/color], [color=#ffd152]unlock[/color], [color=#ffd152]lock[/color], [color=#ffd152]unlocks[/color], or [color=#ffd152]help[/color].")
+	_log_line("[color=#3cd8ff]BRUTAL VELOCITY DEV CONSOLE[/color]  —  Type [color=#ffd152]tp[/color], [color=#ffd152]give[/color], [color=#ffd152]ui[/color], [color=#ffd152]unlock[/color], [color=#ffd152]lock[/color], or [color=#ffd152]help[/color].")
 
 
 func _build_ui() -> void:
@@ -130,6 +130,7 @@ func _build_ui() -> void:
 	for btn_def in [
 		["TP List", "tp"],
 		["Give Perks", "give"],
+		["UI Mode", "ui"],
 		["Unlocks", "unlocks"],
 		["Clear Perks", "clear_perks"],
 		["Help", "help"],
@@ -279,6 +280,13 @@ func _try_autocomplete() -> void:
 				_cmd_input.text = "give " + pid
 				_cmd_input.caret_column = _cmd_input.text.length()
 				return
+	elif raw.begins_with("ui "):
+		var q := raw.substr(3).strip_edges()
+		for opt: String in ["minimal", "classic", "toggle"]:
+			if q.is_empty() or opt.begins_with(q):
+				_cmd_input.text = "ui " + opt
+				_cmd_input.caret_column = _cmd_input.text.length()
+				return
 	elif raw.begins_with("unlock ") or raw.begins_with("lock "):
 		var verb := "unlock " if raw.begins_with("unlock ") else "lock "
 		var q := raw.substr(verb.length()).strip_edges()
@@ -295,6 +303,13 @@ func _refresh_chips(text: String) -> void:
 		child.queue_free()
 
 	var lower := text.strip_edges().to_lower()
+	if lower.begins_with("ui"):
+		var is_min := KineticHUD.instance.minimal_ui if (KineticHUD.instance != null and is_instance_valid(KineticHUD.instance)) else true
+		_add_chip("MINIMAL UI" + (" [ACTIVE]" if is_min else ""), "ui minimal", Color(0.86, 0.87, 0.84))
+		_add_chip("CLASSIC UI" + (" [ACTIVE]" if not is_min else ""), "ui classic", Color(0.24, 0.88, 1.0))
+		_add_chip("TOGGLE UI", "ui toggle", Color(1.0, 0.82, 0.32))
+		return
+
 	if lower.begins_with("unlock") or lower.begins_with("lock"):
 		var g_on := _player.grapple_unlocked if _player != null else true
 		var dj_on := _player.double_jump_unlocked if _player != null else true
@@ -384,6 +399,7 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]give <perk|number|all>[/color] — give perk (e.g. [color=#c8d2dc]give side_dash[/color], [color=#c8d2dc]give 4[/color], [color=#c8d2dc]give all[/color])")
 			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
 			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
+			_log_line("  [color=#ffd152]ui <minimal|classic|toggle>[/color] — switch between brutalist minimal HUD and classic HUD")
 			_log_line("  [color=#ffd152]clear_perks[/color] — clear held perks   |   [color=#ffd152]clear[/color] — clear console log")
 		"clear":
 			_output.clear()
@@ -395,6 +411,8 @@ func _execute_command(raw_cmd: String) -> void:
 			_handle_tp(arg)
 		"give":
 			_handle_give(arg)
+		"ui":
+			_handle_ui_mode(arg)
 		"unlocks":
 			_handle_unlock_status()
 		"unlock":
@@ -403,6 +421,33 @@ func _execute_command(raw_cmd: String) -> void:
 			_handle_unlock_toggle(arg, false)
 		_:
 			_log_line("[color=#ff5a36]Unknown command:[/color] '%s'. Type [color=#ffd152]help[/color]." % cmd)
+
+
+func _handle_ui_mode(arg: String) -> void:
+	var hud := KineticHUD.instance
+	if hud == null or not is_instance_valid(hud):
+		hud = get_tree().root.find_child("KineticHUD", true, false) as KineticHUD
+	if hud == null:
+		_log_line("[color=#ff5a36]HUD not found.[/color]")
+		return
+	if arg.is_empty() or arg == "status":
+		var mode_str := "[color=#d8dad6]MINIMAL[/color]" if hud.minimal_ui else "[color=#3cd8ff]CLASSIC[/color]"
+		_log_line("[color=#3cd8ff]Current UI mode:[/color] " + mode_str + "  —  Use [color=#ffd152]ui minimal[/color], [color=#ffd152]ui classic[/color], or [color=#ffd152]ui toggle[/color].")
+		_refresh_chips("ui")
+		return
+	if arg == "minimal" or arg == "new" or arg == "brutal" or arg == "default":
+		hud.set_ui_mode(true)
+		_log_line("[color=#66ff99]Switched UI mode to[/color] [color=#d8dad6]MINIMAL[/color].")
+	elif arg == "classic" or arg == "old" or arg == "legacy" or arg == "revert":
+		hud.set_ui_mode(false)
+		_log_line("[color=#66ff99]Reverted UI mode to[/color] [color=#3cd8ff]CLASSIC[/color].")
+	elif arg == "toggle":
+		hud.set_ui_mode(not hud.minimal_ui)
+		_log_line("[color=#66ff99]Switched UI mode to[/color] " + ("[color=#d8dad6]MINIMAL[/color]." if hud.minimal_ui else "[color=#3cd8ff]CLASSIC[/color]."))
+	else:
+		_log_line("[color=#ff5a36]Unknown UI mode:[/color] '%s'. Use [color=#ffd152]minimal[/color], [color=#ffd152]classic[/color], or [color=#ffd152]toggle[/color]." % arg)
+		return
+	_refresh_chips("ui")
 
 
 func _handle_unlock_status() -> void:

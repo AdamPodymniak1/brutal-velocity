@@ -32,6 +32,7 @@ var _seeker_turn_rad: float = 1.15
 var _mortar_color: Color = Color(0.45, 1.0, 0.18)
 var _mortar_gravity: float = 24.0
 var _hit_done: bool = false
+var _whiz_played: bool = false
 
 static var _core_mesh_cache: SphereMesh = null
 static var _halo_mesh_cache: SphereMesh = null
@@ -208,6 +209,8 @@ func _detonate_mortar(impact_pos: Vector3) -> void:
 	if _hit_done:
 		return
 	_hit_done = true
+	KineticAudio.play_world_3d("explosion_3d", impact_pos, -0.5, 0.86, 0.06, 22.0, 175.0, KineticAudio.BUS_WEAPONS)
+	KineticAudio.play_world_3d("rubble_scatter_02", impact_pos, -4.5, 0.94, 0.08, 18.0, 130.0, KineticAudio.BUS_WORLD)
 	if _player != null and is_instance_valid(_player):
 		var p_center := _player.global_position + Vector3(0.0, 0.92, 0.0)
 		if impact_pos.distance_to(p_center) <= 4.6:
@@ -251,6 +254,12 @@ func _physics_process(delta: float) -> void:
 
 	if mode == ProjMode.MORTAR:
 		velocity.y -= _mortar_gravity * delta
+
+	if not _whiz_played and (mode == ProjMode.ORB or mode == ProjMode.SEEKER or mode == ProjMode.BLADE) and _player != null and is_instance_valid(_player):
+		var p_eye := _player.global_position + Vector3(0.0, 1.4, 0.0)
+		if global_position.distance_squared_to(p_eye) < 30.25:
+			_whiz_played = true
+			KineticAudio.play_bullet_whiz_3d(global_position, velocity.length() / 24.0)
 
 	if _halo_mesh != null:
 		if mode == ProjMode.ORB or mode == ProjMode.MORTAR:

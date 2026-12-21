@@ -1,4 +1,4 @@
-﻿@tool
+@tool
 class_name BrutalistWorldBuilder
 extends Node3D
 
@@ -11,6 +11,7 @@ const GRIND_RAIL_SCRIPT: Script = preload("res://scripts/grind_rail.gd")
 const ARENA_TRIGGER_SCRIPT: Script = preload("res://scripts/arena_trigger.gd")
 const VOID_UPDRAFT_SCRIPT: Script = preload("res://scripts/void_updraft.gd")
 const DEFAULT_BAKED_PATH: String = "res://scenes/baked_world.tscn"
+const CABLE_TOP_Y: float = 1400.0
 const ABYSS_Y: float = -360.0
 
 @export var use_baked_scene: bool = false
@@ -78,15 +79,30 @@ func _ready() -> void:
 		if old_gen != null:
 			remove_child(old_gen)
 			old_gen.queue_free()
-		if get_node_or_null("BakedWorld") == null and ResourceLoader.exists(baked_scene_path):
+		var baked_inst := get_node_or_null("BakedWorld") as Node3D
+		if baked_inst == null and ResourceLoader.exists(baked_scene_path):
 			var packed := ResourceLoader.load(baked_scene_path) as PackedScene
 			if packed != null:
-				var inst := packed.instantiate()
-				inst.name = "BakedWorld"
-				add_child(inst)
+				baked_inst = packed.instantiate() as Node3D
+				if baked_inst != null:
+					baked_inst.name = "BakedWorld"
+					add_child(baked_inst)
+		if baked_inst != null and not Engine.is_editor_hint():
+			_strip_baked_track_signs(baked_inst)
 		_configure_player_spawns()
 		return
 	_build_world()
+
+
+func _strip_baked_track_signs(baked_root: Node3D) -> void:
+	for cname: String in ["Course1", "Course2", "Course3"]:
+		var cn := baked_root.get_node_or_null(cname)
+		if cn == null:
+			continue
+		for child in cn.get_children():
+			if child is Label3D:
+				child.visible = false
+				child.queue_free()
 
 
 func _configure_player_spawns() -> void:
@@ -755,7 +771,12 @@ func _build_void_citadel_course() -> void:
 
 	_add_box(Vector3(X0, -17.5, -192.5), Vector3(11.0, 3.0, 51.0), _mat_concrete)
 	_add_slide_gate(Vector3(X0, -16.0, -176.0), 10.6, 1.34)
-	_add_box(Vector3(X0, -15.42, -192.0), Vector3(10.6, 1.15, 0.9), _mat_light_concrete)
+	_add_box(Vector3(X0, -15.42, -192.0), Vector3(10.6, 1.15, 0.9), _mat_slide_hazard)
+	_add_visual_box(Vector3(X0, -14.80, -192.0), Vector3(10.7, 0.14, 1.0), _mat_fluor_light)
+	for hsx: float in [-1.0, 1.0]:
+		_add_visual_box(Vector3(X0 + hsx * 5.55, -12.9, -192.0), Vector3(0.7, 6.2, 0.7), _mat_slide_hazard)
+		_add_visual_box(Vector3(X0 + hsx * 5.55, -9.6, -192.0), Vector3(1.0, 0.7, 1.0), _mat_fluor_light)
+	_add_sign(Vector3(X0, -10.6, -192.0), "JUMP!", 0.0, 34)
 	_add_slide_gate(Vector3(X0, -16.0, -208.0), 10.6, 1.34)
 
 	const DZ := -26.0
@@ -2471,7 +2492,7 @@ func _add_cable_segment(p0: Vector3, p1: Vector3, thickness: float = 0.10) -> vo
 	_cable_transforms.append(Transform3D(basis, (p0 + p1) * 0.5))
 
 
-func _add_hanging_sky_beam(center: Vector3, beam_size: Vector3, tilt_deg: Vector3, cable_top_y: float = 210.0) -> void:
+func _add_hanging_sky_beam(center: Vector3, beam_size: Vector3, tilt_deg: Vector3, cable_top_y: float = CABLE_TOP_Y) -> void:
 	_add_visual_box_rot(center, beam_size, _mat_light_concrete, tilt_deg)
 	_add_visual_box_rot(center + Vector3(0.0, beam_size.y * 0.45, 0.0), Vector3(beam_size.x * 1.04, 0.45, beam_size.z * 1.18), _mat_dark_concrete, tilt_deg)
 	_add_visual_box_rot(center - Vector3(0.0, beam_size.y * 0.45, 0.0), Vector3(beam_size.x * 1.04, 0.45, beam_size.z * 1.18), _mat_dark_concrete, tilt_deg)
@@ -2528,7 +2549,7 @@ func _add_rooftop_utility_cluster(pos: Vector3, yaw_deg: float = 0.0) -> void:
 	_add_cable_segment(pos + rb * Vector3(-1.8, 3.6, -2.2), pos + rb * Vector3(-1.8, 15.0, -2.2), 0.12)
 
 
-func _add_viaduct_suspension_cables(center: Vector3, half_w: float, half_len: float, top_y: float = 200.0) -> void:
+func _add_viaduct_suspension_cables(center: Vector3, half_w: float, half_len: float, top_y: float = CABLE_TOP_Y) -> void:
 	for sx: float in [-1.0, 1.0]:
 		for sz_s: float in [-1.0, 1.0]:
 			var p0 := center + Vector3(sx * half_w, 0.0, sz_s * half_len)
@@ -2540,9 +2561,9 @@ func _build_megastructure_details() -> void:
 	_add_brutalist_apartment_block(Vector3(-102.0, 32.0, -36.0), Vector3(34.0, 128.0, 72.0), 1.0)
 	_add_brutalist_apartment_block(Vector3(102.0, 38.0, -48.0), Vector3(34.0, 140.0, 72.0), -1.0)
 	_add_brutalist_apartment_block(Vector3(0.0, 44.0, -142.0), Vector3(88.0, 146.0, 34.0), 1.0)
-	_add_hanging_sky_beam(Vector3(-34.0, 36.0, -56.0), Vector3(26.0, 3.6, 4.2), Vector3(0.0, 14.0, 6.0), 210.0)
-	_add_hanging_sky_beam(Vector3(38.0, 48.0, -24.0), Vector3(4.0, 3.4, 28.0), Vector3(-5.0, -18.0, 3.0), 210.0)
-	_add_hanging_sky_beam(Vector3(4.0, 64.0, -88.0), Vector3(34.0, 4.2, 4.8), Vector3(2.0, 8.0, -4.0), 210.0)
+	_add_hanging_sky_beam(Vector3(-34.0, 36.0, -56.0), Vector3(26.0, 3.6, 4.2), Vector3(0.0, 14.0, 6.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(38.0, 48.0, -24.0), Vector3(4.0, 3.4, 28.0), Vector3(-5.0, -18.0, 3.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(4.0, 64.0, -88.0), Vector3(34.0, 4.2, 4.8), Vector3(2.0, 8.0, -4.0), CABLE_TOP_Y)
 	_add_rooftop_utility_cluster(Vector3(-64.0, 0.0, 10.0), 0.0)
 	_add_rooftop_utility_cluster(Vector3(64.0, 0.0, 10.0), 180.0)
 
@@ -2554,12 +2575,12 @@ func _build_megastructure_details() -> void:
 	_add_brutalist_apartment_block(Vector3(-665.0, -24.0, -1620.0), Vector3(38.0, 160.0, 82.0), 1.0)
 	_add_brutalist_apartment_block(Vector3(-485.0, -38.0, -2140.0), Vector3(38.0, 165.0, 80.0), -1.0)
 
-	_add_hanging_sky_beam(Vector3(-260.0, 38.0, -225.0), Vector3(32.0, 3.8, 4.4), Vector3(0.0, 10.0, -5.0), 210.0)
-	_add_hanging_sky_beam(Vector3(-292.0, 28.0, -490.0), Vector3(4.2, 3.6, 30.0), Vector3(6.0, 20.0, 0.0), 210.0)
-	_add_hanging_sky_beam(Vector3(-445.0, 22.0, -880.0), Vector3(36.0, 4.2, 4.8), Vector3(-4.0, -12.0, 7.0), 210.0)
-	_add_hanging_sky_beam(Vector3(-585.0, 16.0, -1520.0), Vector3(34.0, 4.0, 4.6), Vector3(3.0, 16.0, -6.0), 210.0)
-	_add_hanging_sky_beam(Vector3(-590.0, 10.0, -2060.0), Vector3(38.0, 4.4, 5.0), Vector3(0.0, -14.0, 5.0), 210.0)
-	_add_viaduct_suspension_cables(Vector3(-260.0, 0.0, -114.0), 10.0, 12.0, 210.0)
+	_add_hanging_sky_beam(Vector3(-260.0, 38.0, -225.0), Vector3(32.0, 3.8, 4.4), Vector3(0.0, 10.0, -5.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(-292.0, 28.0, -490.0), Vector3(4.2, 3.6, 30.0), Vector3(6.0, 20.0, 0.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(-445.0, 22.0, -880.0), Vector3(36.0, 4.2, 4.8), Vector3(-4.0, -12.0, 7.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(-585.0, 16.0, -1520.0), Vector3(34.0, 4.0, 4.6), Vector3(3.0, 16.0, -6.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(-590.0, 10.0, -2060.0), Vector3(38.0, 4.4, 5.0), Vector3(0.0, -14.0, 5.0), CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(-260.0, 0.0, -114.0), 10.0, 12.0, CABLE_TOP_Y)
 
 	_add_brutalist_apartment_block(Vector3(204.0, 20.0, -210.0), Vector3(32.0, 130.0, 70.0), 1.0)
 	_add_brutalist_apartment_block(Vector3(318.0, 16.0, -360.0), Vector3(34.0, 136.0, 72.0), -1.0)
@@ -2568,11 +2589,11 @@ func _build_megastructure_details() -> void:
 	_add_brutalist_apartment_block(Vector3(105.0, -22.0, -1620.0), Vector3(38.0, 162.0, 82.0), 1.0)
 	_add_brutalist_apartment_block(Vector3(315.0, -28.0, -2240.0), Vector3(38.0, 168.0, 80.0), -1.0)
 
-	_add_hanging_sky_beam(Vector3(260.0, 42.0, -280.0), Vector3(34.0, 4.0, 4.5), Vector3(0.0, -12.0, 6.0), 210.0)
-	_add_hanging_sky_beam(Vector3(445.0, 34.0, -720.0), Vector3(30.0, 3.8, 4.4), Vector3(5.0, 18.0, -4.0), 210.0)
-	_add_hanging_sky_beam(Vector3(245.0, 24.0, -1380.0), Vector3(36.0, 4.2, 4.8), Vector3(-3.0, -16.0, 7.0), 210.0)
-	_add_hanging_sky_beam(Vector3(210.0, 18.0, -1980.0), Vector3(38.0, 4.4, 5.0), Vector3(4.0, 11.0, -5.0), 210.0)
-	_add_viaduct_suspension_cables(Vector3(260.0, 0.0, -114.0), 10.0, 12.0, 210.0)
+	_add_hanging_sky_beam(Vector3(260.0, 42.0, -280.0), Vector3(34.0, 4.0, 4.5), Vector3(0.0, -12.0, 6.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(445.0, 34.0, -720.0), Vector3(30.0, 3.8, 4.4), Vector3(5.0, 18.0, -4.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(245.0, 24.0, -1380.0), Vector3(36.0, 4.2, 4.8), Vector3(-3.0, -16.0, 7.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(210.0, 18.0, -1980.0), Vector3(38.0, 4.4, 5.0), Vector3(4.0, 11.0, -5.0), CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(260.0, 0.0, -114.0), 10.0, 12.0, CABLE_TOP_Y)
 
 	_add_brutalist_apartment_block(Vector3(716.0, 14.0, -210.0), Vector3(32.0, 134.0, 74.0), 1.0)
 	_add_brutalist_apartment_block(Vector3(844.0, 18.0, -230.0), Vector3(32.0, 138.0, 74.0), -1.0)
@@ -2587,23 +2608,23 @@ func _build_megastructure_details() -> void:
 	_add_brutalist_apartment_block(Vector3(640.0, 8.0, -1982.0), Vector3(40.0, 178.0, 108.0), 1.0)
 	_add_brutalist_apartment_block(Vector3(920.0, 12.0, -1982.0), Vector3(40.0, 182.0, 108.0), -1.0)
 
-	_add_hanging_sky_beam(Vector3(780.0, 42.0, -215.0), Vector3(34.0, 4.0, 4.6), Vector3(0.0, 12.0, -5.0), 210.0)
-	_add_hanging_sky_beam(Vector3(736.0, 48.0, -396.0), Vector3(28.0, 3.8, 4.2), Vector3(4.0, -18.0, 7.0), 210.0)
-	_add_hanging_sky_beam(Vector3(824.0, 56.0, -404.0), Vector3(30.0, 4.0, 4.4), Vector3(-3.0, 16.0, -6.0), 210.0)
-	_add_hanging_sky_beam(Vector3(780.0, 18.0, -760.0), Vector3(38.0, 4.2, 4.8), Vector3(0.0, -9.0, 5.0), 210.0)
-	_add_hanging_sky_beam(Vector3(732.0, 42.0, -1138.0), Vector3(32.0, 4.0, 4.6), Vector3(5.0, 22.0, -6.0), 210.0)
-	_add_hanging_sky_beam(Vector3(828.0, 48.0, -1146.0), Vector3(30.0, 3.8, 4.4), Vector3(-4.0, -15.0, 8.0), 210.0)
-	_add_hanging_sky_beam(Vector3(780.0, 16.0, -1580.0), Vector3(40.0, 4.4, 5.0), Vector3(2.0, 11.0, -4.0), 210.0)
-	_add_hanging_sky_beam(Vector3(724.0, 58.0, -1982.0), Vector3(34.0, 4.2, 4.8), Vector3(4.0, -16.0, 6.0), 210.0)
-	_add_hanging_sky_beam(Vector3(836.0, 64.0, -1990.0), Vector3(36.0, 4.4, 5.0), Vector3(-5.0, 14.0, -7.0), 210.0)
+	_add_hanging_sky_beam(Vector3(780.0, 42.0, -215.0), Vector3(34.0, 4.0, 4.6), Vector3(0.0, 12.0, -5.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(736.0, 48.0, -396.0), Vector3(28.0, 3.8, 4.2), Vector3(4.0, -18.0, 7.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(824.0, 56.0, -404.0), Vector3(30.0, 4.0, 4.4), Vector3(-3.0, 16.0, -6.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(780.0, 18.0, -760.0), Vector3(38.0, 4.2, 4.8), Vector3(0.0, -9.0, 5.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(732.0, 42.0, -1138.0), Vector3(32.0, 4.0, 4.6), Vector3(5.0, 22.0, -6.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(828.0, 48.0, -1146.0), Vector3(30.0, 3.8, 4.4), Vector3(-4.0, -15.0, 8.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(780.0, 16.0, -1580.0), Vector3(40.0, 4.4, 5.0), Vector3(2.0, 11.0, -4.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(724.0, 58.0, -1982.0), Vector3(34.0, 4.2, 4.8), Vector3(4.0, -16.0, 6.0), CABLE_TOP_Y)
+	_add_hanging_sky_beam(Vector3(836.0, 64.0, -1990.0), Vector3(36.0, 4.4, 5.0), Vector3(-5.0, 14.0, -7.0), CABLE_TOP_Y)
 
-	_add_viaduct_suspension_cables(Vector3(780.0, -29.0, -360.0), 12.0, 8.0, 210.0)
-	_add_viaduct_suspension_cables(Vector3(780.0, -29.5, -450.0), 12.0, 9.0, 210.0)
-	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1042.0), 11.0, 18.0, 210.0)
-	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1202.0), 13.0, 8.0, 210.0)
-	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1874.0), 12.0, 18.0, 210.0)
-	_add_viaduct_suspension_cables(Vector3(780.0, -47.5, -2050.0), 12.0, 8.0, 210.0)
-	_add_viaduct_suspension_cables(Vector3(780.0, -48.5, -2198.0), 16.0, 24.0, 210.0)
+	_add_viaduct_suspension_cables(Vector3(780.0, -29.0, -360.0), 12.0, 8.0, CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(780.0, -29.5, -450.0), 12.0, 9.0, CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1042.0), 11.0, 18.0, CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1202.0), 13.0, 8.0, CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(780.0, -35.5, -1874.0), 12.0, 18.0, CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(780.0, -47.5, -2050.0), 12.0, 8.0, CABLE_TOP_Y)
+	_add_viaduct_suspension_cables(Vector3(780.0, -48.5, -2198.0), 16.0, 24.0, CABLE_TOP_Y)
 
 	_add_rooftop_utility_cluster(Vector3(780.0 - 11.0, -47.0, -2216.0), 0.0)
 	_add_rooftop_utility_cluster(Vector3(780.0 + 11.0, -47.0, -2216.0), 180.0)
@@ -2730,7 +2751,7 @@ func _build_industrial_rooftop_props() -> void:
 		_spawn_prop_model(chest if (h_idx % 2 == 0) else bench, hp + Vector3(hw - 1.0, 0.0, 3.2), 90.0, 1.75)
 		var lamp_pos := hp + Vector3(0.0, 11.5, 0.0)
 		_spawn_prop_model(lamp, lamp_pos, 0.0, 2.2)
-		_add_cable_segment(lamp_pos + Vector3(0.0, 0.6, 0.0), Vector3(lamp_pos.x, 210.0, lamp_pos.z), 0.13)
+		_add_cable_segment(lamp_pos + Vector3(0.0, 0.6, 0.0), Vector3(lamp_pos.x, CABLE_TOP_Y, lamp_pos.z), 0.13)
 
 
 func _add_hanging_park_canopy(center: Vector3, span_x: float, span_z: float, arch_h: float, with_benches: bool = true) -> void:
@@ -2746,11 +2767,13 @@ func _add_hanging_park_canopy(center: Vector3, span_x: float, span_z: float, arc
 
 	for sx: float in [-1.0, 1.0]:
 		_add_visual_box(Vector3(center.x + sx * span_x * 0.48, center.y + arch_h, center.z), Vector3(0.36, 0.36, span_z * 0.90), _mat_green_steel)
-		_add_cable_segment(Vector3(center.x + sx * span_x * 0.48, center.y + arch_h, center.z - span_z * 0.40), Vector3(center.x + sx * span_x * 0.48, 210.0, center.z - span_z * 0.40), 0.10)
-		_add_cable_segment(Vector3(center.x + sx * span_x * 0.48, center.y + arch_h, center.z + span_z * 0.40), Vector3(center.x + sx * span_x * 0.48, 210.0, center.z + span_z * 0.40), 0.10)
+		_add_cable_segment(Vector3(center.x + sx * span_x * 0.48, center.y + arch_h, center.z - span_z * 0.40), Vector3(center.x + sx * span_x * 0.48, CABLE_TOP_Y, center.z - span_z * 0.40), 0.10)
+		_add_cable_segment(Vector3(center.x + sx * span_x * 0.48, center.y + arch_h, center.z + span_z * 0.40), Vector3(center.x + sx * span_x * 0.48, CABLE_TOP_Y, center.z + span_z * 0.40), 0.10)
 
 	var lamp_p := "res://assets/models/props/hanging_industrial_lamp/hanging_industrial_lamp_1k.gltf"
-	_spawn_prop_model(lamp_p, Vector3(center.x, center.y + arch_h - 0.9, center.z), 0.0, 1.45)
+	var canopy_lamp_pos := Vector3(center.x, center.y + arch_h - 0.9, center.z)
+	_spawn_prop_model(lamp_p, canopy_lamp_pos, 0.0, 1.45)
+	_add_cable_segment(canopy_lamp_pos + Vector3(0.0, 0.55, 0.0), Vector3(canopy_lamp_pos.x, CABLE_TOP_Y, canopy_lamp_pos.z), 0.12)
 
 	if with_benches:
 		var bench_p := "res://assets/models/props/painted_wooden_bench/painted_wooden_bench_1k.gltf"
@@ -3372,7 +3395,7 @@ func _finalize_wallrun_structures() -> void:
 				var end_off := Vector3(0.0, sy * 0.5 + 0.25, span * rf) if long_z else Vector3(span * rf, sy * 0.5 + 0.25, 0.0)
 				_add_visual_box(end_off, Vector3(0.65, 0.55, 0.65), _mat_dark_concrete, body)
 				var wp := center + rot_b * end_off
-				_add_cable_segment(wp, Vector3(wp.x, 210.0, wp.z), 0.16)
+				_add_cable_segment(wp, Vector3(wp.x, CABLE_TOP_Y, wp.z), 0.16)
 
 
 func _populate_deck_micro_details(
@@ -3545,7 +3568,7 @@ func _dress_box_as_real_structure(body: StaticBody3D, center: Vector3, size: Vec
 			for cx_s: float in [-1.0, 1.0]:
 				for cz_s: float in [-1.0, 1.0]:
 					var wp_c := center + rot_p * Vector3(cx_s * sx * 0.46, sy * 0.5, cz_s * sz * 0.46)
-					_add_cable_segment(wp_c, Vector3(wp_c.x, 210.0, wp_c.z), 0.15)
+					_add_cable_segment(wp_c, Vector3(wp_c.x, CABLE_TOP_Y, wp_c.z), 0.15)
 		else:
 			var b_top_local := -sy * 0.5
 			var b_h := maxf((center.y + b_top_local) - ABYSS_Y, 64.0)
@@ -3594,7 +3617,7 @@ func _dress_box_as_real_structure(body: StaticBody3D, center: Vector3, size: Vec
 			for es: float in [-1.0, 1.0]:
 				var loc_p := Vector3(0.0, sy * 0.5, es * span * 0.38) if along_z else Vector3(es * span * 0.38, sy * 0.5, 0.0)
 				var wp := center + rot_b * loc_p
-				_add_cable_segment(wp, Vector3(wp.x, 210.0, wp.z), 0.10)
+				_add_cable_segment(wp, Vector3(wp.x, CABLE_TOP_Y, wp.z), 0.10)
 		elif arch_type == 1 and width_n >= 2.6:
 			var cont_mats: Array[Material] = [_mat_blue_metal, _mat_rust_corrugated, _mat_green_steel]
 			var c_mat: Material = cont_mats[(seed_s / 3) % cont_mats.size()]
@@ -3611,7 +3634,7 @@ func _dress_box_as_real_structure(body: StaticBody3D, center: Vector3, size: Vec
 				for cz_s: float in [-1.0, 1.0]:
 					_add_visual_box(Vector3(cx_s * (sx * 0.5 + 0.06), sy * 0.5 - cont_h * 0.5, cz_s * (sz * 0.5 + 0.06)), Vector3(0.32, cont_h + 0.16, 0.32), _mat_dark_concrete, body)
 					var wp := center + rot_b * Vector3(cx_s * (sx * 0.46), sy * 0.5, cz_s * (sz * 0.46))
-					_add_cable_segment(wp, Vector3(wp.x, 210.0, wp.z), 0.08)
+					_add_cable_segment(wp, Vector3(wp.x, CABLE_TOP_Y, wp.z), 0.08)
 		else:
 			_add_visual_box(Vector3(0.0, sy * 0.5 - 0.08, 0.0), Vector3(sx + 0.30, 0.24, sz + 0.30), _mat_metal_cladding, body)
 			for ps: float in [-1.0, 1.0]:
@@ -3621,7 +3644,7 @@ func _dress_box_as_real_structure(body: StaticBody3D, center: Vector3, size: Vec
 			for es: float in [-1.0, 1.0]:
 				var loc_p := Vector3(0.0, sy * 0.5, es * span * 0.38) if along_z else Vector3(es * span * 0.38, sy * 0.5, 0.0)
 				var wp := center + rot_b * loc_p
-				_add_cable_segment(wp, Vector3(wp.x, 210.0, wp.z), 0.10)
+				_add_cable_segment(wp, Vector3(wp.x, CABLE_TOP_Y, wp.z), 0.10)
 		return
 
 	if sy >= 16.0 and sx <= 14.0 and sz <= 14.0:
@@ -3815,8 +3838,8 @@ func _add_ramp_flush(p_start: Vector3, p_end: Vector3, width: float, thickness: 
 			for sr: float in [-1.0, 1.0]:
 				var a0 := p_start + right_dir * (sr * (width * 0.48))
 				var a1 := p_end + right_dir * (sr * (width * 0.48))
-				_add_cable_segment(a0, Vector3(a0.x, 210.0, a0.z), 0.15)
-				_add_cable_segment(a1, Vector3(a1.x, 210.0, a1.z), 0.15)
+				_add_cable_segment(a0, Vector3(a0.x, CABLE_TOP_Y, a0.z), 0.15)
+				_add_cable_segment(a1, Vector3(a1.x, CABLE_TOP_Y, a1.z), 0.15)
 
 	_current_parent.add_child(body)
 	var min_p := Vector3(minf(p_start.x, p_end.x) - width * 0.5, minf(p_start.y, p_end.y) - thickness, minf(p_start.z, p_end.z) - width * 0.5)
@@ -3926,6 +3949,8 @@ func _add_checkpoint_arch(
 
 
 func _add_sign(pos: Vector3, text: String, yaw_deg: float = 0.0, font_size: int = 24) -> void:
+	if _current_parent != null and _current_parent.name != "Sandbox":
+		return
 	var lbl := Label3D.new()
 	lbl.name = "Sign"
 	lbl.text = text
@@ -3964,7 +3989,7 @@ func _add_grind_rail(points: Array[Vector3], _rail_col: Color = Color(0.18, 0.94
 	var hangers := rail.get_hanger_world_points()
 	for hp: Vector3 in hangers:
 		_add_visual_box(hp + Vector3(0.0, 0.24, 0.0), Vector3(0.48, 0.38, 0.48), _mat_dark_concrete)
-		_add_cable_segment(hp + Vector3(0.0, 0.34, 0.0), Vector3(hp.x, 210.0, hp.z), 0.135)
+		_add_cable_segment(hp + Vector3(0.0, 0.34, 0.0), Vector3(hp.x, CABLE_TOP_Y, hp.z), 0.135)
 		_course_bounds.append(AABB(hp - Vector3(2.0, 2.0, 2.0), Vector3(4.0, 4.0, 4.0)))
 	return rail
 
@@ -3986,6 +4011,8 @@ func _add_perk_pickup(pos: Vector3, p_type: int, respawn_sec: float = 4.0, scale
 	pickup.perk_type = p_type
 	pickup.respawn_time = respawn_sec
 	pickup.pickup_scale = scale_val
+	if _current_parent != null and _current_parent.name == "Course3":
+		pickup.min_respawn_distance = 24.0
 	_current_parent.add_child(pickup)
 	return pickup
 

@@ -59,6 +59,12 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 			life = 2.6
 
 	_build_visual()
+	if kind == ProjKind.ROCKET:
+		KineticAudio.attach_loop_3d(self, "rocket_thruster_loop", -3.5, 12.0, 110.0)
+	elif kind == ProjKind.GRAV_ORB:
+		var loop_p := KineticAudio.attach_loop_3d(self, "cable_tension_loop", -6.5, 10.0, 85.0)
+		if loop_p != null:
+			loop_p.pitch_scale = 0.72
 
 
 func _build_visual() -> void:
@@ -193,6 +199,7 @@ func _physics_process(delta: float) -> void:
 			bounces_left -= 1
 			velocity = velocity.bounce(hit_n)
 			global_position = hit_p + hit_n * 0.25
+			KineticAudio.play_world_3d("metal_clank_01" if (randi() % 2 == 0) else "metal_clank_02", hit_p, -4.5, 1.24, 0.09, 14.0, 100.0, KineticAudio.BUS_WORLD)
 		elif kind == ProjKind.ROCKET or kind == ProjKind.GRAV_ORB:
 			_explode(hit_p)
 			return

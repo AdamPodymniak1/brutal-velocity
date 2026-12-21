@@ -1,0 +1,25 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://cwit1akbochxr"]
+
+[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_84ueg"]
+[ext_resource type="Texture2D" uid="uid://cxfj66368ivq0" path="res://assets/textures/megastructure/box_profile_metal_sheet_diff.jpg" id="2_4kkg5"]
+[ext_resource type="Texture2D" uid="uid://dju4aiaisvpcm" path="res://assets/textures/megastructure/box_profile_metal_sheet_nor.jpg" id="3_lnkib"]
+[ext_resource type="Texture2D" uid="uid://b5nokmqqbls3x" path="res://assets/textures/megastructure/box_profile_metal_sheet_rough.jpg" id="4_lie4n"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_84ueg")
+shader_parameter/base_color = Color(0.46, 0.48, 0.5, 1)
+shader_parameter/grid_color = Color(0.3, 0.32, 0.34, 1)
+shader_parameter/major_grid_color = Color(0.2, 0.21, 0.22, 1)
+shader_parameter/accent_color = Color(0.72, 0.74, 0.76, 1)
+shader_parameter/grid_scale = 1.0
+shader_parameter/roughness_base = 0.78
+shader_parameter/metallic_base = 0.32
+shader_parameter/emission_boost = 0.1
+shader_parameter/tex_albedo = ExtResource("2_4kkg5")
+shader_parameter/tex_normal = ExtResource("3_lnkib")
+shader_parameter/tex_roughness = ExtResource("4_lie4n")
+shader_parameter/tex_scale = 0.22
+shader_parameter/tex_strength = 0.92
+shader_parameter/normal_strength = 1.06
+shader_parameter/surface_mode = 0

@@ -1,0 +1,25 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://b76ik5j4xmecs"]
+
+[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_8n7ep"]
+[ext_resource type="Texture2D" uid="uid://dahftjyyojv2" path="res://assets/textures/megastructure/grass_concrete_pavement_diff.jpg" id="2_apg10"]
+[ext_resource type="Texture2D" uid="uid://btpp70dj3fuhv" path="res://assets/textures/megastructure/grass_concrete_pavement_nor.jpg" id="3_45he5"]
+[ext_resource type="Texture2D" uid="uid://c7fpfjor6v8db" path="res://assets/textures/megastructure/grass_concrete_pavement_rough.jpg" id="4_kmp8o"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_8n7ep")
+shader_parameter/base_color = Color(0.46, 0.54, 0.44, 1)
+shader_parameter/grid_color = Color(0.3, 0.36, 0.3, 1)
+shader_parameter/major_grid_color = Color(0.2, 0.24, 0.2, 1)
+shader_parameter/accent_color = Color(0.54, 0.74, 0.5, 1)
+shader_parameter/grid_scale = 1.0
+shader_parameter/roughness_base = 0.92
+shader_parameter/metallic_base = 0.02
+shader_parameter/emission_boost = 0.1
+shader_parameter/tex_albedo = ExtResource("2_apg10")
+shader_parameter/tex_normal = ExtResource("3_45he5")
+shader_parameter/tex_roughness = ExtResource("4_kmp8o")
+shader_parameter/tex_scale = 0.2
+shader_parameter/tex_strength = 0.95
+shader_parameter/normal_strength = 1.08
+shader_parameter/surface_mode = 5

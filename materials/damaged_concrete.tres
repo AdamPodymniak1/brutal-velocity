@@ -1,0 +1,25 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://2bxtpey50bsc"]
+
+[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_8b47e"]
+[ext_resource type="Texture2D" uid="uid://b4u7olqeoa2ww" path="res://assets/textures/megastructure/damaged_concrete_floor_diff.jpg" id="2_yek3t"]
+[ext_resource type="Texture2D" uid="uid://b8wcsuh1ybuhn" path="res://assets/textures/megastructure/damaged_concrete_floor_nor.jpg" id="3_dxotc"]
+[ext_resource type="Texture2D" uid="uid://bwkedqou0fq2e" path="res://assets/textures/megastructure/damaged_concrete_floor_rough.jpg" id="4_vkife"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_8b47e")
+shader_parameter/base_color = Color(0.5, 0.51, 0.5, 1)
+shader_parameter/grid_color = Color(0.32, 0.33, 0.32, 1)
+shader_parameter/major_grid_color = Color(0.2, 0.21, 0.2, 1)
+shader_parameter/accent_color = Color(0.74, 0.74, 0.7, 1)
+shader_parameter/grid_scale = 1.0
+shader_parameter/roughness_base = 0.92
+shader_parameter/metallic_base = 0.03
+shader_parameter/emission_boost = 0.12
+shader_parameter/tex_albedo = ExtResource("2_yek3t")
+shader_parameter/tex_normal = ExtResource("3_dxotc")
+shader_parameter/tex_roughness = ExtResource("4_vkife")
+shader_parameter/tex_scale = 0.16
+shader_parameter/tex_strength = 0.94
+shader_parameter/normal_strength = 1.12
+shader_parameter/surface_mode = 0

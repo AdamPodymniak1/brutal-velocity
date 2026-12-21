@@ -10,6 +10,7 @@ extends Area3D
 			_rebuild_visuals()
 
 @export var respawn_time: float = 4.0
+@export var min_respawn_distance: float = 0.0
 @export var pickup_scale: float = 1.0:
 	set(v):
 		pickup_scale = maxf(0.4, v)
@@ -25,6 +26,7 @@ var _available: bool = true
 var _locked_out: bool = false
 var _respawn_timer: float = 0.0
 var _spin_t: float = 0.0
+var _player_ref: Node3D
 
 static var _gun_scene_cache: Dictionary = {}
 
@@ -35,6 +37,8 @@ func _ready() -> void:
 	monitoring = true
 	monitorable = false
 	add_to_group(&"perk_pickups")
+	if min_respawn_distance <= 0.0 and global_position.x >= 650.0 and global_position.x <= 910.0:
+		min_respawn_distance = 24.0
 	_rebuild_visuals()
 	if not Engine.is_editor_hint():
 		if not body_entered.is_connected(_on_body_entered):
@@ -229,12 +233,21 @@ func _process(delta: float) -> void:
 		return
 
 	if not _available and not _locked_out and respawn_time > 0.0:
-		_respawn_timer -= delta
+		if _respawn_timer > 0.0:
+			_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
-			_available = true
-			if _visual_root != null:
-				_visual_root.visible = true
-			set_deferred(&"monitoring", true)
+			var can_respawn := true
+			if min_respawn_distance > 0.0:
+				if _player_ref == null or not is_instance_valid(_player_ref):
+					_player_ref = get_tree().root.find_child("Player", true, false) as Node3D
+				if _player_ref != null and is_instance_valid(_player_ref):
+					if global_position.distance_to(_player_ref.global_position) < min_respawn_distance:
+						can_respawn = false
+			if can_respawn:
+				_available = true
+				if _visual_root != null:
+					_visual_root.visible = true
+				set_deferred(&"monitoring", true)
 
 
 func _on_body_entered(body: Node3D) -> void:
@@ -243,6 +256,7 @@ func _on_body_entered(body: Node3D) -> void:
 	var player := body as PlayerController
 	if player == null:
 		return
+	_player_ref = player
 	player.collect_perk(perk_type)
 	if respawn_time <= 0.0:
 		queue_free()

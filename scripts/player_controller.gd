@@ -232,12 +232,14 @@ var _pull_grapple_speed: float = 0.0
 var _pull_grapple_min_hold: float = 0.14
 var _mouse_capture_cooldown: float = 0.0
 var _weapon_fire_cd: float = 0.0
+@export var arena_fire_cooldown_mult: float = 1.8
 var _reload_accum: float = 0.0
 var _hp_regen_delay: float = 0.0
 var _combat_hud_timer: float = 0.0
 var _damage_invuln_timer: float = 0.0
 var _tether_track_node: Node3D = null
 var _tracers: Array[Dictionary] = []
+var _tracer_mesh: CylinderMesh
 var _weapon_rig: Node3D
 var _weapon_models: Dictionary = {}
 var _weapon_model_paths: Dictionary = {}
@@ -343,6 +345,9 @@ var _speed_window_a: float = 0.0
 var _speed_window_b: float = 0.0
 var accel_burst: float = 0.0
 var _fov_impulse: float = 0.0
+var _cam_speed_smooth: float = 0.0
+var _cam_lean_x: float = 0.0
+var _cam_wind_phase: float = 0.0
 var _prev_horiz_speed: float = 0.0
 var _prev_abs_vy: float = 0.0
 var crosshair_bloom: float = 0.0
@@ -692,7 +697,7 @@ func _setup_psx_camera_pass() -> void:
 	quad_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := ShaderMaterial.new()
 	mat.shader = psx_shader
-	mat.render_priority = 12
+	mat.render_priority = -128
 	quad_inst.material_override = mat
 	camera.add_child(quad_inst)
 
@@ -1302,6 +1307,9 @@ func _physics_process(delta: float) -> void:
 	if ricochet_timer > 0.0:
 		did_perk_ricochet = _check_perk_kinetic_ricochet(pre_move_vel)
 
+	if not did_perk_ricochet and not on_floor:
+		_catch_wall_from_collision(pre_move_vel, wish_dir)
+
 	if not did_perk_ricochet and grapple_mode != GrappleMode.NONE and _grapple_ricochet_cd <= 0.0:
 		_check_grapple_wall_ricochet(pre_move_vel)
 
@@ -1385,6 +1393,9 @@ func _on_landed(wish_dir: Vector3) -> void:
 	var dip_scale := clampf(impact_speed / 16.0, 0.15, 1.45)
 	_cam_land_vel -= dip_scale * (4.6 - flow_factor * 1.4)
 	_shake_trauma = clampf(_shake_trauma + dip_scale * 0.28, 0.0, 1.0)
+	if impact_speed > 5.0:
+		var land_db := lerpf(-13.0, -3.5, clampf((impact_speed - 5.0) / 18.0, 0.0, 1.0))
+		KineticAudio.play_world_3d("land_heavy_01" if (randi() % 2 == 0) else "land_heavy_02", global_position, land_db, lerpf(1.12, 0.84, clampf(impact_speed / 22.0, 0.0, 1.0)), 0.06, 12.0, 85.0, KineticAudio.BUS_FOLEY)
 	if impact_speed > 8.5:
 		_spawn_dust_burst(global_position, Vector3.UP, 7, clampf(impact_speed / 18.0, 0.55, 1.05))
 
@@ -1779,9 +1790,14 @@ func _try_start_wallrun(wish_dir: Vector3) -> bool:
 	if wall_tangent.dot(look_fwd) < 0.0:
 		wall_tangent = -wall_tangent
 
-	if hvel.normalized().dot(wall_tangent) < 0.25 and wish_dir.dot(wall_tangent) < 0.25:
+	if hvel.normalized().dot(wall_tangent) < 0.12 and wish_dir.dot(wall_tangent) < 0.12:
 		return false
 
+	_begin_wallrun(wn, side, wall_tangent, hvel)
+	return true
+
+
+func _begin_wallrun(wn: Vector3, side: int, wall_tangent: Vector3, hvel: Vector3) -> void:
 	_is_wallrunning = true
 	_recharge_air_jump()
 	_is_sliding = false
@@ -1806,7 +1822,34 @@ func _try_start_wallrun(wish_dir: Vector3) -> bool:
 	velocity.y = clamp(velocity.y * 0.35 + 2.4, 1.4, 5.2)
 
 	_trigger_kinetic_feedback("WALL RUN", bonus, 0.32)
-	return true
+
+
+func _catch_wall_from_collision(pre_vel: Vector3, wish_dir: Vector3) -> bool:
+	if _is_wallrunning or is_on_floor() or grapple_mode != GrappleMode.NONE or _active_rail != null:
+		return false
+	if ricochet_timer > 0.0 or _ricochet_wall_suppress_timer > 0.0 or _just_launched:
+		return false
+	var pre_h := Vector3(pre_vel.x, 0.0, pre_vel.z)
+	if pre_h.length() < wallrun_min_speed:
+		return false
+	for i in range(get_slide_collision_count()):
+		var col := get_slide_collision(i)
+		var wn := col.get_normal()
+		if absf(wn.y) >= 0.25:
+			continue
+		wn = Vector3(wn.x, 0.0, wn.z).normalized()
+		if _wall_regrab_timer > 0.0 and wn.dot(_last_wall_normal) > 0.78:
+			continue
+		var tangent := wn.cross(Vector3.UP).normalized()
+		var pre_dir := pre_h.normalized()
+		if tangent.dot(pre_dir) < 0.0:
+			tangent = -tangent
+		if tangent.dot(pre_dir) < 0.12 and wish_dir.dot(tangent) < 0.12:
+			continue
+		var side_i := -1 if wn.dot(global_basis.x) > 0.0 else 1
+		_begin_wallrun(wn, side_i, tangent, pre_h)
+		return true
+	return false
 
 
 func _process_wallrun(delta: float, _wish_dir: Vector3) -> void:
@@ -2461,6 +2504,8 @@ func apply_bounce_pad(launch_dir: Vector3, base_impulse: float, preserve_ratio: 
 	_peak_fall_speed = 0.0
 	_just_launched = true
 	floor_snap_length = 0.0
+	KineticAudio.play_world_3d("pad_spring_01" if (randi() % 2 == 0) else "pad_spring_02", pad_pos, -2.5, 0.92, 0.06, 16.0, 110.0, KineticAudio.BUS_WORLD)
+	KineticAudio.play_world_3d("pneumatic_boost", pad_pos, -4.5, 0.78, 0.05, 16.0, 110.0, KineticAudio.BUS_WORLD)
 
 	var dir := launch_dir.normalized()
 
@@ -3620,14 +3665,11 @@ func notify_enemy_hit(killed: bool) -> void:
 		_shake_trauma = clampf(_shake_trauma + 0.28, 0.0, 1.0)
 		shockwave_triggered.emit(0.45, global_position)
 		_trigger_kill_hitstop(38, 0.26)
-		weapon_sfx_requested.emit("enemy_kill", 1.8, 1.02, 0.72)
 		if player_hp < player_max_hp:
 			heal_player(30.0)
 			kinetic_event.emit("HOSTILE ELIMINATED  +30 HP", 0.0, 0.78, global_position)
 		else:
 			kinetic_event.emit("HOSTILE ELIMINATED", 0.0, 0.74, global_position)
-	else:
-		weapon_sfx_requested.emit("enemy_hit", -2.2, 1.12, 0.12)
 
 
 func notify_projectile_explosion(pos: Vector3, radius: float, proj: Node3D) -> void:
@@ -3635,7 +3677,9 @@ func notify_projectile_explosion(pos: Vector3, radius: float, proj: Node3D) -> v
 		_tether_track_node = null
 		_release_grapple(true, true)
 	var is_big := radius > 7.5
-	weapon_sfx_requested.emit("explosion", 3.2 if is_big else -2.5, 0.94 if is_big else 1.24, 1.0 if is_big else 0.25)
+	KineticAudio.play_world_3d("explosion_3d", pos, 3.0 if is_big else -2.5, 0.90 if is_big else 1.22, 0.06, 26.0, 220.0, KineticAudio.BUS_WEAPONS)
+	if is_big:
+		KineticAudio.play_world_3d("rubble_scatter_01" if (randi() % 2 == 0) else "rubble_scatter_02", pos, -2.0, 0.88, 0.08, 22.0, 170.0, KineticAudio.BUS_WORLD)
 	_spawn_fx_ring(pos, Vector3.UP, Color(1.0, 0.62, 0.16), 0.36 if is_big else 0.18, radius * 0.92)
 	if is_big:
 		_trigger_world_impact(1.15, pos)
@@ -3845,6 +3889,9 @@ func _try_fire_active_weapon() -> void:
 		PerkType.CONCRETE_CONJURE:
 			_fire_railgun_sniper()
 
+	if _is_in_active_combat():
+		_weapon_fire_cd *= arena_fire_cooldown_mult
+
 	if cur_ammo <= 0:
 		if rem_reloads > 0 and not get_gun_reload_steps(p_type).is_empty():
 			weapon_sfx_requested.emit("cock_down", -3.0, 1.42, 0.0)
@@ -3895,6 +3942,8 @@ func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, 
 	elif not wall_hit.is_empty():
 		var wn: Vector3 = wall_hit["normal"]
 		_spawn_fx_spark_burst(end_pt + wn * 0.08, col.lerp(Color(1.0, 0.92, 0.75), 0.45), 1 if is_pellet else 4, 8.5, 0.055, 0.22, 1.0)
+		if not is_pellet or randf() < 0.25:
+			KineticAudio.play_world_3d("concrete_chip_01" if (randi() % 2 == 0) else "concrete_chip_02", end_pt, -9.5 if is_pellet else -5.5, 1.05, 0.12, 12.0, 95.0, KineticAudio.BUS_WORLD)
 		if not is_pellet or randf() < 0.28:
 			_spawn_fx_ring(end_pt + wn * 0.04, wn, col, 0.14, 0.95)
 
@@ -4161,35 +4210,67 @@ func _fire_railgun_sniper() -> void:
 	weapon_sfx_requested.emit("rifle", 3.2, 0.78, 1.0)
 
 
-func _spawn_tracer(p0: Vector3, p1: Vector3, col: Color, dur: float, radius: float = 0.045) -> void:
-	var diff := p1 - p0
-	var dist := diff.length()
-	if dist < 0.15:
-		return
+func _make_tracer_node(col: Color, a: float) -> Array:
+	if _tracer_mesh == null:
+		_tracer_mesh = CylinderMesh.new()
+		_tracer_mesh.top_radius = 1.0
+		_tracer_mesh.bottom_radius = 1.0
+		_tracer_mesh.height = 1.0
+		_tracer_mesh.radial_segments = 4
+		_tracer_mesh.rings = 1
+		_tracer_mesh.cap_top = false
+		_tracer_mesh.cap_bottom = false
 	var mi := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = 1.0
-	cyl.radial_segments = 6
-	mi.mesh = cyl
+	mi.mesh = _tracer_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.95)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(col.r, col.g, col.b, a)
 	mi.material_override = mat
+	return [mi, mat]
 
+
+func _place_tracer_segment(mi: MeshInstance3D, p0: Vector3, p1: Vector3, radius: float) -> void:
+	var diff := p1 - p0
+	var dist := diff.length()
+	if dist < 0.02:
+		mi.visible = false
+		return
+	mi.visible = true
 	var dir := diff / dist
 	var up_ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 	var right := up_ref.cross(dir).normalized()
 	var fwd := dir.cross(right).normalized()
-	mi.global_transform = Transform3D(Basis(right, dir, fwd), (p0 + p1) * 0.5)
-	mi.scale = Vector3(1.0, dist, 1.0)
+	mi.global_transform = Transform3D(Basis(right * radius, dir * dist, fwd * radius), (p0 + p1) * 0.5)
 
+
+func _spawn_tracer(p0: Vector3, p1: Vector3, col: Color, dur: float, radius: float = 0.045) -> void:
+	var dist := p0.distance_to(p1)
+	if dist < 0.15:
+		return
+	if _tracers.size() > 28:
+		return
 	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
-	if parent_node != null:
-		parent_node.add_child(mi)
-		_tracers.append({"node": mi, "mat": mat, "t": 0.0, "dur": dur})
+	if parent_node == null:
+		return
+	var rad := maxf(radius * 0.85, 0.028)
+	var life := maxf(dur, 0.18) * 1.25
+	var trail := _make_tracer_node(col.lerp(Color(0.80, 0.82, 0.80), 0.35), 0.62)
+	var trail_mi: MeshInstance3D = trail[0]
+	parent_node.add_child(trail_mi)
+	_place_tracer_segment(trail_mi, p0, p1, rad * 0.55)
+	var slug := _make_tracer_node(Color(1.0, 0.97, 0.88), 1.0)
+	var slug_mi: MeshInstance3D = slug[0]
+	parent_node.add_child(slug_mi)
+	_place_tracer_segment(slug_mi, p0, p0 + (p1 - p0) / dist * minf(dist, 0.5), rad * 1.7)
+	_tracers.append({
+		"node": trail_mi, "mat": trail[1], "slug": slug_mi, "slug_mat": slug[1],
+		"p0": p0, "p1": p1, "dist": dist, "rad": rad,
+		"slug_len": clampf(dist * 0.30, 1.8, 7.5),
+		"t": 0.0, "dur": life,
+	})
 
 
 func _update_tracers(delta: float) -> void:
@@ -4197,16 +4278,34 @@ func _update_tracers(delta: float) -> void:
 	while i >= 0:
 		var item: Dictionary = _tracers[i]
 		var node: MeshInstance3D = item["node"]
-		var mat: StandardMaterial3D = item["mat"]
+		var slug_mi: MeshInstance3D = item["slug"]
 		var t: float = float(item["t"]) + delta
 		var dur: float = float(item["dur"])
 		item["t"] = t
 		if not is_instance_valid(node) or t >= dur:
 			if is_instance_valid(node):
 				node.queue_free()
+			if is_instance_valid(slug_mi):
+				slug_mi.queue_free()
 			_tracers.remove_at(i)
-		elif is_instance_valid(mat):
-			mat.albedo_color.a = clampf(1.0 - t / dur, 0.0, 1.0)
+		else:
+			var mat: StandardMaterial3D = item["mat"]
+			var frac := clampf(t / dur, 0.0, 1.0)
+			var steps := floorf((1.0 - frac) * 4.0 + 0.999) / 4.0
+			if is_instance_valid(mat):
+				mat.albedo_color.a = steps * 0.62
+			var p0: Vector3 = item["p0"]
+			var p1: Vector3 = item["p1"]
+			var dist: float = float(item["dist"])
+			var rad: float = float(item["rad"])
+			var head := minf(dist, t * 340.0)
+			var tail := maxf(0.0, head - float(item["slug_len"]))
+			var d := (p1 - p0) / dist
+			if is_instance_valid(slug_mi):
+				if tail >= dist - 0.05:
+					slug_mi.visible = false
+				else:
+					_place_tracer_segment(slug_mi, p0 + d * tail, p0 + d * head, rad * 1.7)
 		i -= 1
 
 
@@ -4215,8 +4314,10 @@ func _clear_tracers() -> void:
 		var node: MeshInstance3D = item["node"]
 		if is_instance_valid(node):
 			node.queue_free()
+		var slug_mi: MeshInstance3D = item["slug"]
+		if is_instance_valid(slug_mi):
+			slug_mi.queue_free()
 	_tracers.clear()
-
 
 func _is_ceiling_blocked() -> bool:
 	ray_ceiling.force_raycast_update()
@@ -4724,9 +4825,10 @@ func _update_camera_rig(delta: float) -> void:
 	if is_on_floor() and not _is_sliding and _active_rail == null and grapple_mode == GrappleMode.NONE and horiz_speed > 0.8:
 		var freq := lerpf(8.2, 15.2, clampf(horiz_speed / 18.0, 0.0, 1.0))
 		_bob_phase += delta * freq
-		var bob_amp := lerpf(0.068, 0.022, flow_factor) * clampf(horiz_speed / 5.0, 0.0, 1.0)
+		var glide := 1.0 - 0.62 * smoothstep(13.0, 30.0, horiz_speed)
+		var bob_amp := lerpf(0.068, 0.022, flow_factor) * clampf(horiz_speed / 5.0, 0.0, 1.0) * glide
 		bob_y = sin(_bob_phase * 2.0) * bob_amp
-		bob_roll = cos(_bob_phase) * lerpf(0.022, 0.008, flow_factor)
+		bob_roll = cos(_bob_phase) * lerpf(0.022, 0.008, flow_factor) * glide
 
 		var step_idx := int(floor(_bob_phase / PI))
 		if step_idx > _last_step_index and horiz_speed > 1.3:
@@ -4757,15 +4859,23 @@ func _update_camera_rig(delta: float) -> void:
 	var shake_x := randf_range(-shake_mag, shake_mag)
 	var shake_y := randf_range(-shake_mag, shake_mag)
 
-	head.position = Vector3(shake_x, _current_eye_height + _cam_land_dip + bob_y + shake_y, 0.0)
+	_cam_speed_smooth = lerpf(_cam_speed_smooth, horiz_speed, clampf(6.0 * delta, 0.0, 1.0))
+	var rush := smoothstep(22.0, 44.0, _cam_speed_smooth)
+	_cam_wind_phase += delta * (9.0 + rush * 16.0)
+	var wind_x := sin(_cam_wind_phase) * 0.0035 * rush
+	var wind_y := sin(_cam_wind_phase * 1.37 + 1.3) * 0.0030 * rush
+	var lean_target := clampf(local_vel.x * 0.0042, -0.075, 0.075)
+	_cam_lean_x = lerpf(_cam_lean_x, lean_target, clampf(7.5 * delta, 0.0, 1.0))
+
+	head.position = Vector3(shake_x + wind_x + _cam_lean_x, _current_eye_height + _cam_land_dip + bob_y + shake_y + wind_y, 0.0)
 	camera.rotation = Vector3(
 		clampf(_pitch + _cam_pitch_kick + heavy_lunge_pitch, deg_to_rad(-89.0), deg_to_rad(89.0)),
 		0.0,
 		_cam_roll
 	)
 
-	var speed_fov_t := smoothstep(3.0, 26.0, horiz_speed)
-	var target_fov := lerpf(base_fov, max_fov, speed_fov_t) + _fov_impulse
+	var speed_fov_t := smoothstep(3.0, 26.0, _cam_speed_smooth) * 0.78 + smoothstep(24.0, 48.0, _cam_speed_smooth) * 0.22
+	var target_fov := lerpf(base_fov, max_fov, speed_fov_t) + _fov_impulse * 0.85
 	if _is_sliding:
 		target_fov += 6.5
 	elif _active_rail != null:
@@ -4776,4 +4886,4 @@ func _update_camera_rig(delta: float) -> void:
 		target_fov += clampf((velocity.y - 12.0) * 0.42, 0.0, 10.5)
 	elif _is_wallrunning:
 		target_fov += 4.5 - wall_cap_drag * 3.5
-	camera.fov = lerpf(camera.fov, clampf(target_fov, 74.0, 122.0), clampf(11.0 * delta, 0.0, 1.0))
+	camera.fov = lerpf(camera.fov, clampf(target_fov, 74.0, 122.0), clampf(8.5 * delta, 0.0, 1.0))

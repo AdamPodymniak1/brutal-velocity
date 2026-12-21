@@ -501,6 +501,8 @@ func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.Z
 	if hp <= 0.0:
 		_die(hit_pos, knockback)
 		return true
+	var armor_k := "armor_hit_0%d" % ((randi() % 3) + 1)
+	KineticAudio.play_world_3d(armor_k, hit_pos, -3.5, 1.02, 0.10, 18.0, 130.0, KineticAudio.BUS_WORLD)
 	return false
 
 
@@ -508,6 +510,9 @@ func _die(hit_pos: Vector3, knockback: Vector3) -> void:
 	is_alive = false
 	_state = AIState.DEAD
 	collision_layer = 0
+	var collapse_k := "enemy_collapse_0%d" % ((randi() % 3) + 1)
+	KineticAudio.play_world_3d(collapse_k, global_position + Vector3(0.0, 1.2, 0.0), 0.5, 0.92, 0.08, 22.0, 160.0, KineticAudio.BUS_WORLD)
+	KineticAudio.play_world_3d("metal_slam_01", global_position + Vector3(0.0, 1.2, 0.0), -2.5, 0.82, 0.06, 20.0, 150.0, KineticAudio.BUS_WORLD)
 	var spawn_xform := _visual_root.global_transform if _visual_root != null else global_transform
 	var death_knock := knockback
 	if death_knock.length_squared() < 1.0 and _player != null and is_instance_valid(_player):
@@ -928,6 +933,8 @@ func _begin_aiming(initial_dir: Vector3) -> void:
 	_state = AIState.AIMING
 	_state_timer = 0.0
 	_aim_dir = initial_dir.normalized()
+	if enemy_type != EnemyType.RUSHER:
+		KineticAudio.play_world_3d("enemy_charge", _get_eye_pos(), -6.5, 0.85 if enemy_type == EnemyType.RAIL_SNIPER else 1.05, 0.06, 16.0, 115.0, KineticAudio.BUS_WORLD)
 
 
 func _rotate_dir_toward(cur_dir: Vector3, target_dir: Vector3, max_angle: float) -> Vector3:
@@ -1005,6 +1012,9 @@ func _fire_sniper_scorch_beam(origin: Vector3, dir: Vector3) -> void:
 		end_pt = wall_hit["position"]
 
 	var seg_len := origin.distance_to(end_pt)
+	KineticAudio.play_world_3d("enemy_shot_heavy", origin, 1.5, 0.82, 0.05, 28.0, 195.0, KineticAudio.BUS_WEAPONS)
+	if not wall_hit.is_empty():
+		KineticAudio.play_world_3d("concrete_chip_01", end_pt, -4.0, 0.88, 0.08, 16.0, 120.0, KineticAudio.BUS_WORLD)
 	if _shot_fx_mesh != null and seg_len > 0.2:
 		var up_ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 		var right := up_ref.cross(dir).normalized()
@@ -1032,6 +1042,13 @@ func _fire_bullet_hell_wave(step_idx: int) -> void:
 	var up_ref := Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 	var right := fwd.cross(up_ref).normalized()
 	var local_up := right.cross(fwd).normalized()
+
+	if enemy_type == EnemyType.STRIKER:
+		KineticAudio.play_world_3d("enemy_shot_burst", origin, -2.5, 1.02 + float(step_idx) * 0.04, 0.06, 22.0, 165.0, KineticAudio.BUS_WEAPONS)
+	elif enemy_type == EnemyType.BOMBARDIER:
+		KineticAudio.play_world_3d("enemy_shot_heavy", origin, 0.0, 0.72, 0.05, 24.0, 180.0, KineticAudio.BUS_WEAPONS)
+	elif enemy_type == EnemyType.RAIL_SNIPER and step_idx > 0:
+		KineticAudio.play_world_3d("enemy_shot_burst", origin, -1.5, 0.90, 0.05, 22.0, 170.0, KineticAudio.BUS_WEAPONS)
 
 	match enemy_type:
 		EnemyType.STRIKER:

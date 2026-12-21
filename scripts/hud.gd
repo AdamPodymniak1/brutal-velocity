@@ -4,9 +4,16 @@ extends Control
 
 @export var player_path: NodePath
 
+static var instance: KineticHUD = null
+
+const UI_SETTINGS_PATH := "user://ui_settings.cfg"
+
 var _player: PlayerController
 var _font: Font
+var _font_mono: Font
+var _font_display: Font
 var _hud_visible: bool = true
+var minimal_ui: bool = true
 
 var _event_label: String = ""
 var _event_bonus: float = 0.0
@@ -17,6 +24,7 @@ var _finish_banner_timer: float = 0.0
 var _last_finish_time: float = 0.0
 var _last_finish_peak: float = 0.0
 var _last_finish_chain: int = 0
+var _last_finish_is_best: bool = false
 var _pickup_anims: Array[Dictionary] = []
 var _hp_ghost: float = 100.0
 var _hud_clock: float = 0.0
@@ -30,11 +38,25 @@ const COL_CAP_WARN := Color(0.84, 0.30, 0.24, 0.98)
 const COL_TEXT := Color(0.92, 0.93, 0.92, 0.96)
 const COL_MUTED := Color(0.62, 0.65, 0.68, 0.88)
 
+const MIN_BG := Color(0.06, 0.07, 0.075, 0.76)
+const MIN_BORDER := Color(0.56, 0.58, 0.57, 0.44)
+const MIN_BONE := Color(0.86, 0.87, 0.84, 0.94)
+const MIN_MUTED := Color(0.58, 0.60, 0.59, 0.84)
+const MIN_SLATE := Color(0.42, 0.64, 0.64, 0.92)
+const MIN_AMBER := Color(0.82, 0.62, 0.28, 0.96)
+const MIN_RUST := Color(0.76, 0.26, 0.22, 0.96)
+const MIN_OLIVE := Color(0.48, 0.68, 0.44, 0.94)
+const MIN_SHADOW := Color(0.03, 0.035, 0.04, 0.78)
+
 
 func _ready() -> void:
+	instance = self
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
+	_font_mono = _load_pixel_font("res://assets/fonts/Silkscreen-Regular.ttf")
+	_font_display = _load_pixel_font("res://assets/fonts/Silkscreen-Bold.ttf")
+	_load_ui_settings()
 
 	if player_path != NodePath():
 		_player = get_node_or_null(player_path) as PlayerController
@@ -46,6 +68,42 @@ func _ready() -> void:
 		_player.course_finished.connect(_on_course_finished)
 		_player.perk_collected.connect(_on_perk_collected)
 		_player.perk_used.connect(_on_perk_used)
+
+
+func _exit_tree() -> void:
+	if instance == self:
+		instance = null
+
+
+func _load_pixel_font(path: String) -> Font:
+	if ResourceLoader.exists(path):
+		var src := ResourceLoader.load(path) as FontFile
+		if src != null:
+			var dup := src.duplicate() as FontFile
+			dup.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+			dup.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+			dup.hinting = TextServer.HINTING_NONE
+			dup.multichannel_signed_distance_field = false
+			return dup
+	return _font
+
+
+func set_ui_mode(use_minimal: bool) -> void:
+	minimal_ui = use_minimal
+	_save_ui_settings()
+	queue_redraw()
+
+
+func _load_ui_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(UI_SETTINGS_PATH) == OK:
+		minimal_ui = bool(cfg.get_value("hud", "minimal_ui", true))
+
+
+func _save_ui_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("hud", "minimal_ui", minimal_ui)
+	cfg.save(UI_SETTINGS_PATH)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -113,6 +171,7 @@ func _on_course_finished(final_time: float, peak_spd: float, max_ch: int) -> voi
 	_last_finish_time = final_time
 	_last_finish_peak = peak_spd
 	_last_finish_chain = max_ch
+	_last_finish_is_best = (_player != null and _player.course_best_time > 0.0 and absf(_player.course_best_time - final_time) < 0.02)
 	_finish_banner_timer = 7.5
 
 
@@ -186,6 +245,10 @@ func _draw() -> void:
 	var sz := get_viewport_rect().size
 	var center := sz * 0.5
 
+	if minimal_ui:
+		_draw_minimal_hud(sz, center)
+		return
+
 	_draw_crosshair_and_arc(center)
 	_draw_incoming_threat_radar(center)
 	_draw_damage_direction_indicators(center)
@@ -220,6 +283,759 @@ func _draw() -> void:
 
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open:
 		_draw_mouse_paused_hint(center)
+
+
+func _muted_brutal_accent(col: Color) -> Color:
+	var luma := col.r * 0.299 + col.g * 0.587 + col.b * 0.114
+	var desat := Color(luma, luma, luma, col.a).lerp(col, 0.62)
+	return desat.lerp(MIN_BONE, 0.10)
+
+
+func _get_minimal_speed_color(spd: float) -> Color:
+	if spd > _player.max_hard_speed + 0.1:
+		return MIN_OLIVE
+	if spd < _player.flow_threshold:
+		return MIN_BONE.lerp(MIN_MUTED, 0.25)
+	if spd < _player.overdrive_threshold:
+		var t := smoothstep(_player.flow_threshold, _player.overdrive_threshold, spd)
+		return MIN_SLATE.lerp(MIN_AMBER, t * 0.35)
+	var t2 := smoothstep(_player.overdrive_threshold, 28.0, spd)
+	return MIN_SLATE.lerp(MIN_AMBER, 0.35 + t2 * 0.65)
+
+
+func _px(v: Vector2, grid: float = 2.0) -> Vector2:
+	return Vector2(floorf(v.x / grid) * grid, floorf(v.y / grid) * grid)
+
+
+func _draw_px_rect(pos: Vector2, sz: Vector2, col: Color, grid: float = 2.0) -> void:
+	var p := _px(pos, grid)
+	var s := Vector2(maxf(grid, roundf(sz.x / grid) * grid), maxf(grid, roundf(sz.y / grid) * grid))
+	draw_rect(Rect2(p, s), col, true)
+
+
+func _draw_px_line(p0: Vector2, p1: Vector2, col: Color, px_sz: float = 2.0, with_shadow: bool = false) -> void:
+	var a := _px(p0, px_sz)
+	var b := _px(p1, px_sz)
+	var d := b - a
+	var steps := maxi(1, int(maxf(absf(d.x), absf(d.y)) / px_sz))
+	var shadow_c := Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, col.a * 0.78)
+	for i in range(steps + 1):
+		var t := float(i) / float(steps)
+		var pt := _px(a.lerp(b, t), px_sz)
+		if with_shadow:
+			draw_rect(Rect2(pt + Vector2(px_sz, px_sz), Vector2(px_sz, px_sz)), shadow_c, true)
+		draw_rect(Rect2(pt, Vector2(px_sz, px_sz)), col, true)
+
+
+func _draw_px_diamond(center: Vector2, radius: float, col: Color, px_sz: float = 4.0, with_shadow: bool = true) -> void:
+	var c := _px(center, px_sz)
+	var r := roundf(radius / px_sz) * px_sz
+	var top := c + Vector2(0.0, -r)
+	var right := c + Vector2(r, 0.0)
+	var bot := c + Vector2(0.0, r)
+	var left := c + Vector2(-r, 0.0)
+	_draw_px_line(top, right, col, px_sz, with_shadow)
+	_draw_px_line(right, bot, col, px_sz, with_shadow)
+	_draw_px_line(bot, left, col, px_sz, with_shadow)
+	_draw_px_line(left, top, col, px_sz, with_shadow)
+
+
+func _draw_px_box(rect: Rect2, bg_col: Color, border_col: Color, accent_col: Color = Color.TRANSPARENT, accent_side: int = 0) -> void:
+	var p := _px(rect.position, 2.0)
+	var s := Vector2(maxf(8.0, roundf(rect.size.x / 2.0) * 2.0), maxf(8.0, roundf(rect.size.y / 2.0) * 2.0))
+	var g := 2.0
+	var sh := Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, bg_col.a * 0.85)
+	draw_rect(Rect2(p + Vector2(g, g), s), sh, true)
+
+	draw_rect(Rect2(p.x + g, p.y, s.x - g * 2.0, s.y), bg_col, true)
+	draw_rect(Rect2(p.x, p.y + g, s.x, s.y - g * 2.0), bg_col, true)
+
+	draw_rect(Rect2(p.x + g, p.y, s.x - g * 2.0, g), border_col, true)
+	draw_rect(Rect2(p.x + g, p.y + s.y - g, s.x - g * 2.0, g), border_col, true)
+	draw_rect(Rect2(p.x, p.y + g, g, s.y - g * 2.0), border_col, true)
+	draw_rect(Rect2(p.x + s.x - g, p.y + g, g, s.y - g * 2.0), border_col, true)
+
+	if accent_col.a > 0.01:
+		if accent_side == -1:
+			draw_rect(Rect2(p.x, p.y + g, g * 2.0, s.y - g * 2.0), accent_col, true)
+		elif accent_side == 1:
+			draw_rect(Rect2(p.x + s.x - g * 2.0, p.y + g, g * 2.0, s.y - g * 2.0), accent_col, true)
+
+
+func _draw_px_brackets(pt: Vector2, radius: float, arm: float, col: Color, px_sz: float = 2.0) -> void:
+	var c := _px(pt, px_sz)
+	var r := roundf(radius / px_sz) * px_sz
+	var b := maxf(px_sz * 2.0, roundf(arm / px_sz) * px_sz)
+	var sh := Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, col.a * 0.82)
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			var cx := c.x + sx * r
+			var cy := c.y + sy * r
+			var hx := cx - b if sx > 0.0 else cx
+			var hy := cy - px_sz if sy > 0.0 else cy
+			var vx := cx - px_sz if sx > 0.0 else cx
+			var vy := cy - b if sy > 0.0 else cy
+			draw_rect(Rect2(hx + px_sz, hy + px_sz, b, px_sz), sh, true)
+			draw_rect(Rect2(vx + px_sz, vy + px_sz, px_sz, b), sh, true)
+			draw_rect(Rect2(hx, hy, b, px_sz), col, true)
+			draw_rect(Rect2(vx, vy, px_sz, b), col, true)
+
+
+func _draw_px_arc(center: Vector2, radius: float, start_a: float, end_a: float, segments: int, fill_ratio: float, track_col: Color, fill_col: Color, px_sz: float = 4.0, ghost_ratio: float = -1.0, ghost_col: Color = Color.TRANSPARENT) -> void:
+	var total_span := end_a - start_a
+	var step := total_span / float(segments)
+	var sh_base := Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, 0.70)
+	for i in range(segments):
+		var seg_frac := (float(i) + 0.5) / float(segments)
+		var col := track_col
+		var lit := false
+		if seg_frac <= fill_ratio:
+			col = fill_col
+			lit = true
+		elif ghost_ratio > fill_ratio and seg_frac <= ghost_ratio:
+			col = ghost_col
+			lit = true
+		var a := start_a + (float(i) + 0.5) * step
+		var pt := _px(center + Vector2(cos(a), sin(a)) * radius - Vector2(px_sz * 0.5, px_sz * 0.5), 2.0)
+		if lit:
+			draw_rect(Rect2(pt + Vector2(2.0, 2.0), Vector2(px_sz, px_sz)), Color(sh_base.r, sh_base.g, sh_base.b, col.a * 0.72), true)
+		draw_rect(Rect2(pt, Vector2(px_sz, px_sz)), col, true)
+
+
+func _draw_px_text(font: Font, pos: Vector2, text: String, align: HorizontalAlignment, width: float, font_size: int, col: Color, with_shadow: bool = true) -> void:
+	var p := _px(pos, 2.0)
+	if with_shadow:
+		draw_string(font, p + Vector2(2.0, 2.0), text, align, width, font_size, Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, col.a * 0.85))
+	draw_string(font, p, text, align, width, font_size, col)
+
+
+func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
+	_draw_minimal_crosshair_and_arc(center)
+	_draw_minimal_incoming_radar(center)
+	_draw_minimal_damage_dirs(center)
+
+	if not _hud_visible:
+		return
+
+	_draw_minimal_crosshair_hp(center)
+	_draw_minimal_wall_cap(center)
+	_draw_minimal_grapple_lock(center)
+	_draw_minimal_enemy_markers(sz, center)
+	_draw_minimal_gun_lock_reticle()
+	_draw_minimal_hitmarker(center)
+	_draw_minimal_arena_clear_pulse(sz, center)
+	_draw_minimal_perk_inventory(sz)
+	_draw_minimal_pickup_anims(sz, center)
+	if _player.dash_slowmo_active:
+		_draw_minimal_side_dash_prompt(center)
+	if _player.reload_active:
+		_draw_minimal_reload_ui(center)
+	if _player.ricochet_timer > 0.0:
+		_draw_minimal_ricochet_bar(center)
+	_draw_minimal_echo_marker()
+	_draw_minimal_timer(sz)
+
+	if _finish_banner_timer > 0.0:
+		_draw_minimal_finish_banner(center)
+
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open:
+		_draw_minimal_paused_hint(center)
+
+
+func _draw_minimal_crosshair_and_arc(center: Vector2) -> void:
+	var c := _px(center, 2.0)
+	var spd := _player.horiz_speed
+	var col := _get_minimal_speed_color(spd)
+	if _player.wall_cap_drag > 0.1:
+		col = col.lerp(MIN_RUST, _player.wall_cap_drag)
+
+	var gap := roundf((lerpf(6.0, 12.0, clampf(spd / 28.0, 0.0, 1.0)) + _player.crosshair_bloom * 10.0) / 2.0) * 2.0
+	var tick := roundf((4.0 + _player.crosshair_bloom * 2.0) / 2.0) * 2.0
+	var c_col := MIN_BONE
+
+	draw_rect(Rect2(c + Vector2(0.0, 0.0), Vector2(4.0, 4.0)), MIN_SHADOW, true)
+	draw_rect(Rect2(c - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), c_col, true)
+
+	var ticks: Array[Rect2] = [
+		Rect2(c.x - gap - tick, c.y - 1.0, tick, 2.0),
+		Rect2(c.x + gap, c.y - 1.0, tick, 2.0),
+		Rect2(c.x - 1.0, c.y - gap - tick, 2.0, tick),
+		Rect2(c.x - 1.0, c.y + gap, 2.0, tick),
+	]
+	for tr in ticks:
+		var rp := _px(tr.position, 2.0)
+		draw_rect(Rect2(rp + Vector2(2.0, 2.0), tr.size), MIN_SHADOW, true)
+		draw_rect(Rect2(rp, tr.size), c_col, true)
+
+	if _player.grapple_mode != PlayerController.GrappleMode.NONE or _player.grapple_target_in_range:
+		var r := 14.0 if _player.grapple_mode == PlayerController.GrappleMode.NONE else 18.0
+		var gcol := MIN_SLATE if _player.grapple_mode == PlayerController.GrappleMode.NONE else MIN_AMBER
+		_draw_px_brackets(c, r, 6.0, gcol, 2.0)
+
+	if not _hud_visible:
+		return
+
+	var arc_radius := 42.0
+	var start_a := deg_to_rad(148.0)
+	var end_a := deg_to_rad(32.0)
+	var max_arc_v := _player.max_hard_speed
+	var fill_t := clampf(spd / max_arc_v, 0.0, 1.0)
+	_draw_px_arc(c, arc_radius, start_a, end_a, 15, fill_t, Color(0.86, 0.87, 0.84, 0.16), col, 4.0)
+
+	var flow_t := clampf(_player.flow_threshold / max_arc_v, 0.0, 1.0)
+	var od_t := clampf(_player.overdrive_threshold / max_arc_v, 0.0, 1.0)
+	for notch_t: float in [flow_t, od_t]:
+		var na := lerpf(start_a, end_a, notch_t)
+		var np := _px(c + Vector2(cos(na), sin(na)) * (arc_radius + 6.0) - Vector2(1.0, 1.0), 2.0)
+		draw_rect(Rect2(np, Vector2(2.0, 2.0)), Color(0.86, 0.87, 0.84, 0.55), true)
+
+	if _player.double_jump_unlocked:
+		var dj_ready := _player.air_jumps_left > 0
+		var dj_col := Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.84) if dj_ready else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.16)
+		var jp := _px(Vector2(c.x - 14.0, c.y + 50.0), 2.0)
+		if dj_ready:
+			draw_rect(Rect2(jp + Vector2(2.0, 2.0), Vector2(28.0, 4.0)), MIN_SHADOW, true)
+		draw_rect(Rect2(jp, Vector2(28.0, 4.0)), dj_col, true)
+
+
+func _draw_minimal_crosshair_hp(center: Vector2) -> void:
+	var hud_a := _player.hp_hud_alpha
+	if hud_a <= 0.01:
+		return
+
+	var c := _px(center, 2.0)
+	var hp := _player.player_hp
+	var max_hp := maxf(_player.player_max_hp, 1.0)
+	var hp_t := clampf(hp / max_hp, 0.0, 1.0)
+	var ghost_t := clampf(_hp_ghost / max_hp, 0.0, 1.0)
+	var arc_radius := 42.0
+	var start_a := deg_to_rad(212.0)
+	var end_a := deg_to_rad(328.0)
+
+	var col := Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.90 * hud_a)
+	if hp_t < 0.30:
+		var pulse := 0.58 + 0.42 * sin(_hud_clock * 11.0)
+		col = Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, 0.96 * pulse * hud_a)
+	elif hp_t < 0.58:
+		col = Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.92 * hud_a)
+
+	var track_c := Color(0.86, 0.87, 0.84, 0.14 * hud_a)
+	var ghost_c := Color(0.92, 0.88, 0.86, 0.55 * hud_a)
+	_draw_px_arc(c, arc_radius, start_a, end_a, 13, hp_t, track_c, col, 4.0, ghost_t, ghost_c)
+
+
+func _draw_minimal_wall_cap(center: Vector2) -> void:
+	if _player.state != PlayerController.MoveState.WALL_RUN:
+		return
+	var side_x := -82.0 if _player.wall_side < 0.0 else 74.0
+	var bar_pos := _px(center + Vector2(side_x, -36.0), 2.0)
+	var bar_size := Vector2(8.0, 72.0)
+	_draw_px_box(Rect2(bar_pos - Vector2(2.0, 2.0), bar_size + Vector2(4.0, 4.0)), MIN_BG, MIN_BORDER)
+	var segs := 10
+	var fill_r := _player.wall_sweetspot_ratio if _player.wall_cap_drag <= 0.01 else _player.wall_cap_drag
+	var col := MIN_SLATE if _player.wall_cap_drag <= 0.01 else MIN_RUST
+	for i in range(segs):
+		var frac := (float(i) + 0.5) / float(segs)
+		var sy := bar_pos.y + bar_size.y - float(i + 1) * 6.0 - 4.0
+		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= fill_r else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12), true)
+
+
+func _draw_minimal_grapple_lock(center: Vector2) -> void:
+	if not _player.grapple_using_assist or _player.camera == null:
+		return
+	if _player.camera.is_position_behind(_player.grapple_target_pos):
+		return
+	var sp := _px(_player.camera.unproject_position(_player.grapple_target_pos), 2.0)
+	var col := MIN_AMBER
+	if sp.distance_to(center) > 22.0:
+		var steps := clampi(int(sp.distance_to(center) / 10.0), 3, 22)
+		for i in range(1, steps):
+			var dp := _px(center.lerp(sp, float(i) / float(steps)), 2.0)
+			draw_rect(Rect2(dp, Vector2(2.0, 2.0)), Color(col.r, col.g, col.b, 0.35), true)
+	_draw_px_brackets(sp, 14.0, 6.0, col, 2.0)
+	draw_rect(Rect2(sp - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), col, true)
+
+
+func _draw_minimal_gun_lock_reticle() -> void:
+	if _player.gun_lock_enemy == null or not is_instance_valid(_player.gun_lock_enemy) or _player.camera == null:
+		return
+	if _player.camera.is_position_behind(_player.gun_lock_pos):
+		return
+	var pt := _px(_player.camera.unproject_position(_player.gun_lock_pos), 2.0)
+	var pulse := 0.78 + 0.22 * sin(_hud_clock * 10.0)
+	var col := Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, 0.94 * pulse)
+	_draw_px_brackets(pt, 16.0, 6.0, col, 2.0)
+	draw_rect(Rect2(pt + Vector2(-4.0, -1.0), Vector2(8.0, 2.0)), col, true)
+	draw_rect(Rect2(pt + Vector2(-1.0, -4.0), Vector2(2.0, 8.0)), col, true)
+
+
+func _draw_minimal_enemy_markers(sz: Vector2, center: Vector2) -> void:
+	if _player.camera == null:
+		return
+	var cam := _player.camera
+	var cam_pos := cam.global_position
+	var live_list: Array[KineticEnemy] = []
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		if cam_pos.distance_to(e.global_position) <= 165.0:
+			live_list.append(e)
+	if live_list.is_empty():
+		return
+
+	var show_edge_hints := live_list.size() <= 6
+	var margin := 42.0
+	for e in live_list:
+		var pt := e.get_aim_target_pos() + Vector3(0.0, 1.65, 0.0)
+		var dist := cam_pos.distance_to(pt)
+		var col := _muted_brutal_accent(e.get_archetype_color())
+		var behind := cam.is_position_behind(pt)
+		var sp := _px(cam.unproject_position(pt), 2.0)
+		var on_screen := (not behind and sp.x >= 20.0 and sp.x <= sz.x - 20.0 and sp.y >= 20.0 and sp.y <= sz.y - 20.0)
+		if on_screen:
+			var a := clampf(smoothstep(9.0, 22.0, dist) * 0.86, 0.40, 0.90)
+			var r := 6.0 if dist > 38.0 else 8.0
+			var mc := Color(col.r, col.g, col.b, a)
+			var sh := Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, a * 0.85)
+			draw_rect(Rect2(sp.x - r + 2.0, sp.y - r + 2.0, r * 2.0, 2.0), sh, true)
+			draw_rect(Rect2(sp.x - r, sp.y - r, r * 2.0, 2.0), mc, true)
+			draw_rect(Rect2(sp.x - r, sp.y + r - 2.0, r * 2.0, 2.0), mc, true)
+			draw_rect(Rect2(sp.x - r, sp.y - r, 2.0, r * 2.0), mc, true)
+			draw_rect(Rect2(sp.x + r - 2.0, sp.y - r, 2.0, r * 2.0), mc, true)
+			draw_rect(Rect2(sp.x - 2.0, sp.y - 2.0, 4.0, 4.0), mc, true)
+		elif show_edge_hints:
+			var dir2 := (sp - center)
+			if behind:
+				dir2 = -dir2
+			if dir2.length_squared() < 0.01:
+				dir2 = Vector2(0.0, -1.0)
+			dir2 = dir2.normalized()
+			var max_x := sz.x * 0.5 - margin
+			var max_y := sz.y * 0.5 - margin
+			var tx := max_x / maxf(absf(dir2.x), 0.0001)
+			var ty := max_y / maxf(absf(dir2.y), 0.0001)
+			var edge_pos := _px(center + dir2 * minf(tx, ty), 2.0)
+			var mc := Color(col.r, col.g, col.b, 0.88)
+			draw_rect(Rect2(edge_pos - Vector2(2.0, 2.0), Vector2(8.0, 8.0)), MIN_SHADOW, true)
+			draw_rect(Rect2(edge_pos - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), mc, true)
+
+
+func _draw_minimal_hitmarker(center: Vector2) -> void:
+	if _player.hitmarker_timer <= 0.0:
+		return
+	var c := _px(center, 2.0)
+	var max_t := 0.32 if _player.hitmarker_kill else 0.16
+	var p := clampf(1.0 - (_player.hitmarker_timer / max_t), 0.0, 1.0)
+	var a := clampf(_player.hitmarker_timer / (0.20 if _player.hitmarker_kill else 0.14), 0.0, 1.0)
+	var col := Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, a) if _player.hitmarker_kill else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, a)
+	var expand := floorf(p * (8.0 if _player.hitmarker_kill else 4.0) / 2.0) * 2.0
+	var d1 := 6.0 + expand * 0.5
+	var d2 := (16.0 if _player.hitmarker_kill else 12.0) + expand
+	var px_sz := 4.0 if _player.hitmarker_kill else 2.0
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			_draw_px_line(c + Vector2(sx * d1, sy * d1), c + Vector2(sx * d2, sy * d2), col, px_sz, true)
+	if _player.hitmarker_kill:
+		var amb := Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, a * 0.90)
+		var dr := floorf(lerpf(12.0, 30.0, p) / 2.0) * 2.0
+		_draw_px_diamond(c, dr, amb, 2.0, true)
+
+
+func _draw_minimal_arena_clear_pulse(sz: Vector2, center: Vector2) -> void:
+	var t_rem := _player.arena_clear_banner_timer
+	if t_rem <= 0.0:
+		return
+	var total := 1.85
+	var p := clampf(1.0 - (t_rem / total), 0.0, 1.0)
+	var ease_p := 1.0 - pow(1.0 - p, 3.0)
+	var alpha := clampf((1.0 - p) * 1.45, 0.0, 1.0)
+	var jade := Color(0.48, 0.80, 0.64, alpha * 0.88)
+	var bone := Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, alpha * 0.72)
+
+	var r1 := lerpf(28.0, minf(sz.x, sz.y) * 0.54, ease_p)
+	var r2 := lerpf(16.0, minf(sz.x, sz.y) * 0.36, ease_p)
+	var px1 := 6.0 if p < 0.45 else 4.0
+	var px2 := 4.0 if p < 0.55 else 2.0
+	_draw_px_diamond(center, r1, jade, px1, true)
+	_draw_px_diamond(center, r2, bone, px2, true)
+
+	var ring_r := r2 * 0.78
+	var dots := 32
+	for di in range(dots):
+		var a := (float(di) / float(dots)) * TAU
+		var dp := _px(center + Vector2(cos(a), sin(a)) * ring_r, 4.0)
+		draw_rect(Rect2(dp, Vector2(4.0, 4.0)), Color(jade.r, jade.g, jade.b, alpha * 0.45), true)
+
+	var inset := roundf(lerpf(88.0, 24.0, ease_p) / 4.0) * 4.0
+	var blen := 32.0
+	var corners: Array[Vector2] = [
+		Vector2(inset, inset),
+		Vector2(sz.x - inset, inset),
+		Vector2(inset, sz.y - inset),
+		Vector2(sz.x - inset, sz.y - inset),
+	]
+	for idx in range(4):
+		var cp := _px(corners[idx], 4.0)
+		var sx: float = 1.0 if (idx == 0 or idx == 2) else -1.0
+		var sy: float = 1.0 if (idx == 0 or idx == 1) else -1.0
+		var hx := cp.x if sx > 0.0 else cp.x - blen
+		var vy := cp.y if sy > 0.0 else cp.y - blen
+		draw_rect(Rect2(hx + 4.0, cp.y + 4.0, blen, 4.0), Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, alpha * 0.65), true)
+		draw_rect(Rect2(cp.x + 4.0, vy + 4.0, 4.0, blen), Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, alpha * 0.65), true)
+		draw_rect(Rect2(hx, cp.y, blen, 4.0), jade, true)
+		draw_rect(Rect2(cp.x, vy, 4.0, blen), jade, true)
+
+
+func _draw_minimal_incoming_radar(center: Vector2) -> void:
+	if _player.camera == null:
+		return
+	var cam := _player.camera
+	var cam_pos := cam.global_position
+	var cam_fwd := -cam.global_basis.z
+	cam_fwd.y = 0.0
+	cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() >= 0.0001 else Vector3.FORWARD
+	var cam_right := Vector3(-cam_fwd.z, 0.0, cam_fwd.x).normalized()
+	var p_center := _player.global_position + Vector3(0.0, 0.95, 0.0)
+	var radar_r := 68.0
+
+	for n in get_tree().get_nodes_in_group(&"enemy_projectiles"):
+		var ep := n as EnemyProjectile
+		if ep == null or not ep.is_inside_tree() or ep.mode == EnemyProjectile.ProjMode.RING:
+			continue
+		var to_p := p_center - ep.global_position
+		var dist := to_p.length()
+		if dist < 0.6 or dist > 48.0:
+			continue
+		var approach := ep.velocity.dot(to_p / dist)
+		if approach < 4.0:
+			continue
+		var tti := dist / maxf(approach, 1.0)
+		if tti > 1.75:
+			continue
+		var urgency := clampf(1.0 - tti / 1.75, 0.0, 1.0)
+		var diff := ep.global_position - cam_pos
+		var flat := Vector3(diff.x, 0.0, diff.z)
+		if flat.length_squared() < 0.001:
+			continue
+		var fn := flat.normalized()
+		var ang := atan2(-fn.dot(cam_fwd), fn.dot(cam_right))
+		var dir_v := Vector2(cos(ang), sin(ang))
+		var col := MIN_AMBER.lerp(MIN_RUST, urgency)
+		col.a = clampf(0.32 + urgency * 0.64, 0.28, 0.94)
+		var bsz := 6.0 if urgency > 0.55 else 4.0
+		var pos := _px(center + dir_v * radar_r - Vector2(bsz * 0.5, bsz * 0.5), 2.0)
+		draw_rect(Rect2(pos + Vector2(2.0, 2.0), Vector2(bsz, bsz)), Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, col.a * 0.75), true)
+		draw_rect(Rect2(pos, Vector2(bsz, bsz)), col, true)
+
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var lock_lvl := e.get_threat_lock_level()
+		if lock_lvl <= 0.12:
+			continue
+		var diff := e.get_aim_target_pos() - cam_pos
+		var flat := Vector3(diff.x, 0.0, diff.z)
+		if flat.length_squared() < 0.001:
+			continue
+		var fn := flat.normalized()
+		var ang := atan2(-fn.dot(cam_fwd), fn.dot(cam_right))
+		var lcol := MIN_AMBER if lock_lvl < 0.95 else MIN_RUST
+		lcol.a = 0.82 * lock_lvl
+		var span := deg_to_rad(6.0 + lock_lvl * 5.0)
+		_draw_px_arc(center, radar_r + 8.0, ang - span, ang + span, 5, 1.0, Color.TRANSPARENT, lcol, 4.0)
+
+
+func _draw_minimal_damage_dirs(center: Vector2) -> void:
+	if _player.damage_indicators.is_empty() or _player.camera == null:
+		return
+	var cam_pos := _player.camera.global_position
+	var cam_fwd := -_player.camera.global_basis.z
+	cam_fwd.y = 0.0
+	cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() >= 0.0001 else Vector3.FORWARD
+	var cam_right := Vector3(-cam_fwd.z, 0.0, cam_fwd.x).normalized()
+
+	for item in _player.damage_indicators:
+		var src_pos: Vector3 = item["pos"]
+		var t: float = float(item["t"])
+		var dur: float = maxf(float(item["dur"]), 0.05)
+		var strength: float = float(item["strength"])
+		var life_t := clampf(t / dur, 0.0, 1.0)
+		var alpha := (1.0 - life_t * life_t) * clampf(0.68 + strength * 0.32, 0.0, 1.0)
+		if alpha <= 0.01:
+			continue
+		var diff := src_pos - cam_pos
+		var flat := Vector3(diff.x, 0.0, diff.z)
+		var dx := 0.0
+		var dy := -1.0
+		if flat.length_squared() > 0.001:
+			var fn := flat.normalized()
+			dx = fn.dot(cam_right)
+			dy = -fn.dot(cam_fwd)
+		var ang := atan2(dy, dx)
+		var radius := 56.0 + (1.0 - minf(life_t * 5.0, 1.0)) * 8.0
+		var half_span := deg_to_rad(18.0 + strength * 8.0)
+		var arc_col := Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, alpha)
+		_draw_px_arc(center, radius, ang - half_span, ang + half_span, 7, 1.0, Color.TRANSPARENT, arc_col, 4.0)
+		var tip_dir := Vector2(cos(ang), sin(ang))
+		var tip_p := _px(center + tip_dir * (radius + 8.0) - Vector2(3.0, 3.0), 2.0)
+		draw_rect(Rect2(tip_p, Vector2(6.0, 6.0)), arc_col, true)
+
+
+func _draw_minimal_perk_inventory(sz: Vector2) -> void:
+	if _player.perks.is_empty():
+		return
+
+	var base_x := 22.0
+	var base_y := roundf(maxf(120.0, sz.y * 0.42) / 2.0) * 2.0
+	var active_idx := clampi(_player.active_perk_index, 0, _player.perks.size() - 1)
+
+	var flying_slots: Dictionary = {}
+	for anim in _pickup_anims:
+		flying_slots[int(anim["slot"])] = true
+
+	var cur_y := base_y
+	for idx in range(_player.perks.size()):
+		var is_active := (idx == active_idx)
+		var slot: Dictionary = _player.perks[idx]
+		var p_type: int = int(slot["type"])
+		var ammo: int = int(slot["ammo"])
+		var max_ammo: int = int(slot["max_ammo"])
+		var reloads_left: int = int(slot.get("reloads_left", 0))
+		var max_reloads: int = int(slot.get("max_reloads", 0))
+		var gun_drawn: bool = bool(slot.get("gun_drawn", false))
+		var needs_reload := (ammo <= 0 and reloads_left > 0 and not PlayerController.get_gun_reload_steps(p_type).is_empty())
+		var is_dry := (ammo <= 0 and not needs_reload)
+
+		var card_h := 60.0 if is_active else 30.0
+		var card_w := 264.0 if is_active else 204.0
+		if flying_slots.has(idx):
+			cur_y += card_h + 6.0
+			continue
+
+		var p_name := PlayerController.get_perk_name(p_type)
+		var g_name := PlayerController.get_gun_name(p_type)
+		var accent := _muted_brutal_accent(PlayerController.get_perk_color(p_type))
+
+		var rect := Rect2(base_x, cur_y, card_w, card_h)
+		var bg_col := Color(0.055, 0.062, 0.068, 0.86) if is_active else Color(0.055, 0.062, 0.068, 0.60)
+		var border_col := Color(MIN_BORDER.r, MIN_BORDER.g, MIN_BORDER.b, 0.72 if is_active else 0.34)
+		_draw_px_box(rect, bg_col, border_col, accent if is_active else Color(accent.r, accent.g, accent.b, 0.55), -1)
+
+		if is_active:
+			_draw_px_text(_font_display, Vector2(base_x + 12.0, cur_y + 20.0), g_name, HORIZONTAL_ALIGNMENT_LEFT, 174, 11, MIN_BONE)
+			var status_txt := ""
+			var status_col := MIN_BONE
+			if not gun_drawn:
+				status_txt = "DRAW"
+				status_col = MIN_AMBER
+			elif needs_reload:
+				status_txt = "RLD"
+				status_col = MIN_AMBER
+			elif is_dry:
+				status_txt = "EMPTY"
+				status_col = MIN_RUST
+			else:
+				status_txt = "%d/%d" % [ammo, max_ammo]
+			_draw_px_text(_font_mono, Vector2(base_x + card_w - 76.0, cur_y + 20.0), status_txt, HORIZONTAL_ALIGNMENT_RIGHT, 66, 11, status_col)
+
+			_draw_px_text(_font_mono, Vector2(base_x + 12.0, cur_y + 36.0), "SHF:" + p_name, HORIZONTAL_ALIGNMENT_LEFT, card_w - 22.0, 9, accent, false)
+
+			var bar_x := base_x + 12.0
+			var bar_y := cur_y + 44.0
+			var bar_w := card_w - 24.0
+			if max_reloads > 0:
+				var dots_w := float(max_reloads) * 8.0 + 6.0
+				bar_w -= dots_w
+				for ri in range(max_reloads):
+					var dx := base_x + card_w - 12.0 - float(max_reloads - ri) * 8.0 + 2.0
+					var dc := MIN_AMBER if ri < reloads_left else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.14)
+					_draw_px_rect(Vector2(dx, bar_y), Vector2(6.0, 6.0), dc)
+
+			if max_ammo <= 10 and max_ammo > 0:
+				var gap := 4.0
+				var pip_w := maxf(4.0, floorf(((bar_w - gap * float(max_ammo - 1)) / float(max_ammo)) / 2.0) * 2.0)
+				for pi in range(max_ammo):
+					var px := bar_x + float(pi) * (pip_w + gap)
+					var filled := pi < ammo
+					var pc := (accent if gun_drawn else Color(accent.r, accent.g, accent.b, 0.45)) if filled else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12)
+					_draw_px_rect(Vector2(px, bar_y), Vector2(pip_w, 6.0), pc)
+			else:
+				var segs := 16
+				var ratio := clampf(float(ammo) / maxf(float(max_ammo), 1.0), 0.0, 1.0)
+				var gap := 2.0
+				var seg_w := maxf(4.0, floorf(((bar_w - gap * float(segs - 1)) / float(segs)) / 2.0) * 2.0)
+				for si in range(segs):
+					var sfrac := (float(si) + 0.5) / float(segs)
+					var sx := bar_x + float(si) * (seg_w + gap)
+					var sc := (accent if gun_drawn else Color(accent.r, accent.g, accent.b, 0.45)) if sfrac <= ratio else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12)
+					_draw_px_rect(Vector2(sx, bar_y), Vector2(seg_w, 6.0), sc)
+		else:
+			_draw_px_text(_font_display, Vector2(base_x + 10.0, cur_y + 19.0), g_name, HORIZONTAL_ALIGNMENT_LEFT, 138, 9, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.72), false)
+			var s_tag := "DRAW" if not gun_drawn else ("RLD" if needs_reload else ("EMPTY" if is_dry else "%d" % ammo))
+			var s_col := MIN_AMBER if (not gun_drawn or needs_reload) else (MIN_RUST if is_dry else MIN_MUTED)
+			_draw_px_text(_font_mono, Vector2(base_x + card_w - 58.0, cur_y + 19.0), s_tag, HORIZONTAL_ALIGNMENT_RIGHT, 48, 9, s_col, false)
+
+		cur_y += card_h + 6.0
+
+
+func _draw_minimal_pickup_anims(sz: Vector2, center: Vector2) -> void:
+	if _pickup_anims.is_empty():
+		return
+	var hold_end := 0.56
+	var total_dur := 1.04
+	var base_y := roundf(maxf(120.0, sz.y * 0.42) / 2.0) * 2.0
+	for anim in _pickup_anims:
+		var t: float = float(anim["t"])
+		var p_type: int = int(anim["type"])
+		var p_name: String = str(anim["name"])
+		var g_name := PlayerController.get_gun_name(p_type)
+		var accent := _muted_brutal_accent(anim["color"] as Color)
+		var slot: int = int(anim["slot"])
+
+		var start_size := Vector2(264.0, 52.0)
+		var end_size := Vector2(220.0, 42.0)
+		var start_pos := center + Vector2(-start_size.x * 0.5, -138.0)
+		var end_pos := Vector2(22.0, base_y + float(slot) * 36.0)
+		var pos := start_pos
+		var box_sz := start_size
+		var alpha := 1.0
+		if t < hold_end:
+			var pop_t := clampf(t / 0.12, 0.0, 1.0)
+			var ease_pop := 1.0 - pow(1.0 - pop_t, 3.0)
+			pos = center + Vector2(-box_sz.x * 0.5, -138.0 - (1.0 - ease_pop) * 10.0)
+			alpha = ease_pop
+		else:
+			var move_t := clampf((t - hold_end) / (total_dur - hold_end), 0.0, 1.0)
+			var ease_m := move_t * move_t * (3.0 - 2.0 * move_t)
+			pos = start_pos.lerp(end_pos, ease_m)
+			box_sz = start_size.lerp(end_size, ease_m)
+
+		_draw_px_box(Rect2(pos, box_sz), Color(MIN_BG.r, MIN_BG.g, MIN_BG.b, 0.90 * alpha), Color(MIN_BORDER.r, MIN_BORDER.g, MIN_BORDER.b, 0.72 * alpha), Color(accent.r, accent.g, accent.b, alpha), -1)
+		_draw_px_text(_font_display, Vector2(pos.x + 12.0, pos.y + 21.0), g_name, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 20.0, 11, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, alpha))
+		_draw_px_text(_font_mono, Vector2(pos.x + 12.0, pos.y + 38.0), "SHF:" + p_name, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 20.0, 9, Color(accent.r, accent.g, accent.b, alpha), false)
+
+
+func _draw_minimal_side_dash_prompt(center: Vector2) -> void:
+	var box := Rect2(center.x - 160.0, center.y - 108.0, 320.0, 48.0)
+	_draw_px_box(box, MIN_BG, MIN_BORDER)
+	_draw_px_text(_font_mono, Vector2(box.position.x, box.position.y + 24.0), "[A] << DASH >> [D]", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, MIN_BONE)
+	var bar_w := (box.size.x - 24.0) * _player.dash_slowmo_ratio
+	_draw_px_rect(Vector2(box.position.x + 12.0, box.position.y + box.size.y - 10.0), Vector2(box.size.x - 24.0, 4.0), Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.14))
+	_draw_px_rect(Vector2(box.position.x + 12.0, box.position.y + box.size.y - 10.0), Vector2(maxf(0.0, bar_w), 4.0), MIN_AMBER)
+
+
+func _draw_minimal_ricochet_bar(center: Vector2) -> void:
+	var ratio := clampf(_player.ricochet_timer / maxf(_player.ricochet_duration, 0.1), 0.0, 1.0)
+	var segs := 12
+	var total_w := float(segs) * 10.0 - 2.0
+	var sx := center.x - total_w * 0.5
+	var sy := center.y + 64.0
+	for i in range(segs):
+		var f := (float(i) + 0.5) / float(segs)
+		_draw_px_rect(Vector2(sx + float(i) * 10.0, sy), Vector2(8.0, 4.0), MIN_AMBER if f <= ratio else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.14))
+
+
+func _draw_minimal_echo_marker() -> void:
+	if not _player.echo_ready or _player.perks.is_empty() or _player.camera == null:
+		return
+	var idx := clampi(_player.active_perk_index, 0, _player.perks.size() - 1)
+	if int(_player.perks[idx]["type"]) != PlayerController.PerkType.SPATIAL_ECHO:
+		return
+	var pt := _player.echo_target_pos + Vector3(0.0, 1.1, 0.0)
+	if _player.camera.is_position_behind(pt):
+		return
+	var sp := _px(_player.camera.unproject_position(pt), 2.0)
+	_draw_px_diamond(sp, 12.0, MIN_OLIVE, 2.0, true)
+	draw_rect(Rect2(sp - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), MIN_OLIVE, true)
+
+
+func _draw_minimal_reload_ui(center: Vector2) -> void:
+	var steps := _player.reload_steps
+	var step_idx := _player.reload_step_idx
+	if steps.is_empty() or step_idx >= steps.size():
+		return
+	var tile_w := 28.0
+	var tile_gap := 6.0
+	var strip_w := float(steps.size()) * tile_w + float(maxi(0, steps.size() - 1)) * tile_gap
+	var box_w := maxf(184.0, strip_w + 28.0)
+	var box := Rect2(center.x - box_w * 0.5, center.y - 124.0, box_w, 48.0)
+	_draw_px_box(box, MIN_BG, MIN_BORDER)
+	var start_x := roundf((center.x - strip_w * 0.5) / 2.0) * 2.0
+	var tile_y := roundf((box.position.y + 10.0) / 2.0) * 2.0
+	var tile_h := 28.0
+	var cur_dir: String = steps[step_idx]
+	for i in range(steps.size()):
+		var tx := start_x + float(i) * (tile_w + tile_gap)
+		var tr := Rect2(tx, tile_y, tile_w, tile_h)
+		var sym := _dir_arrow_symbol(steps[i])
+		if i < step_idx:
+			_draw_px_box(tr, Color(MIN_OLIVE.r, MIN_OLIVE.g, MIN_OLIVE.b, 0.28), MIN_OLIVE)
+			_draw_px_text(_font_mono, Vector2(tx, tile_y + 20.0), sym, HORIZONTAL_ALIGNMENT_CENTER, tile_w, 14, MIN_OLIVE, false)
+		elif i == step_idx:
+			_draw_px_box(tr, Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.22), MIN_BONE)
+			var p := _player.reload_step_progress
+			match cur_dir:
+				"DOWN":
+					_draw_px_rect(Vector2(tx + 2.0, tile_y + 2.0), Vector2(tile_w - 4.0, (tile_h - 4.0) * p), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.62))
+				"UP":
+					var fh := (tile_h - 4.0) * p
+					_draw_px_rect(Vector2(tx + 2.0, tile_y + tile_h - 2.0 - fh), Vector2(tile_w - 4.0, fh), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.62))
+				"RIGHT":
+					_draw_px_rect(Vector2(tx + 2.0, tile_y + 2.0), Vector2((tile_w - 4.0) * p, tile_h - 4.0), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.62))
+				"LEFT":
+					var fw := (tile_w - 4.0) * p
+					_draw_px_rect(Vector2(tx + tile_w - 2.0 - fw, tile_y + 2.0), Vector2(fw, tile_h - 4.0), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.62))
+			_draw_px_text(_font_mono, Vector2(tx, tile_y + 20.0), sym, HORIZONTAL_ALIGNMENT_CENTER, tile_w, 15, MIN_BONE)
+		else:
+			_draw_px_box(tr, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.06), MIN_BORDER)
+			_draw_px_text(_font_mono, Vector2(tx, tile_y + 20.0), sym, HORIZONTAL_ALIGNMENT_CENTER, tile_w, 13, MIN_MUTED, false)
+
+	var dir_vec := Vector2.ZERO
+	match cur_dir:
+		"UP":
+			dir_vec = Vector2(0.0, -1.0)
+		"DOWN":
+			dir_vec = Vector2(0.0, 1.0)
+		"LEFT":
+			dir_vec = Vector2(-1.0, 0.0)
+		"RIGHT":
+			dir_vec = Vector2(1.0, 0.0)
+	var guide_base := center + dir_vec * 54.0
+	var guide_tip := center + dir_vec * (72.0 + _player.reload_step_progress * 12.0)
+	_draw_px_line(guide_base, guide_tip, MIN_AMBER, 4.0, true)
+	var perp := Vector2(-dir_vec.y, dir_vec.x)
+	_draw_px_line(guide_tip + dir_vec * 6.0, guide_tip + perp * 6.0, MIN_AMBER, 4.0, false)
+	_draw_px_line(guide_tip + dir_vec * 6.0, guide_tip - perp * 6.0, MIN_AMBER, 4.0, false)
+
+
+func _draw_minimal_timer(sz: Vector2) -> void:
+	var w := 156.0
+	var h := 38.0
+	var x := roundf((sz.x - w - 22.0) / 2.0) * 2.0
+	var y := 20.0
+	var acc := MIN_AMBER if _player.course_active else MIN_MUTED
+	_draw_px_box(Rect2(x, y, w, h), MIN_BG, MIN_BORDER, acc, 1)
+	var time_str := _format_time(_player.course_timer) if _player.course_active else "--:--.--"
+	_draw_px_text(_font_mono, Vector2(x + 6.0, y + 25.0), time_str, HORIZONTAL_ALIGNMENT_CENTER, w - 16.0, 16, MIN_BONE if _player.course_active else MIN_MUTED)
+
+
+func _draw_minimal_finish_banner(center: Vector2) -> void:
+	var box := Rect2(center.x - 176.0, center.y - 148.0, 352.0, 76.0)
+	_draw_px_box(box, Color(0.055, 0.062, 0.068, 0.92), MIN_BORDER, MIN_AMBER, -1)
+	_draw_px_text(_font_display, Vector2(box.position.x + 14.0, box.position.y + 26.0), _player.current_zone + " // CLEAR", HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 24.0, 13, MIN_BONE)
+	var t_line := _format_time(_last_finish_time)
+	_draw_px_text(_font_mono, Vector2(box.position.x + 14.0, box.position.y + 56.0), t_line, HORIZONTAL_ALIGNMENT_LEFT, 164.0, 18, MIN_AMBER)
+	var best_txt := "NEW BEST" if _last_finish_is_best else ("BEST " + _format_time(_player.course_best_time) if _player.course_best_time > 0.0 else "")
+	if not best_txt.is_empty():
+		_draw_px_text(_font_mono, Vector2(box.position.x + 174.0, box.position.y + 54.0), best_txt, HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 188.0, 10, MIN_OLIVE if _last_finish_is_best else MIN_MUTED)
+
+
+func _draw_minimal_paused_hint(center: Vector2) -> void:
+	var box := Rect2(center.x - 130.0, center.y - 18.0, 260.0, 36.0)
+	_draw_px_box(box, MIN_BG, MIN_BORDER)
+	_draw_px_text(_font_mono, Vector2(box.position.x, center.y + 5.0), "CLICK TO RESUME", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, MIN_BONE)
 
 
 func _draw_crosshair_and_arc(center: Vector2) -> void:

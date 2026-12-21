@@ -6,7 +6,7 @@
 [ext_resource type="Shader" uid="uid://cjq84q2h62lg4" path="res://shaders/kinetic_post.gdshader" id="4_postshader"]
 [ext_resource type="Script" uid="uid://c0bdbebpyk3o6" path="res://scripts/hud.gd" id="5_hud"]
 [ext_resource type="Script" uid="uid://cruamsmphhct5" path="res://scripts/kinetic_audio.gd" id="6_audio"]
-[ext_resource type="Script" path="res://scripts/dev_console.gd" id="7_console"]
+[ext_resource type="Script" uid="uid://dmloqw2snkutr" path="res://scripts/dev_console.gd" id="7_console"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_brutalist"]
 sky_top_color = Color(0.56, 0.59, 0.62, 1)
@@ -40,10 +40,8 @@ glow_bloom = 0.04
 glow_hdr_threshold = 1.15
 fog_enabled = true
 fog_light_color = Color(0.58, 0.61, 0.64, 1)
-fog_light_energy = 1.0
 fog_density = 0.0026
 fog_aerial_perspective = 0.45
-fog_sky_affect = 1.0
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_postfx"]
 shader = ExtResource("4_postshader")
@@ -58,6 +56,10 @@ shader_parameter/motion_bias = Vector2(0, 0)
 shader_parameter/shockwave_progress = 1.0
 shader_parameter/shockwave_strength = 0.0
 shader_parameter/aberration_spike = 0.0
+shader_parameter/accel_burst = 0.0
+shader_parameter/damage_flash = 0.0
+shader_parameter/heal_flash = 0.0
+shader_parameter/low_hp_factor = 0.0
 shader_parameter/flow_tint = Color(0.45, 0.74, 0.78, 1)
 shader_parameter/cap_warn_tint = Color(0.84, 0.36, 0.24, 1)
 shader_parameter/heavy_tint = Color(0.42, 0.44, 0.46, 1)

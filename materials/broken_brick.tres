@@ -1,0 +1,25 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://cuibjmkk6pdom"]
+
+[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_63ygq"]
+[ext_resource type="Texture2D" uid="uid://qwcwlx06r1bl" path="res://assets/textures/megastructure/broken_brick_wall_diff.jpg" id="2_6dhpf"]
+[ext_resource type="Texture2D" uid="uid://ceohkjihgohc7" path="res://assets/textures/megastructure/broken_brick_wall_nor.jpg" id="3_udn4c"]
+[ext_resource type="Texture2D" uid="uid://bi7cmk0stpys5" path="res://assets/textures/megastructure/broken_brick_wall_rough.jpg" id="4_8hady"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_63ygq")
+shader_parameter/base_color = Color(0.58, 0.44, 0.38, 1)
+shader_parameter/grid_color = Color(0.38, 0.29, 0.25, 1)
+shader_parameter/major_grid_color = Color(0.24, 0.18, 0.16, 1)
+shader_parameter/accent_color = Color(0.74, 0.58, 0.48, 1)
+shader_parameter/grid_scale = 1.0
+shader_parameter/roughness_base = 0.94
+shader_parameter/metallic_base = 0.02
+shader_parameter/emission_boost = 0.1
+shader_parameter/tex_albedo = ExtResource("2_6dhpf")
+shader_parameter/tex_normal = ExtResource("3_udn4c")
+shader_parameter/tex_roughness = ExtResource("4_8hady")
+shader_parameter/tex_scale = 0.18
+shader_parameter/tex_strength = 0.94
+shader_parameter/normal_strength = 1.12
+shader_parameter/surface_mode = 0

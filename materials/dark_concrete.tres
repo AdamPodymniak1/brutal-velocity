@@ -1,16 +1,25 @@
 [gd_resource type="ShaderMaterial" format=3 uid="uid://cbm72j0a75m0j"]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_654hn"]
+[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_58r1r"]
+[ext_resource type="Texture2D" uid="uid://hoa11uar4j48" path="res://assets/textures/megastructure/concrete_slab_wall_diff.jpg" id="2_ene3d"]
+[ext_resource type="Texture2D" uid="uid://b4qyqrf2qnrw6" path="res://assets/textures/megastructure/concrete_slab_wall_nor.jpg" id="3_ifelq"]
+[ext_resource type="Texture2D" uid="uid://biefvmhterprj" path="res://assets/textures/megastructure/concrete_slab_wall_rough.jpg" id="4_tmv41"]
 
 [resource]
 render_priority = 0
-shader = ExtResource("1_654hn")
-shader_parameter/base_color = Color(0.2, 0.21, 0.24, 1)
-shader_parameter/grid_color = Color(0.12, 0.13, 0.15, 1)
-shader_parameter/major_grid_color = Color(0.07, 0.08, 0.1, 1)
-shader_parameter/accent_color = Color(0.17, 0.85, 1, 1)
+shader = ExtResource("1_58r1r")
+shader_parameter/base_color = Color(0.36, 0.37, 0.39, 1)
+shader_parameter/grid_color = Color(0.24, 0.25, 0.27, 1)
+shader_parameter/major_grid_color = Color(0.15, 0.16, 0.18, 1)
+shader_parameter/accent_color = Color(0.74, 0.76, 0.76, 1)
 shader_parameter/grid_scale = 1.0
-shader_parameter/roughness_base = 0.8
-shader_parameter/metallic_base = 0.08
-shader_parameter/emission_boost = 1.0
+shader_parameter/roughness_base = 0.88
+shader_parameter/metallic_base = 0.06
+shader_parameter/emission_boost = 0.35
+shader_parameter/tex_albedo = ExtResource("2_ene3d")
+shader_parameter/tex_normal = ExtResource("3_ifelq")
+shader_parameter/tex_roughness = ExtResource("4_tmv41")
+shader_parameter/tex_scale = 0.11
+shader_parameter/tex_strength = 0.85
+shader_parameter/normal_strength = 1.0
 shader_parameter/surface_mode = 0

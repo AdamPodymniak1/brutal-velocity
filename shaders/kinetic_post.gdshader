@@ -37,6 +37,79 @@ float value_noise_1d(float x) {
 	return mix(hash11(i), hash11(i + 1.0), u);
 }
 
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float noise2d(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float ridge_vein(vec2 p) {
+	float n = noise2d(p);
+	float r = 1.0 - abs(n * 2.0 - 1.0);
+	return pow(clamp(r, 0.0, 1.0), 5.5);
+}
+
+float screen_edge_veins(vec2 uv, vec2 aspect, float amt, float pulse_t) {
+	vec2 psx_v = floor(uv * vec2(480.0, 270.0)) / vec2(480.0, 270.0);
+	vec2 d = (psx_v - vec2(0.5)) * aspect;
+	float rad = length(d);
+	float edge_x = min(psx_v.x, 1.0 - psx_v.x);
+	float edge_y = min(psx_v.y, 1.0 - psx_v.y);
+	float border_d = min(edge_x * aspect.x, edge_y);
+	float reach = mix(0.08, 0.42, amt);
+	float edge_mask = 1.0 - smoothstep(reach * 0.15, reach, border_d);
+	edge_mask = max(edge_mask, smoothstep(mix(0.88, 0.34, amt), 1.05, rad));
+	if (edge_mask <= 0.01) {
+		return 0.0;
+	}
+	float ang = atan(d.y, d.x);
+	vec2 flow_p = vec2(ang * 3.8, rad * 5.2);
+	vec2 warp = vec2(noise2d(flow_p * 1.4 + vec2(3.1, 1.7)), noise2d(flow_p * 1.4 + vec2(-2.4, 6.3))) - 0.5;
+	vec2 vp = d * 6.4 + warp * 1.45;
+	float v1 = ridge_vein(vp);
+	float v2 = ridge_vein(vp * 2.15 + warp * 0.9 + vec2(7.3, -4.1));
+	float v3 = ridge_vein(vp * 4.30 - warp * 0.6 + vec2(-5.2, 8.7));
+	float branch = clamp(v1 * 0.95 + v2 * 0.70 + v3 * 0.45, 0.0, 1.0);
+	float thresh = mix(0.62, 0.22, clamp(edge_mask * amt * (0.85 + 0.25 * pulse_t), 0.0, 1.0));
+	return smoothstep(thresh, thresh + 0.22, branch) * edge_mask;
+}
+
+float psx_bayer(vec2 p) {
+	ivec2 ip = ivec2(mod(p, 4.0));
+	int idx = ip.y * 4 + ip.x;
+	const float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+	return (m[idx] + 0.5) / 16.0;
+}
+
+float speed_line_layer(vec2 d, float rn, float cells, float seed, float step_hz, float drive, float density, float px, float grow, float punch) {
+	float a_norm = (atan(d.y, d.x) + 3.14159265) / 6.2831853;
+	float tick = floor(TIME * step_hz);
+	float cell = floor(a_norm * cells);
+	float id = cell * 1.0 + seed + tick * 31.7;
+	float rnd = hash11(id * 3.1);
+	float present = step(1.0 - density * clamp(drive, 0.0, 1.0) * mix(0.45, 1.0, grow) * (1.0 + punch * 1.6), rnd);
+	float off = (hash11(id * 7.7 + 1.0) - 0.5) * 0.62;
+	float perp = abs(fract(a_norm * cells) - 0.5 - off) * (6.2831853 / cells) * rn;
+	float r0 = mix(0.62, 0.92, hash11(id * 5.3 + 2.0)) + (1.0 - grow) * 0.16 - punch * 0.20;
+	float len = mix(0.20, 0.52, hash11(id * 2.9 + 4.0)) * (0.7 + 0.5 * clamp(drive, 0.0, 1.0)) * mix(0.55, 1.35, grow) * (1.0 + punch * 1.1);
+	float t_in = floor(smoothstep(r0, r0 + len, rn) * 4.0) / 4.0;
+	float width = px * mix(0.35, 1.9, t_in) * mix(0.65, 2.0, grow) * (1.0 + punch * 0.9) * mix(0.8, 1.35, hash11(id * 1.7 + 9.0));
+	float body = step(perp, width);
+	float strength = body * t_in * present * mix(0.55, 1.0, hash11(id * 11.1));
+	return strength * step(r0, rn);
+}
+
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 aspect = vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0);
@@ -78,43 +151,37 @@ void fragment() {
 		col = blur_acc;
 	}
 
-	float speed_streak = smoothstep(0.36, 1.12, speed_norm) * 0.95 + accel_burst * 0.75;
-	float slide_streak = slide_factor * smoothstep(0.30, 0.85, speed_norm) * 0.45;
-	float slam_streak = smoothstep(0.24, 1.00, slam_factor) * 0.65;
-	float streak_drive = clamp(speed_streak + slide_streak + slam_streak, 0.0, 1.55);
-	if (streak_drive > 0.01 && dist > 0.20) {
-		float angle = atan(delta_aspect.y, delta_aspect.x);
-		float a_norm = (angle + 3.14159265) / 6.2831853;
-
-		float cell_a = floor(a_norm * 44.0);
-		float f_a = abs(fract(a_norm * 44.0) - 0.5) * 2.0;
-		float rnd_a = hash11(cell_a * 13.7 + 2.1);
-		float drift_a = sin(TIME * (6.5 + rnd_a * 7.0) + rnd_a * 41.0) * 0.5 + 0.5;
-		float reach_a = mix(0.68, 0.31, clamp(streak_drive * 0.72, 0.0, 1.0)) + (1.0 - drift_a) * 0.22;
-		float len_a = smoothstep(reach_a, reach_a + 0.34, dist);
-		float width_a = mix(0.05, 0.26, len_a);
-		float line_a = (1.0 - smoothstep(width_a * 0.35, width_a, f_a)) * len_a * (0.45 + 0.55 * drift_a);
-		float halo_a = (1.0 - smoothstep(width_a * 0.8, width_a * 2.1, f_a)) * len_a * 0.55;
-
-		float cell_b = floor(a_norm * 78.0 + 0.37);
-		float f_b = abs(fract(a_norm * 78.0 + 0.37) - 0.5) * 2.0;
-		float rnd_b = hash11(cell_b * 29.3 + 5.9);
-		float drift_b = sin(TIME * (10.0 + rnd_b * 9.0) - rnd_b * 53.0) * 0.5 + 0.5;
-		float reach_b = mix(0.74, 0.37, clamp(streak_drive * 0.75, 0.0, 1.0)) + (1.0 - drift_b) * 0.24;
-		float len_b = smoothstep(reach_b, reach_b + 0.28, dist);
-		float width_b = mix(0.04, 0.20, len_b);
-		float line_b = (1.0 - smoothstep(width_b * 0.30, width_b, f_b)) * len_b * (0.35 + 0.65 * drift_b);
-		float halo_b = (1.0 - smoothstep(width_b * 0.75, width_b * 1.9, f_b)) * len_b * 0.45;
-
-		float slide_bottom_boost = 1.0 + slide_factor * smoothstep(0.42, 0.95, uv.y) * 0.60;
-		float dark_mask = clamp((halo_a * 0.65 + halo_b * 0.45) * streak_drive * 0.55, 0.0, 0.48);
-		float core_mask = clamp((line_a * 0.82 + line_b * 0.56) * streak_drive * 0.88 * slide_bottom_boost, 0.0, 0.86);
-
-		col = mix(col, col * vec3(0.28, 0.32, 0.36), dark_mask);
-		vec3 streak_col = mix(vec3(0.95, 0.97, 0.98), mix(vec3(0.95, 0.97, 0.98), flow_tint, 0.42), clamp(flow_factor, 0.0, 1.0));
-		col = mix(col, streak_col, core_mask);
+	float spd_gate = smoothstep(0.42, 1.18, speed_norm);
+	float rush_drive = smoothstep(0.45, 1.18, speed_norm) + accel_burst * 0.50 * spd_gate + slam_factor * 0.30 + slide_factor * smoothstep(0.45, 0.95, speed_norm) * 0.20;
+	rush_drive = clamp(rush_drive, 0.0, 1.4);
+	if (rush_drive > 0.04) {
+		vec2 psx_res = vec2(480.0, 270.0);
+		vec2 cell_px = floor(uv * psx_res);
+		vec2 chunk_uv = (cell_px + 0.5) / psx_res;
+		vec2 sl_d = (chunk_uv - center) * 2.0;
+		float rn = length(sl_d);
+		float px = 2.0 / psx_res.y;
+		float grow = smoothstep(0.78, 1.32, speed_norm);
+		float punch = clamp(accel_burst * 1.18, 0.0, 1.0) * (0.06 + 0.94 * spd_gate * spd_gate);
+		float l1 = speed_line_layer(sl_d, rn, 64.0, 3.0, 12.0, rush_drive, 0.30, px * 0.9, grow, punch);
+		float l2 = speed_line_layer(sl_d, rn, 104.0, 41.0, 16.0, rush_drive, 0.24, px * 0.7, grow, punch);
+		float lines = clamp(l1 + l2 * 0.8, 0.0, 1.0);
+		float luma_sl = dot(col, vec3(0.299, 0.587, 0.114));
+		vec3 line_col = luma_sl > 0.62 ? vec3(0.22, 0.23, 0.24) : vec3(0.86, 0.87, 0.85);
+		float amt = clamp(lines * (mix(0.30, 1.0, grow) + punch * 0.55) * (0.6 + 0.4 * clamp(rush_drive, 0.0, 1.0)), 0.0, 1.0);
+		if (amt > psx_bayer(cell_px)) {
+			vec3 punch_col = luma_sl > 0.62 ? vec3(0.06, 0.07, 0.08) : vec3(1.0, 0.99, 0.95);
+			col = mix(col, mix(line_col, punch_col, punch), clamp(mix(0.42, 0.94, grow) + punch * 0.5, 0.0, 1.0));
+		}
+		if (punch > 0.06) {
+			float rim = smoothstep(0.80, 1.18, rn);
+			float rim_band = step(0.5, fract((rn - TIME * 0.0) * 22.0 + hash11(floor(cell_px.x * 0.25) + floor(cell_px.y * 0.25) * 7.0)));
+			float rim_amt = rim * punch * 0.55;
+			if (rim_amt * (0.55 + 0.45 * rim_band) > psx_bayer(cell_px + vec2(1.0, 2.0))) {
+				col = mix(col, luma_sl > 0.62 ? vec3(0.10, 0.11, 0.12) : vec3(0.96, 0.96, 0.92), mix(0.22, 0.58, spd_gate));
+			}
+		}
 	}
-
 	float vig_radius = smoothstep(0.38, 1.08, dist);
 	float heavy_vig = heavy_factor * 0.32 * vig_radius;
 	col = mix(col, col * heavy_tint, heavy_vig);
@@ -136,13 +203,26 @@ void fragment() {
 	}
 
 	float dmg_edge = pow(smoothstep(0.32, 1.05, dist), 1.85);
+	float vein_drive = clamp(max(low_hp_factor, damage_flash * 0.65), 0.0, 1.0);
+	if (vein_drive > 0.01) {
+		float hb_freq = mix(3.2, 7.6, vein_drive);
+		float hb_pulse = 0.52 + 0.48 * sin(TIME * hb_freq);
+		float veins = screen_edge_veins(uv, aspect, vein_drive, hb_pulse);
+		if (veins > 0.01) {
+			vec3 vein_dark = vec3(0.14, 0.01, 0.015);
+			vec3 vein_core = vec3(0.56, 0.04, 0.05) * (0.78 + 0.36 * hb_pulse);
+			vec3 vein_col = mix(vein_dark, vein_core, smoothstep(0.25, 0.85, veins));
+			float vein_alpha = clamp(veins * (0.35 + 0.58 * vein_drive) * (0.75 + 0.25 * hb_pulse), 0.0, 0.88);
+			col = mix(col, vein_col, vein_alpha);
+		}
+	}
 	if (low_hp_factor > 0.005) {
 		float hb_freq = mix(3.4, 7.2, low_hp_factor);
 		float hb_pulse = 0.55 + 0.45 * sin(TIME * hb_freq);
 		float luma = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(col, vec3(luma), low_hp_factor * dmg_edge * 0.36);
-		float low_vig = low_hp_factor * (0.20 + 0.22 * hb_pulse) * dmg_edge;
-		col = mix(col, vec3(0.62, 0.04, 0.06), clamp(low_vig, 0.0, 0.48));
+		col = mix(col, vec3(luma), low_hp_factor * dmg_edge * 0.32);
+		float low_vig = low_hp_factor * (0.14 + 0.16 * hb_pulse) * dmg_edge;
+		col = mix(col, vec3(0.42, 0.03, 0.04), clamp(low_vig, 0.0, 0.36));
 	}
 	if (damage_flash > 0.005) {
 		float hit_vig = damage_flash * 0.56 * dmg_edge;

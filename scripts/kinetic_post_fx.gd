@@ -61,7 +61,7 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter(&"wall_side", _player.wall_side)
 	_mat.set_shader_parameter(&"wall_cap_drag", _player.wall_cap_drag)
 	_mat.set_shader_parameter(&"motion_bias", _motion_bias)
-	var target_low_hp := smoothstep(55.0, 14.0, _player.player_hp)
+	var target_low_hp := smoothstep(72.0, 14.0, _player.player_hp)
 	_low_hp_smooth = lerpf(_low_hp_smooth, target_low_hp, clampf(7.0 * delta, 0.0, 1.0))
 
 	_mat.set_shader_parameter(&"shockwave_progress", _shock_progress)
