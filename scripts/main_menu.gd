@@ -293,12 +293,18 @@ func _build_courses_view(parent: Node) -> void:
 	rule.color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.72)
 	vbox.add_child(rule)
 
-	var list_v := VBoxContainer.new()
-	list_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	list_v.add_theme_constant_override(&"separation", 10)
-	vbox.add_child(list_v)
+	var list_scroll := ScrollContainer.new()
+	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(list_scroll)
 
-	for m in GameSettings.MAP_LIST:
+	var list_v := VBoxContainer.new()
+	list_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_v.add_theme_constant_override(&"separation", 10)
+	list_scroll.add_child(list_v)
+
+	GameSettings.load_custom_levels()
+	for m in GameSettings.get_all_maps():
 		var mid: String = String(m["id"])
 		var cid: int = int(m["course_id"])
 		var is_c: bool = bool(m["is_course"])

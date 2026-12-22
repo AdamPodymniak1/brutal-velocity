@@ -1,10 +1,20 @@
+@tool
 class_name PropSprite25D
 extends Sprite3D
 
 
-@export var frame_paths: Array[String] = []
+@export var frame_paths: Array[String] = []:
+	set(v):
+		frame_paths = v
+		if is_inside_tree():
+			_reload_frames()
 @export var anim_fps: float = 5.0
-@export var world_height: float = 1.6
+@export var world_height: float = 1.6:
+	set(v):
+		world_height = maxf(0.2, v)
+		if is_inside_tree() and not _frames.is_empty():
+			_last_idx = -1
+			_apply_frame(0)
 
 var _frames: Array[Texture2D] = []
 var _clock: float = 0.0
@@ -21,17 +31,22 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visibility_range_end = 245.0
 	visibility_range_end_margin = 22.0
+	_reload_frames()
 
+
+func _reload_frames() -> void:
 	_frames.clear()
+	_last_idx = -1
 	for p in frame_paths:
 		var t := Sprite25DAtlas.load_tex(p)
 		if t != null:
 			_frames.append(t)
 	if not _frames.is_empty():
 		_apply_frame(0)
-	if _frames.size() <= 1:
+	if _frames.size() <= 1 or Engine.is_editor_hint():
 		set_process(false)
 	else:
+		set_process(true)
 		_clock = randf_range(0.0, 4.0)
 
 
@@ -47,7 +62,7 @@ func _apply_frame(idx: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if _frames.size() <= 1:
+	if Engine.is_editor_hint() or _frames.size() <= 1:
 		return
 	_clock += delta
 	var idx := int(_clock * anim_fps) % _frames.size()

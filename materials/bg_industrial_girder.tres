@@ -1,0 +1,19 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/bg_styles/industrial_girder_diff.png" id="1_g77oc"]
+[ext_resource type="Texture2D" path="res://assets/textures/bg_styles/industrial_girder_nor.png" id="2_s28a3"]
+[ext_resource type="Texture2D" path="res://assets/textures/bg_styles/industrial_girder_rough.png" id="3_rgwwt"]
+
+[resource]
+albedo_color = Color(0.92, 0.88, 0.84, 1)
+albedo_texture = ExtResource("1_g77oc")
+metallic = 0.46
+roughness = 0.8
+roughness_texture = ExtResource("3_rgwwt")
+normal_enabled = true
+normal_scale = 1.15
+normal_texture = ExtResource("2_s28a3")
+uv1_scale = Vector3(0.068, 0.068, 0.068)
+uv1_triplanar = true
+uv1_triplanar_sharpness = 4.0
+uv1_world_triplanar = true

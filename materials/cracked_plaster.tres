@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://njgsekhrg62"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_1p2s1"]
-[ext_resource type="Texture2D" uid="uid://dc1mkn6h6ubmu" path="res://assets/textures/megastructure/worn_cracked_plaster_diff.jpg" id="2_xtpkc"]
-[ext_resource type="Texture2D" uid="uid://cc1vsf5ee085" path="res://assets/textures/megastructure/worn_cracked_plaster_nor.jpg" id="3_vbwif"]
-[ext_resource type="Texture2D" uid="uid://bx5r470xhi0t1" path="res://assets/textures/megastructure/worn_cracked_plaster_rough.jpg" id="4_8a4sf"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_1p2s1"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/worn_cracked_plaster_diff.jpg" id="2_xtpkc"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/worn_cracked_plaster_nor.jpg" id="3_vbwif"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/worn_cracked_plaster_rough.jpg" id="4_8a4sf"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.58, 0.55, 0.5, 1)
 shader_parameter/grid_color = Color(0.38, 0.36, 0.33, 1)
 shader_parameter/major_grid_color = Color(0.25, 0.24, 0.22, 1)
 shader_parameter/accent_color = Color(0.76, 0.72, 0.66, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.93
 shader_parameter/metallic_base = 0.02
 shader_parameter/emission_boost = 0.1

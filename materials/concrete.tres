@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://crc3fwjnw3y2l"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_ggndx"]
-[ext_resource type="Texture2D" uid="uid://dx456b3gll3nq" path="res://assets/textures/megastructure/concrete_pavement_02_diff.jpg" id="2_j2bvy"]
-[ext_resource type="Texture2D" uid="uid://ccyw281h3m7x1" path="res://assets/textures/megastructure/concrete_pavement_02_nor.jpg" id="3_kry4m"]
-[ext_resource type="Texture2D" uid="uid://c1jvrdf8a5mvk" path="res://assets/textures/megastructure/concrete_pavement_02_rough.jpg" id="4_23x7l"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_ggndx"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_pavement_02_diff.jpg" id="2_j2bvy"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_pavement_02_nor.jpg" id="3_kry4m"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_pavement_02_rough.jpg" id="4_23x7l"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.55, 0.56, 0.57, 1)
 shader_parameter/grid_color = Color(0.36, 0.37, 0.38, 1)
 shader_parameter/major_grid_color = Color(0.24, 0.25, 0.26, 1)
 shader_parameter/accent_color = Color(0.76, 0.78, 0.78, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.9
 shader_parameter/metallic_base = 0.04
 shader_parameter/emission_boost = 0.35

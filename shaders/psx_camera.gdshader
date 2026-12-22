@@ -6,6 +6,7 @@ uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 
 uniform vec2 psx_resolution = vec2(960.0, 540.0);
 uniform vec3 fog_color : source_color = vec3(0.58, 0.61, 0.64);
+uniform vec3 sky_top_color : source_color = vec3(0.53, 0.57, 0.61);
 uniform float fog_start = 42.0;
 uniform float fog_end = 165.0;
 uniform float fog_max_density : hint_range(0.0, 1.0) = 1.0;
@@ -46,7 +47,7 @@ void fragment() {
 	vec4 ray_view = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, 0.5, 1.0);
 	vec3 ray_dir_view = normalize(ray_view.xyz / max(abs(ray_view.w), 0.000001) * sign(ray_view.w));
 	vec3 ray_dir_world = normalize((INV_VIEW_MATRIX * vec4(ray_dir_view, 0.0)).xyz);
-	vec3 env_fog = mix(fog_color, fog_color * vec3(0.91, 0.94, 0.97), smoothstep(0.18, 0.85, max(ray_dir_world.y, 0.0)));
+	vec3 env_fog = mix(fog_color, sky_top_color, smoothstep(0.08, 0.78, max(ray_dir_world.y, 0.0)));
 
 	bool is_sky = (depth_raw <= 0.00001);
 	if (is_sky) {

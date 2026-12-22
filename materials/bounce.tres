@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://b7ve1pintnuu2"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_6kwnq"]
-[ext_resource type="Texture2D" uid="uid://b3qh3yga4yaqo" path="res://assets/textures/megastructure/metal_plate_02_diff.jpg" id="2_uo27j"]
-[ext_resource type="Texture2D" uid="uid://chhrantenwnqp" path="res://assets/textures/megastructure/metal_plate_02_nor.jpg" id="3_lg4cq"]
-[ext_resource type="Texture2D" uid="uid://dbsrnobs68jpm" path="res://assets/textures/megastructure/metal_plate_02_rough.jpg" id="4_252ru"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_6kwnq"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/metal_plate_02_diff.jpg" id="2_uo27j"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/metal_plate_02_nor.jpg" id="3_lg4cq"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/metal_plate_02_rough.jpg" id="4_252ru"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.32, 0.38, 0.4, 1)
 shader_parameter/grid_color = Color(0.22, 0.24, 0.25, 1)
 shader_parameter/major_grid_color = Color(0.14, 0.15, 0.16, 1)
 shader_parameter/accent_color = Color(0.3, 0.72, 0.74, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.56
 shader_parameter/metallic_base = 0.24
 shader_parameter/emission_boost = 0.5

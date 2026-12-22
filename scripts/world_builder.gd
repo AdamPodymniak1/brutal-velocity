@@ -11,15 +11,25 @@ const GRIND_RAIL_SCRIPT: Script = preload("res://scripts/grind_rail.gd")
 const ARENA_TRIGGER_SCRIPT: Script = preload("res://scripts/arena_trigger.gd")
 const VOID_UPDRAFT_SCRIPT: Script = preload("res://scripts/void_updraft.gd")
 const PROP_SPRITE_25D_SCRIPT: Script = preload("res://scripts/prop_sprite_25d.gd")
-const DEFAULT_BAKED_PATH: String = "res://scenes/baked_world.tscn"
+const DEFAULT_BAKED_DIR: String = "res://scenes/baked"
+const QUICK_TEST_CFG_PATH: String = "user://editor_quick_test.cfg"
 const CABLE_TOP_Y: float = 1400.0
 const ABYSS_Y: float = -360.0
 
-@export_enum("all", "sandbox", "course1", "course2", "course3") var map_mode: String = "all"
+@export_enum("all", "sandbox", "course1", "course2", "course3", "custom") var map_mode: String = "all"
 @export var use_baked_scene: bool = false
-@export var baked_scene_path: String = DEFAULT_BAKED_PATH
+@export var apply_code_overrides: bool = true
+@export var baked_scene_path: String = ""
+@export var custom_course_id: int = 0
+@export var custom_course_title: String = "CUSTOM LEVEL"
+@export var custom_total_checkpoints: int = 2
+@export var custom_spawn_pos: Vector3 = Vector3(0.0, 0.0, 0.0)
+@export var custom_spawn_yaw_deg: float = 0.0
+@export var ambiance_preset: int = -1
 @export_tool_button("Bake to Editable Scene", "PackedScene") var bake_button: Callable = _bake_to_editable_scene
-@export_tool_button("Revert to Procedural", "Reload") var revert_button: Callable = _revert_to_procedural
+@export_tool_button("Sync Baked Edits to Code", "Save") var sync_button: Callable = sync_baked_edits_to_code
+@export_tool_button("Revert to Code (Keep Edits)", "Reload") var revert_button: Callable = _revert_to_procedural
+@export_tool_button("Clear Code Overrides", "Clear") var clear_overrides_button: Callable = clear_code_overrides
 
 var _mat_concrete: ShaderMaterial
 var _mat_dark_concrete: ShaderMaterial
@@ -71,19 +81,54 @@ var _unit_box_mesh: BoxMesh
 var _generated_root: Node3D
 var _current_parent: Node3D
 var _is_baking: bool = false
+var _mat_by_key: Dictionary = {}
+
+
+func get_map_patch_key() -> String:
+	if map_mode == "custom":
+		var slug := custom_course_title.to_lower().strip_edges().replace(" ", "_")
+		return "custom_%d_%s" % [custom_course_id, slug]
+	return map_mode
+
+
+func get_effective_baked_path() -> String:
+	var p := baked_scene_path.strip_edges()
+	if not p.is_empty() and p != "res://scenes/baked_world.tscn":
+		return p
+	return "%s/baked_%s.tscn" % [DEFAULT_BAKED_DIR, get_map_patch_key()]
+
+
+func get_material_by_key(key: String) -> Material:
+	if _mat_by_key.is_empty():
+		_init_materials(false)
+	if _mat_by_key.has(key):
+		return _mat_by_key[key] as Material
+	var disk_p := "res://materials/%s.tres" % key
+	if ResourceLoader.exists(disk_p):
+		var loaded := ResourceLoader.load(disk_p) as Material
+		if loaded != null:
+			_mat_by_key[key] = loaded
+			return loaded
+	return _mat_concrete
 
 
 func _ready() -> void:
-	if baked_scene_path.strip_edges().is_empty():
-		baked_scene_path = DEFAULT_BAKED_PATH
+	if baked_scene_path.strip_edges().is_empty() or baked_scene_path == "res://scenes/baked_world.tscn":
+		baked_scene_path = get_effective_baked_path()
+	if map_mode == "custom":
+		_init_materials(false)
+		_apply_saved_ambiance()
+		_configure_player_spawns()
+		return
 	if use_baked_scene:
 		var old_gen := get_node_or_null("GeneratedWorld")
 		if old_gen != null:
 			remove_child(old_gen)
 			old_gen.queue_free()
 		var baked_inst := get_node_or_null("BakedWorld") as Node3D
-		if baked_inst == null and ResourceLoader.exists(baked_scene_path):
-			var packed := ResourceLoader.load(baked_scene_path) as PackedScene
+		var b_path := get_effective_baked_path()
+		if baked_inst == null and ResourceLoader.exists(b_path):
+			var packed := ResourceLoader.load(b_path) as PackedScene
 			if packed != null:
 				baked_inst = packed.instantiate() as Node3D
 				if baked_inst != null:
@@ -91,9 +136,18 @@ func _ready() -> void:
 					add_child(baked_inst)
 		if baked_inst != null and not Engine.is_editor_hint():
 			_strip_baked_track_signs(baked_inst)
+		_apply_saved_ambiance()
 		_configure_player_spawns()
 		return
 	_build_world()
+
+
+func _apply_saved_ambiance() -> void:
+	var target_preset := ambiance_preset
+	if target_preset < 0 and apply_code_overrides and map_mode != "custom":
+		target_preset = LevelPatchSystem.get_ambiance_override(get_map_patch_key())
+	if target_preset >= 0 and get_parent() != null:
+		LevelAmbiance.apply_preset_to_scene(get_parent(), target_preset)
 
 
 func _strip_baked_track_signs(baked_root: Node3D) -> void:
@@ -157,6 +211,15 @@ func _configure_player_spawns() -> void:
 				player.total_checkpoints = 4
 				player.current_zone = "COURSE 3"
 				player.course_best_time = GameSettings.get_best_time(3)
+			"custom":
+				var c_basis := Basis(Vector3.UP, deg_to_rad(custom_spawn_yaw_deg))
+				var c_xf := Transform3D(c_basis, custom_spawn_pos)
+				player.active_respawn = c_xf
+				player.global_transform = c_xf
+				player.active_course_id = custom_course_id
+				player.total_checkpoints = custom_total_checkpoints
+				player.current_zone = custom_course_title
+				player.course_best_time = GameSettings.get_best_time(custom_course_id) if custom_course_id >= 1 else -1.0
 			_:
 				player.active_respawn = player.sandbox_spawn
 				player.global_transform = player.sandbox_spawn
@@ -164,10 +227,35 @@ func _configure_player_spawns() -> void:
 				player.total_checkpoints = 2
 				player.current_zone = "SANDBOX"
 		player.set_grounded_spawn()
+		_try_apply_quick_test(player)
 		player.zone_changed.emit(player.current_zone)
 
 
+func _try_apply_quick_test(player: PlayerController) -> void:
+	if Engine.is_editor_hint() or player == null:
+		return
+	if not FileAccess.file_exists(QUICK_TEST_CFG_PATH):
+		return
+	var cfg := ConfigFile.new()
+	if cfg.load(QUICK_TEST_CFG_PATH) != OK:
+		return
+	var created_unix := int(cfg.get_value("quick_test", "timestamp", 0))
+	var now_unix := int(Time.get_unix_time_from_system())
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(QUICK_TEST_CFG_PATH))
+	if now_unix - created_unix > 30:
+		return
+	var test_pos: Vector3 = cfg.get_value("quick_test", "pos", player.global_position)
+	var test_yaw: float = float(cfg.get_value("quick_test", "yaw_deg", 0.0))
+	var start_spd: float = float(cfg.get_value("quick_test", "start_speed", 0.0))
+	var perk_idx: int = int(cfg.get_value("quick_test", "perk_type", -1))
+	player.apply_quick_test_spawn(test_pos, test_yaw, start_spd, perk_idx)
+
+
 func _build_world() -> void:
+	if map_mode == "custom":
+		_init_materials(false)
+		_configure_player_spawns()
+		return
 	var existing := get_node_or_null("GeneratedWorld")
 	if existing != null:
 		remove_child(existing)
@@ -178,11 +266,12 @@ func _build_world() -> void:
 	add_child(_generated_root)
 
 	_init_materials(false)
-	_populate_world_into(_generated_root)
+	_populate_world_into(_generated_root, apply_code_overrides, false)
+	_apply_saved_ambiance()
 	_configure_player_spawns()
 
 
-func _populate_world_into(root: Node3D) -> void:
+func _populate_world_into(root: Node3D, apply_overrides: bool = true, save_baseline_before_patch: bool = false) -> void:
 	_grass_transforms.clear()
 	_grass_customs.clear()
 	_cable_transforms.clear()
@@ -241,16 +330,47 @@ func _populate_world_into(root: Node3D) -> void:
 	_build_megastructure_details()
 	_finalize_wallrun_structures()
 
+	var p_key := get_map_patch_key()
+	LevelPatchSystem.stamp_procedural_uids(root, p_key)
+	if save_baseline_before_patch:
+		var base_snap := LevelPatchSystem.capture_baseline(root, p_key)
+		LevelPatchSystem.save_baseline(p_key, base_snap)
+	if apply_overrides:
+		LevelPatchSystem.apply_patch(root, p_key, Callable(self, &"get_material_by_key"))
+
+	_append_all_rail_cables(root)
 	_flush_wild_grass_multimesh(root)
 	_flush_bush_multimeshes(root)
 	_flush_cable_multimesh(root)
 
 
+func _append_all_rail_cables(root: Node3D) -> void:
+	var prev_parent := _current_parent
+	for sec_name in LevelPatchSystem.SECTION_NAMES:
+		var sec := root.get_node_or_null(sec_name)
+		if sec == null:
+			continue
+		for ch in sec.get_children():
+			if ch is GrindRail:
+				var gr := ch as GrindRail
+				for hp in gr.get_hanger_world_points():
+					if not gr.auto_support_lines:
+						_add_cable_segment(hp + Vector3(0.0, 0.34, 0.0), Vector3(hp.x, CABLE_TOP_Y, hp.z), 0.135)
+					_course_bounds.append(AABB(hp - Vector3(2.0, 2.0, 2.0), Vector3(4.0, 4.0, 4.0)))
+	_current_parent = prev_parent
+
+
+func bake_to_editable_scene() -> String:
+	_bake_to_editable_scene()
+	return get_effective_baked_path()
+
+
 func _bake_to_editable_scene() -> void:
-	var save_path := baked_scene_path.strip_edges()
-	if save_path.is_empty():
-		save_path = DEFAULT_BAKED_PATH
-		baked_scene_path = save_path
+	if map_mode == "custom":
+		print("Custom levels are already directly editable scenes.")
+		return
+	var save_path := get_effective_baked_path()
+	baked_scene_path = save_path
 
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(save_path.get_base_dir()))
 
@@ -260,7 +380,7 @@ func _bake_to_editable_scene() -> void:
 	var bake_root := Node3D.new()
 	bake_root.name = "BakedWorld"
 	add_child(bake_root)
-	_populate_world_into(bake_root)
+	_populate_world_into(bake_root, apply_code_overrides, true)
 	_assign_owner_recursive(bake_root, bake_root)
 
 	var packed := PackedScene.new()
@@ -298,10 +418,43 @@ func _bake_to_editable_scene() -> void:
 
 	use_baked_scene = true
 	notify_property_list_changed()
-	print("Baked editable world to %s â€” Save main.tscn (Ctrl+S), then open %s to edit!" % [save_path, save_path])
+	print("Baked editable world to %s" % save_path)
+
+
+func sync_baked_edits_to_code(external_baked_root: Node3D = null) -> Dictionary:
+	if map_mode == "custom":
+		return {"modified": 0, "added": 0, "deleted": 0}
+	var p_key := get_map_patch_key()
+	var source_root := external_baked_root
+	var temp_inst: Node3D = null
+	if source_root == null:
+		source_root = get_node_or_null("BakedWorld") as Node3D
+	if source_root == null:
+		var b_path := get_effective_baked_path()
+		if ResourceLoader.exists(b_path):
+			var packed := ResourceLoader.load(b_path, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+			if packed != null:
+				temp_inst = packed.instantiate() as Node3D
+				source_root = temp_inst
+	if source_root == null:
+		return {"modified": 0, "added": 0, "deleted": 0}
+	var stats := LevelPatchSystem.sync_baked_to_patch(source_root, p_key)
+	if temp_inst != null:
+		temp_inst.free()
+	print("Synced baked edits -> code overrides for '%s': %d modified, %d added, %d deleted." % [p_key, int(stats["modified"]), int(stats["added"]), int(stats["deleted"])])
+	return stats
 
 
 func _revert_to_procedural() -> void:
+	revert_to_procedural(true)
+
+
+func revert_to_procedural(sync_baked_first: bool = true) -> Dictionary:
+	if map_mode == "custom":
+		return {"modified": 0, "added": 0, "deleted": 0}
+	var stats := {"modified": 0, "added": 0, "deleted": 0}
+	if sync_baked_first:
+		stats = sync_baked_edits_to_code()
 	use_baked_scene = false
 	var old_baked := get_node_or_null("BakedWorld")
 	if old_baked != null:
@@ -309,13 +462,39 @@ func _revert_to_procedural() -> void:
 		old_baked.queue_free()
 	_build_world()
 	notify_property_list_changed()
-	print("Reverted BrutalistWorld to procedural generator.")
+	print("Reverted BrutalistWorld to procedural code with synced hand edits applied.")
+	return stats
+
+
+func clear_code_overrides() -> void:
+	if map_mode == "custom":
+		return
+	var p_key := get_map_patch_key()
+	LevelPatchSystem.clear_patch(p_key)
+	use_baked_scene = false
+	var old_baked := get_node_or_null("BakedWorld")
+	if old_baked != null:
+		remove_child(old_baked)
+		old_baked.queue_free()
+	_build_world()
+	notify_property_list_changed()
+	print("Cleared all code overrides for '%s' and rebuilt pure procedural world." % p_key)
 
 
 func _assign_owner_recursive(node: Node, owner_root: Node) -> void:
 	for child in node.get_children():
 		child.owner = owner_root
-		if child is GrindRail or child is GrappleAnchor or child is PerkPickup or child is SpeedArrestor or child is KineticEnemy or child is ArenaBarrier:
+		if (
+			child is GrindRail
+			or child is GrappleAnchor
+			or child is PerkPickup
+			or child is SpeedArrestor
+			or child is KineticEnemy
+			or child is ArenaBarrier
+			or child is ArenaTrigger
+			or child is VoidUpdraft
+			or child is PropSprite25D
+		):
 			continue
 		_assign_owner_recursive(child, owner_root)
 
@@ -622,6 +801,44 @@ func _init_materials(save_to_disk: bool = false) -> void:
 		cmat_fb.roughness = 0.90
 		cmat_fb.metallic = 0.12
 		_mat_cable = cmat_fb
+	_register_material_keys()
+
+
+func _register_material_keys() -> void:
+	_mat_by_key = {
+		"concrete": _mat_concrete,
+		"dark_concrete": _mat_dark_concrete,
+		"light_concrete": _mat_light_concrete,
+		"wallrun": _mat_wallrun,
+		"bounce": _mat_bounce,
+		"slide_hazard": _mat_slide_hazard,
+		"checkpoint": _mat_checkpoint,
+		"finish": _mat_finish,
+		"megastructure": _mat_megastructure,
+		"facade": _mat_facade,
+		"roof_asphalt": _mat_roof_asphalt,
+		"rust_steel": _mat_rust_steel,
+		"blue_plaster": _mat_blue_plaster,
+		"brick_facade": _mat_brick_facade,
+		"green_steel": _mat_green_steel,
+		"damaged_concrete": _mat_damaged_concrete,
+		"moss_brick": _mat_moss_brick,
+		"park_paving": _mat_park_paving,
+		"damaged_plaster": _mat_damaged_plaster,
+		"rust_corrugated": _mat_rust_corrugated,
+		"blue_metal": _mat_blue_metal,
+		"metal_cladding": _mat_metal_cladding,
+		"broken_brick": _mat_broken_brick,
+		"concrete_debris": _mat_concrete_debris,
+		"cracked_concrete": _mat_cracked_concrete,
+		"cracked_wall": _mat_cracked_wall,
+		"cracked_plaster": _mat_cracked_plaster,
+		"moss_bed": _mat_moss_bed,
+	}
+	for k in _mat_by_key.keys():
+		var mat := _mat_by_key[k] as Material
+		if mat != null:
+			mat.set_meta(&"brutal_mat_key", String(k))
 
 
 func _make_mat(
@@ -4253,12 +4470,6 @@ func _add_grind_rail(points: Array[Vector3], _rail_col: Color = Color(0.18, 0.94
 	rail.rail_color = pipe_palette[r_idx % pipe_palette.size()]
 	_current_parent.add_child(rail)
 	rail.set_points_world(points, 0.42)
-
-	var hangers := rail.get_hanger_world_points()
-	for hp: Vector3 in hangers:
-		_add_visual_box(hp + Vector3(0.0, 0.24, 0.0), Vector3(0.48, 0.38, 0.48), _mat_dark_concrete)
-		_add_cable_segment(hp + Vector3(0.0, 0.34, 0.0), Vector3(hp.x, CABLE_TOP_Y, hp.z), 0.135)
-		_course_bounds.append(AABB(hp - Vector3(2.0, 2.0, 2.0), Vector3(4.0, 4.0, 4.0)))
 	return rail
 
 

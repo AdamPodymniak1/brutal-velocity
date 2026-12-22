@@ -181,6 +181,9 @@ var course_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(-260.0, 0.02
 var course_2_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(260.0, 0.02, -112.0))
 var course_3_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(780.0, 0.02, -112.0))
 var active_respawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0))
+var quick_test_active: bool = false
+var quick_test_start_speed: float = 0.0
+var quick_test_perk: int = -1
 var current_zone: String = "PROVING GROUNDS"
 var active_course_id: int = 1
 var course_active: bool = false
@@ -270,6 +273,7 @@ var _weapon_25d_layer: CanvasLayer
 var _weapon_25d_sprite: Sprite2D
 var _weapon_25d_flash: Sprite2D
 var _weapon_25d_textures: Dictionary = {}
+var _psx_fog_mat: ShaderMaterial = null
 var _active_weapon_visual_type: int = -1
 var _muzzle_flash: MeshInstance3D
 var _muzzle_light: OmniLight3D
@@ -419,12 +423,32 @@ func _ready() -> void:
 
 
 func sync_course_records() -> void:
-	for cid: int in [1, 2, 3]:
+	for cid in GameSettings.get_all_course_ids():
 		course_best_times[cid] = GameSettings.get_best_time(cid)
-	if active_course_id >= 1 and active_course_id <= 3:
+	if active_course_id >= 1:
 		course_best_time = GameSettings.get_best_time(active_course_id)
 	else:
 		course_best_time = -1.0
+
+
+func apply_quick_test_spawn(spawn_pos: Vector3, yaw_deg: float, start_spd: float = 0.0, perk_idx: int = -1) -> void:
+	quick_test_active = true
+	quick_test_start_speed = maxf(0.0, start_spd)
+	quick_test_perk = perk_idx
+	var b := Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var xf := Transform3D(b, spawn_pos)
+	active_respawn = xf
+	global_transform = xf
+	set_grounded_spawn()
+	active_respawn = global_transform
+	if quick_test_perk >= 0 and quick_test_perk <= 8:
+		collect_perk(quick_test_perk)
+	if quick_test_start_speed > 0.1:
+		var fwd := -global_basis.z
+		fwd.y = 0.0
+		if fwd.length_squared() > 0.001:
+			velocity = fwd.normalized() * quick_test_start_speed
+	kinetic_event.emit("SECTION TEST START [R] RETRY", quick_test_start_speed, 0.75, global_position)
 
 
 func set_grounded_spawn() -> void:
@@ -765,7 +789,34 @@ func _setup_psx_camera_pass() -> void:
 	mat.shader = psx_shader
 	mat.render_priority = -128
 	quad_inst.material_override = mat
+	_psx_fog_mat = mat
 	camera.add_child(quad_inst)
+	sync_psx_fog_to_world_env()
+	call_deferred(&"sync_psx_fog_to_world_env")
+
+
+func sync_psx_fog_to_world_env() -> void:
+	if _psx_fog_mat == null or get_tree() == null:
+		return
+	var scene_root := get_tree().current_scene
+	if scene_root == null:
+		scene_root = get_parent()
+	if scene_root == null:
+		return
+	var we := scene_root.find_child("WorldEnvironment", true, false) as WorldEnvironment
+	if we == null or we.environment == null:
+		return
+	var env := we.environment
+	var fcol := env.fog_light_color
+	var scol := Color(fcol.r * 0.91, fcol.g * 0.94, fcol.b * 0.97, 1.0)
+	if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
+		scol = (env.sky.sky_material as ProceduralSkyMaterial).sky_top_color
+	_psx_fog_mat.set_shader_parameter(&"fog_color", fcol)
+	_psx_fog_mat.set_shader_parameter(&"sky_top_color", scol)
+	var dens := maxf(env.fog_density, 0.0012)
+	var scale_f := clampf(0.0026 / dens, 0.58, 1.35)
+	_psx_fog_mat.set_shader_parameter(&"fog_start", 42.0 * scale_f)
+	_psx_fog_mat.set_shader_parameter(&"fog_end", 165.0 * scale_f)
 
 
 func _setup_kinetic_particles() -> void:
@@ -2813,6 +2864,14 @@ func respawn_at_active() -> void:
 	_fx_particles.clear()
 	_clear_conjured_slabs()
 	speed_cap_override = max_hard_speed
+	if quick_test_active:
+		if quick_test_perk >= 0 and quick_test_perk <= 8:
+			collect_perk(quick_test_perk)
+		if quick_test_start_speed > 0.1:
+			var qt_fwd := -global_basis.z
+			qt_fwd.y = 0.0
+			if qt_fwd.length_squared() > 0.001:
+				velocity = qt_fwd.normalized() * quick_test_start_speed
 	_slam_time = 0.0
 	_peak_fall_speed = 0.0
 	_air_time = 0.0

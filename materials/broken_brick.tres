@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://cuibjmkk6pdom"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_63ygq"]
-[ext_resource type="Texture2D" uid="uid://qwcwlx06r1bl" path="res://assets/textures/megastructure/broken_brick_wall_diff.jpg" id="2_6dhpf"]
-[ext_resource type="Texture2D" uid="uid://ceohkjihgohc7" path="res://assets/textures/megastructure/broken_brick_wall_nor.jpg" id="3_udn4c"]
-[ext_resource type="Texture2D" uid="uid://bi7cmk0stpys5" path="res://assets/textures/megastructure/broken_brick_wall_rough.jpg" id="4_8hady"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_63ygq"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/broken_brick_wall_diff.jpg" id="2_6dhpf"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/broken_brick_wall_nor.jpg" id="3_udn4c"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/broken_brick_wall_rough.jpg" id="4_8hady"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.58, 0.44, 0.38, 1)
 shader_parameter/grid_color = Color(0.38, 0.29, 0.25, 1)
 shader_parameter/major_grid_color = Color(0.24, 0.18, 0.16, 1)
 shader_parameter/accent_color = Color(0.74, 0.58, 0.48, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.94
 shader_parameter/metallic_base = 0.02
 shader_parameter/emission_boost = 0.1

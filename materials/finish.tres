@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://7flyo8um4brr"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_bvyvf"]
-[ext_resource type="Texture2D" uid="uid://dns2kl5rdb13h" path="res://assets/textures/megastructure/concrete_layers_02_diff.jpg" id="2_qskxx"]
-[ext_resource type="Texture2D" uid="uid://d34270vga831y" path="res://assets/textures/megastructure/concrete_layers_02_nor.jpg" id="3_01h4l"]
-[ext_resource type="Texture2D" uid="uid://n2lk2fe3v37y" path="res://assets/textures/megastructure/concrete_layers_02_rough.jpg" id="4_mnck1"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_bvyvf"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_layers_02_diff.jpg" id="2_qskxx"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_layers_02_nor.jpg" id="3_01h4l"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_layers_02_rough.jpg" id="4_mnck1"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.54, 0.5, 0.44, 1)
 shader_parameter/grid_color = Color(0.34, 0.33, 0.3, 1)
 shader_parameter/major_grid_color = Color(0.22, 0.21, 0.19, 1)
 shader_parameter/accent_color = Color(0.88, 0.72, 0.34, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.58
 shader_parameter/metallic_base = 0.2
 shader_parameter/emission_boost = 0.65

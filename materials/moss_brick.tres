@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://03eu7qijx7wg"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_gnw44"]
-[ext_resource type="Texture2D" uid="uid://0ojkf60rkyn7" path="res://assets/textures/megastructure/brick_moss_001_diff.jpg" id="2_jxx0x"]
-[ext_resource type="Texture2D" uid="uid://se0fhg3fjfib" path="res://assets/textures/megastructure/brick_moss_001_nor.jpg" id="3_vk2rg"]
-[ext_resource type="Texture2D" uid="uid://cd2lo6haa2f8i" path="res://assets/textures/megastructure/brick_moss_001_rough.jpg" id="4_bya3p"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_gnw44"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/brick_moss_001_diff.jpg" id="2_jxx0x"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/brick_moss_001_nor.jpg" id="3_vk2rg"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/brick_moss_001_rough.jpg" id="4_bya3p"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.56, 0.48, 0.4, 1)
 shader_parameter/grid_color = Color(0.38, 0.32, 0.28, 1)
 shader_parameter/major_grid_color = Color(0.24, 0.2, 0.18, 1)
 shader_parameter/accent_color = Color(0.62, 0.68, 0.48, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.92
 shader_parameter/metallic_base = 0.02
 shader_parameter/emission_boost = 0.1

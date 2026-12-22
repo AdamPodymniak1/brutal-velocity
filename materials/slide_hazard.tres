@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://bi74iy3u68t3v"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_eefhr"]
-[ext_resource type="Texture2D" uid="uid://csju4cceg2ybc" path="res://assets/textures/megastructure/corrugated_iron_02_diff.jpg" id="2_2ke6b"]
-[ext_resource type="Texture2D" uid="uid://corosh4afao1y" path="res://assets/textures/megastructure/corrugated_iron_02_nor.jpg" id="3_c6gcm"]
-[ext_resource type="Texture2D" uid="uid://cm7g4r2u88noj" path="res://assets/textures/megastructure/corrugated_iron_02_rough.jpg" id="4_pcrou"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_eefhr"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/corrugated_iron_02_diff.jpg" id="2_2ke6b"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/corrugated_iron_02_nor.jpg" id="3_c6gcm"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/corrugated_iron_02_rough.jpg" id="4_pcrou"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.36, 0.34, 0.34, 1)
 shader_parameter/grid_color = Color(0.24, 0.23, 0.23, 1)
 shader_parameter/major_grid_color = Color(0.16, 0.15, 0.15, 1)
 shader_parameter/accent_color = Color(0.78, 0.28, 0.22, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.8
 shader_parameter/metallic_base = 0.14
 shader_parameter/emission_boost = 0.22

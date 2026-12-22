@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://blr6rpwlnmjmg"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_wfbj3"]
-[ext_resource type="Texture2D" uid="uid://bfd6mejuhbp8a" path="res://assets/textures/megastructure/concrete_moss_diff.jpg" id="2_mkv1d"]
-[ext_resource type="Texture2D" uid="uid://dt345yftluxwo" path="res://assets/textures/megastructure/concrete_moss_nor.jpg" id="3_3bvd2"]
-[ext_resource type="Texture2D" uid="uid://djoxtqtxq62ug" path="res://assets/textures/megastructure/concrete_moss_rough.jpg" id="4_ti7f6"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_wfbj3"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_moss_diff.jpg" id="2_mkv1d"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_moss_nor.jpg" id="3_3bvd2"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_moss_rough.jpg" id="4_ti7f6"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.3, 0.44, 0.34, 1)
 shader_parameter/grid_color = Color(0.2, 0.3, 0.24, 1)
 shader_parameter/major_grid_color = Color(0.14, 0.2, 0.16, 1)
 shader_parameter/accent_color = Color(0.48, 0.72, 0.54, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.92
 shader_parameter/metallic_base = 0.02
 shader_parameter/emission_boost = 0.1

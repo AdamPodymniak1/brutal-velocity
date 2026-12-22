@@ -764,6 +764,8 @@ func _process(delta: float) -> void:
 	var burst_t := clampf(_player.accel_burst, 0.0, 1.2)
 
 	var open_amb_db := lerpf(-18.5, -14.0, clampf((_avg_wall_dist_smooth - 12.0) / 30.0, 0.0, 1.0))
+	if _amb_player != null and _amb_player.stream != null and not _amb_player.playing:
+		_amb_player.play()
 	_set_loop_db(_amb_player, open_amb_db, 1.0, delta, 3.0)
 
 	var wind_amt := clampf(smoothstep(0.45, 1.35, speed_t) * 0.85 + burst_t * 0.22 + _player.slam_factor * 0.45, 0.0, 1.0)

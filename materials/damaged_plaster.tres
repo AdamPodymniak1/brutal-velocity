@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://k2xqfjsag2b0"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_xxsdj"]
-[ext_resource type="Texture2D" uid="uid://npc2jyx4sfj4" path="res://assets/textures/megastructure/damaged_plaster_diff.jpg" id="2_244av"]
-[ext_resource type="Texture2D" uid="uid://m858b1xlwsbn" path="res://assets/textures/megastructure/damaged_plaster_nor.jpg" id="3_l8hgb"]
-[ext_resource type="Texture2D" uid="uid://bx0t1avuyv8fu" path="res://assets/textures/megastructure/damaged_plaster_rough.jpg" id="4_anmhd"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_xxsdj"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/damaged_plaster_diff.jpg" id="2_244av"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/damaged_plaster_nor.jpg" id="3_l8hgb"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/damaged_plaster_rough.jpg" id="4_anmhd"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.62, 0.58, 0.52, 1)
 shader_parameter/grid_color = Color(0.42, 0.39, 0.35, 1)
 shader_parameter/major_grid_color = Color(0.28, 0.26, 0.23, 1)
 shader_parameter/accent_color = Color(0.78, 0.74, 0.66, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.92
 shader_parameter/metallic_base = 0.02
 shader_parameter/emission_boost = 0.1

@@ -4,6 +4,7 @@ extends Node
 const SETTINGS_PATH := "user://settings.cfg"
 const RECORDS_PATH := "user://records.cfg"
 const GHOST_PATH_FMT := "user://ghost_course_%d.bin"
+const CUSTOM_LEVELS_PATH := "res://levels/custom_levels.json"
 
 const MAP_LIST: Array[Dictionary] = [
 	{
@@ -97,6 +98,7 @@ var mouse_sensitivity: float = 0.0022
 var ghost_enabled: bool = false
 var current_map_id: String = "sandbox"
 var best_times: Dictionary = {1: -1.0, 2: -1.0, 3: -1.0}
+var custom_maps: Array[Dictionary] = []
 
 var _default_keybinds: Dictionary = {}
 var _ui_click_player: AudioStreamPlayer
@@ -113,6 +115,7 @@ func _ready() -> void:
 	_ensure_extra_actions()
 	_capture_default_keybinds()
 	_setup_ui_audio()
+	load_custom_levels()
 	load_settings()
 	load_records()
 	apply_display_settings()
@@ -199,15 +202,86 @@ func _capture_default_keybinds() -> void:
 		_default_keybinds[act] = list
 
 
-func get_map_info(map_id: String) -> Dictionary:
+func load_custom_levels() -> void:
+	custom_maps.clear()
+	if not FileAccess.file_exists(CUSTOM_LEVELS_PATH):
+		return
+	var f := FileAccess.open(CUSTOM_LEVELS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if parsed is Array:
+		for item in (parsed as Array):
+			if item is Dictionary:
+				var d := item as Dictionary
+				var scene_p := String(d.get("scene", ""))
+				if not scene_p.is_empty() and ResourceLoader.exists(scene_p):
+					custom_maps.append(d)
+
+
+func save_custom_levels() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_LEVELS_PATH.get_base_dir()))
+	var f := FileAccess.open(CUSTOM_LEVELS_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(custom_maps, "\t"))
+	f.close()
+
+
+func register_custom_level(info: Dictionary) -> void:
+	load_custom_levels()
+	var mid := String(info.get("id", ""))
+	var replaced := false
+	for i in range(custom_maps.size()):
+		if String(custom_maps[i].get("id", "")) == mid:
+			custom_maps[i] = info
+			replaced = true
+			break
+	if not replaced:
+		custom_maps.append(info)
+	save_custom_levels()
+	var cid := int(info.get("course_id", 0))
+	if cid >= 1 and not best_times.has(cid):
+		best_times[cid] = -1.0
+	records_changed.emit()
+
+
+func get_all_maps() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	for m in MAP_LIST:
+		out.append(m)
+	for cm in custom_maps:
+		out.append(cm)
+	return out
+
+
+func get_all_course_ids() -> Array[int]:
+	var out: Array[int] = [1, 2, 3]
+	for cm in custom_maps:
+		var cid := int(cm.get("course_id", 0))
+		if cid >= 1 and not out.has(cid):
+			out.append(cid)
+	return out
+
+
+func get_next_custom_course_id() -> int:
+	load_custom_levels()
+	var mx := 3
+	for cm in custom_maps:
+		mx = maxi(mx, int(cm.get("course_id", 0)))
+	return mx + 1
+
+
+func get_map_info(map_id: String) -> Dictionary:
+	for m in get_all_maps():
 		if String(m["id"]) == map_id:
 			return m
 	return MAP_LIST[0]
 
 
 func get_map_info_by_course_id(course_id: int) -> Dictionary:
-	for m in MAP_LIST:
+	for m in get_all_maps():
 		if int(m["course_id"]) == course_id:
 			return m
 	return MAP_LIST[0]
@@ -466,17 +540,19 @@ func load_settings() -> void:
 
 
 func load_records() -> void:
-	best_times = {1: -1.0, 2: -1.0, 3: -1.0}
+	best_times = {}
+	for cid in get_all_course_ids():
+		best_times[cid] = -1.0
 	var cfg := ConfigFile.new()
 	if cfg.load(RECORDS_PATH) != OK:
 		return
-	for cid: int in [1, 2, 3]:
+	for cid in get_all_course_ids():
 		best_times[cid] = float(cfg.get_value("best_times", "course_%d" % cid, -1.0))
 
 
 func save_records() -> void:
 	var cfg := ConfigFile.new()
-	for cid: int in [1, 2, 3]:
+	for cid in get_all_course_ids():
 		cfg.set_value("best_times", "course_%d" % cid, float(best_times.get(cid, -1.0)))
 	cfg.save(RECORDS_PATH)
 
@@ -494,7 +570,7 @@ func format_time(sec: float) -> String:
 
 
 func submit_course_time(course_id: int, finish_time: float, ghost_samples: PackedFloat32Array) -> bool:
-	if course_id < 1 or course_id > 3:
+	if course_id < 1:
 		return false
 	var prev := get_best_time(course_id)
 	var is_new_best := (prev < 0.0 or finish_time < prev)
@@ -528,14 +604,14 @@ func _delete_ghost_file(course_id: int) -> void:
 
 
 func has_any_course_record() -> bool:
-	for cid: int in [1, 2, 3]:
+	for cid in get_all_course_ids():
 		if get_best_time(cid) >= 0.0 or has_ghost_run(cid):
 			return true
 	return false
 
 
 func clear_course_record(course_id: int) -> void:
-	if course_id < 1 or course_id > 3:
+	if course_id < 1:
 		return
 	best_times[course_id] = -1.0
 	_delete_ghost_file(course_id)
@@ -546,7 +622,7 @@ func clear_course_record(course_id: int) -> void:
 
 
 func clear_all_course_records() -> void:
-	for cid: int in [1, 2, 3]:
+	for cid in get_all_course_ids():
 		best_times[cid] = -1.0
 		_delete_ghost_file(cid)
 	ghost_enabled = false

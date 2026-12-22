@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://f0v6fqpla18j"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_a2pgd"]
-[ext_resource type="Texture2D" uid="uid://d1at6m2kq1prd" path="res://assets/textures/megastructure/concrete_floor_worn_001_diff.jpg" id="2_wi38r"]
-[ext_resource type="Texture2D" uid="uid://bgt1hcdtj7p4a" path="res://assets/textures/megastructure/concrete_floor_worn_001_nor.jpg" id="3_jat0o"]
-[ext_resource type="Texture2D" uid="uid://di6lb48s1u6ua" path="res://assets/textures/megastructure/concrete_floor_worn_001_rough.jpg" id="4_k4gnx"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_a2pgd"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_floor_worn_001_diff.jpg" id="2_wi38r"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_floor_worn_001_nor.jpg" id="3_jat0o"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/concrete_floor_worn_001_rough.jpg" id="4_k4gnx"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.42, 0.48, 0.5, 1)
 shader_parameter/grid_color = Color(0.28, 0.3, 0.31, 1)
 shader_parameter/major_grid_color = Color(0.18, 0.19, 0.2, 1)
 shader_parameter/accent_color = Color(0.42, 0.78, 0.74, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.62
 shader_parameter/metallic_base = 0.18
 shader_parameter/emission_boost = 0.5

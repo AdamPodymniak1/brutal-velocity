@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" format=3 uid="uid://n7dr7isaay1x"]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" uid="uid://qoxc5yit3t2k" path="res://shaders/brutalist_grid.gdshader" id="1_e36tx"]
-[ext_resource type="Texture2D" uid="uid://7qnk3o6d7pnq" path="res://assets/textures/megastructure/rusty_metal_02_diff.jpg" id="2_jckj1"]
-[ext_resource type="Texture2D" uid="uid://dp61jn3m3nqyw" path="res://assets/textures/megastructure/rusty_metal_02_nor.jpg" id="3_662mj"]
-[ext_resource type="Texture2D" uid="uid://bxheddxxugfin" path="res://assets/textures/megastructure/rusty_metal_02_rough.jpg" id="4_taof0"]
+[ext_resource type="Shader" path="res://shaders/brutalist_grid.gdshader" id="1_e36tx"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/rusty_metal_02_diff.jpg" id="2_jckj1"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/rusty_metal_02_nor.jpg" id="3_662mj"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/rusty_metal_02_rough.jpg" id="4_taof0"]
 
 [resource]
 render_priority = 0
@@ -12,7 +12,7 @@ shader_parameter/base_color = Color(0.68, 0.44, 0.34, 1)
 shader_parameter/grid_color = Color(0.44, 0.28, 0.22, 1)
 shader_parameter/major_grid_color = Color(0.28, 0.18, 0.14, 1)
 shader_parameter/accent_color = Color(0.84, 0.58, 0.36, 1)
-shader_parameter/grid_scale = 1.0
+shader_parameter/grid_scale = null
 shader_parameter/roughness_base = 0.78
 shader_parameter/metallic_base = 0.34
 shader_parameter/emission_boost = 0.12
