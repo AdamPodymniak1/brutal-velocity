@@ -151,7 +151,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var ke := event as InputEventKey
 	if not ke.pressed or ke.echo or ke.keycode != KEY_ESCAPE:
 		return
-	if _player != null and _player.console_open:
+	if _player != null and (_player.console_open or _player.intro_locked or _player.tutorial_completed_lock):
 		return
 	if _death_screen != null and _death_screen.is_open():
 		return
@@ -223,8 +223,8 @@ func _set_blur_amount(v: float) -> void:
 
 func _refresh_header_info() -> void:
 	var cid := _player.active_course_id if _player != null else 0
-	var info := GameSettings.get_map_info_by_course_id(cid)
-	_map_label.text = String(info["name"])
+	var info := GameSettings.get_map_info(GameSettings.current_map_id) if GameSettings.current_map_id == "tutorial" else GameSettings.get_map_info_by_course_id(cid)
+	_map_label.text = String(info.get("location_title", info["name"]))
 	if _player != null and cid >= 1:
 		var best := GameSettings.get_best_time(cid)
 		var cur_str := GameSettings.format_time(_player.course_timer) if (_player.course_active or _player.course_timer > 0.01) else "00:00.00"

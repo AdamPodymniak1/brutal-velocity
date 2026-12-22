@@ -262,7 +262,7 @@ func _build_courses_view(parent: Node) -> void:
 	_courses_view.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(780.0, 540.0)
+	panel.custom_minimum_size = Vector2(780.0, 610.0)
 	panel.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.055, 0.062, 0.068, 0.96), Color(0.56, 0.58, 0.56, 0.85), 22))
 	center.add_child(panel)
 
@@ -323,7 +323,8 @@ func _build_courses_view(parent: Node) -> void:
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
 		name_lbl.add_theme_font_size_override(&"font_size", 18)
-		name_lbl.add_theme_color_override(&"font_color", COL_BONE if is_c else COL_SLATE)
+		var is_tut := (mid == "tutorial")
+		name_lbl.add_theme_color_override(&"font_color", COL_BONE if is_c else (COL_RUST if is_tut else COL_SLATE))
 		row.add_child(name_lbl)
 
 		var best_lbl := Label.new()
@@ -336,14 +337,14 @@ func _build_courses_view(parent: Node) -> void:
 			best_lbl.add_theme_color_override(&"font_color", COL_AMBER)
 			_best_labels[cid] = best_lbl
 		else:
-			best_lbl.text = "FREE ROAM"
-			best_lbl.add_theme_color_override(&"font_color", COL_MUTED)
+			best_lbl.text = "TRAINING" if is_tut else "FREE ROAM"
+			best_lbl.add_theme_color_override(&"font_color", COL_RUST if is_tut else COL_MUTED)
 		row.add_child(best_lbl)
 
 		var play_btn := Button.new()
 		play_btn.text = "LAUNCH >"
 		play_btn.custom_minimum_size = Vector2(132.0, 40.0)
-		GameSettings.style_pixel_button(play_btn, 14, COL_AMBER if is_c else COL_SLATE)
+		GameSettings.style_pixel_button(play_btn, 14, COL_AMBER if is_c else (COL_RUST if is_tut else COL_SLATE))
 		play_btn.pressed.connect(_on_launch_map_pressed.bind(mid, cid, is_c, String(m["name"])))
 		row.add_child(play_btn)
 		if is_c:

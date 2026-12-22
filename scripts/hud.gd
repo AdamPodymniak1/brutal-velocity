@@ -612,36 +612,67 @@ func _draw_minimal_crosshair_hp(center: Vector2) -> void:
 
 
 func _draw_minimal_wall_cap(center: Vector2) -> void:
-	if _player.state != PlayerController.MoveState.WALL_RUN:
+	var on_wall := _player.state == PlayerController.MoveState.WALL_RUN
+	if not on_wall and _player.wall_stamina >= 0.995:
 		return
-	var side_x := -82.0 if _player.wall_side < 0.0 else 74.0
+	var side_x := -82.0
 	var bar_pos := _px(center + Vector2(side_x, -36.0), 2.0)
 	var bar_size := Vector2(8.0, 72.0)
-	_draw_px_box(Rect2(bar_pos - Vector2(2.0, 2.0), bar_size + Vector2(4.0, 4.0)), MIN_BG, MIN_BORDER)
+	var bg_a := 1.0 if on_wall else 0.78
+	_draw_px_box(
+		Rect2(bar_pos - Vector2(2.0, 2.0), bar_size + Vector2(4.0, 4.0)),
+		Color(MIN_BG.r, MIN_BG.g, MIN_BG.b, MIN_BG.a * bg_a),
+		Color(MIN_BORDER.r, MIN_BORDER.g, MIN_BORDER.b, MIN_BORDER.a * bg_a)
+	)
 	var segs := 10
-	var fill_r := _player.wall_sweetspot_ratio if _player.wall_cap_drag <= 0.01 else _player.wall_cap_drag
-	var col := MIN_SLATE if _player.wall_cap_drag <= 0.01 else MIN_RUST
+	var fill_r := clampf(_player.wall_stamina, 0.0, 1.0)
+	var col := MIN_SLATE
+	if on_wall:
+		if _player.wall_cap_drag > 0.08 or fill_r < 0.25:
+			col = MIN_RUST
+		elif fill_r < 0.45:
+			col = MIN_AMBER
+	else:
+		if _player.wall_stamina_depleted:
+			var pulse := 0.45 + 0.55 * sin(_hud_clock * 18.0)
+			col = Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, pulse)
+		else:
+			col = Color(MIN_SLATE.r, MIN_SLATE.g, MIN_SLATE.b, 0.75)
 	for i in range(segs):
 		var frac := (float(i) + 0.5) / float(segs)
 		var sy := bar_pos.y + bar_size.y - float(i + 1) * 6.0 - 4.0
-		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= fill_r else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12), true)
+		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= fill_r else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12 * bg_a), true)
 
 
 func _draw_minimal_grapple_timer(center: Vector2) -> void:
-	if _player.grapple_mode != PlayerController.GrappleMode.TETHER:
+	var swinging := _player.grapple_mode == PlayerController.GrappleMode.TETHER
+	if not swinging and _player.grapple_stamina >= 0.995:
 		return
-	var rem := clampf(1.0 - _player.grapple_time_ratio, 0.0, 1.0)
+	var rem := clampf(_player.grapple_stamina, 0.0, 1.0)
 	var bar_pos := _px(center + Vector2(74.0, -36.0), 2.0)
 	var bar_size := Vector2(8.0, 72.0)
-	_draw_px_box(Rect2(bar_pos - Vector2(2.0, 2.0), bar_size + Vector2(4.0, 4.0)), MIN_BG, MIN_BORDER)
+	var bg_a := 1.0 if swinging else 0.78
+	_draw_px_box(
+		Rect2(bar_pos - Vector2(2.0, 2.0), bar_size + Vector2(4.0, 4.0)),
+		Color(MIN_BG.r, MIN_BG.g, MIN_BG.b, MIN_BG.a * bg_a),
+		Color(MIN_BORDER.r, MIN_BORDER.g, MIN_BORDER.b, MIN_BORDER.a * bg_a)
+	)
 	var segs := 10
-	var warn := rem < 0.28
-	var pulse := (0.55 + 0.45 * sin(_hud_clock * 28.0)) if warn else 1.0
-	var col := Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, pulse) if warn else MIN_AMBER
+	var col := MIN_AMBER
+	if swinging:
+		var warn := rem < 0.28
+		var pulse := (0.55 + 0.45 * sin(_hud_clock * 28.0)) if warn else 1.0
+		col = Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, pulse) if warn else MIN_AMBER
+	else:
+		if _player.grapple_stamina_depleted:
+			var pulse_d := 0.45 + 0.55 * sin(_hud_clock * 18.0)
+			col = Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, pulse_d)
+		else:
+			col = Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.75)
 	for i in range(segs):
 		var frac := (float(i) + 0.5) / float(segs)
 		var sy := bar_pos.y + bar_size.y - float(i + 1) * 6.0 - 4.0
-		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= rem else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12), true)
+		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= rem else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12 * bg_a), true)
 
 
 func _draw_minimal_grapple_lock(center: Vector2) -> void:
@@ -1367,37 +1398,52 @@ func _draw_crosshair_and_arc(center: Vector2) -> void:
 
 
 func _draw_wall_cap_meter(center: Vector2) -> void:
-	if _player.state != PlayerController.MoveState.WALL_RUN:
+	var on_wall := _player.state == PlayerController.MoveState.WALL_RUN
+	if not on_wall and _player.wall_stamina >= 0.995:
 		return
 
-	var side_x := -95.0 if _player.wall_side < 0.0 else 78.0
+	var side_x := -92.0
 	var bar_pos := center + Vector2(side_x, -42.0)
 	var bar_size := Vector2(14.0, 84.0)
 
 	draw_rect(Rect2(bar_pos - Vector2(2, 2), bar_size + Vector2(4, 4)), COL_BG, true)
 
-	if _player.wall_cap_drag <= 0.01:
-		var h := bar_size.y * _player.wall_sweetspot_ratio
-		draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), COL_FLOW, true)
-		draw_string(_font, bar_pos + Vector2(-34, -8), "GRIP", HORIZONTAL_ALIGNMENT_CENTER, 82, 11, COL_FLOW)
+	var fill_r := clampf(_player.wall_stamina, 0.0, 1.0)
+	var h := bar_size.y * fill_r
+	if on_wall:
+		var warn := _player.wall_cap_drag > 0.08 or fill_r < 0.25
+		var col := COL_CAP_WARN if warn else COL_FLOW
+		draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), col, true)
+		if _player.wall_cap_drag > 0.08:
+			draw_string(_font, bar_pos + Vector2(-42, -8), "CAP DRAG!", HORIZONTAL_ALIGNMENT_CENTER, 98, 11, COL_CAP_WARN)
+			draw_string(_font, bar_pos + Vector2(-42, bar_size.y + 16), "KICK [SPC]", HORIZONTAL_ALIGNMENT_CENTER, 98, 11, COL_OVERDRIVE)
+		else:
+			draw_string(_font, bar_pos + Vector2(-34, -8), "GRIP", HORIZONTAL_ALIGNMENT_CENTER, 82, 11, col)
 	else:
-		var h := bar_size.y * _player.wall_cap_drag
-		draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), COL_CAP_WARN, true)
-		draw_string(_font, bar_pos + Vector2(-42, -8), "CAP DRAG!", HORIZONTAL_ALIGNMENT_CENTER, 98, 11, COL_CAP_WARN)
-		draw_string(_font, bar_pos + Vector2(-42, bar_size.y + 16), "KICK [SPC]", HORIZONTAL_ALIGNMENT_CENTER, 98, 11, COL_OVERDRIVE)
+		var col := COL_CAP_WARN if _player.wall_stamina_depleted else Color(COL_FLOW.r, COL_FLOW.g, COL_FLOW.b, 0.72)
+		draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), col, true)
+		var lbl := "DEPLETED" if _player.wall_stamina_depleted else "GRIP"
+		draw_string(_font, bar_pos + Vector2(-38, -8), lbl, HORIZONTAL_ALIGNMENT_CENTER, 90, 11, col)
 
 
 func _draw_grapple_timer_meter(center: Vector2) -> void:
-	if _player.grapple_mode != PlayerController.GrappleMode.TETHER:
+	var swinging := _player.grapple_mode == PlayerController.GrappleMode.TETHER
+	if not swinging and _player.grapple_stamina >= 0.995:
 		return
-	var rem := clampf(1.0 - _player.grapple_time_ratio, 0.0, 1.0)
+	var rem := clampf(_player.grapple_stamina, 0.0, 1.0)
 	var bar_pos := center + Vector2(78.0, -42.0)
 	var bar_size := Vector2(14.0, 84.0)
 	draw_rect(Rect2(bar_pos - Vector2(2, 2), bar_size + Vector2(4, 4)), COL_BG, true)
-	var col := COL_CAP_WARN if rem < 0.28 else COL_OVERDRIVE
 	var h := bar_size.y * rem
-	draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), col, true)
-	draw_string(_font, bar_pos + Vector2(-34, -8), "TETHER", HORIZONTAL_ALIGNMENT_CENTER, 82, 11, col)
+	if swinging:
+		var col := COL_CAP_WARN if rem < 0.28 else COL_OVERDRIVE
+		draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), col, true)
+		draw_string(_font, bar_pos + Vector2(-34, -8), "TETHER", HORIZONTAL_ALIGNMENT_CENTER, 82, 11, col)
+	else:
+		var col := COL_CAP_WARN if _player.grapple_stamina_depleted else Color(COL_OVERDRIVE.r, COL_OVERDRIVE.g, COL_OVERDRIVE.b, 0.72)
+		draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), col, true)
+		var lbl := "DEPLETED" if _player.grapple_stamina_depleted else "TETHER"
+		draw_string(_font, bar_pos + Vector2(-38, -8), lbl, HORIZONTAL_ALIGNMENT_CENTER, 90, 11, col)
 
 
 func _draw_grapple_assist_lock(center: Vector2) -> void:

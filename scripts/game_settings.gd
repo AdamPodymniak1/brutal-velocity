@@ -8,6 +8,16 @@ const CUSTOM_LEVELS_PATH := "res://levels/custom_levels.json"
 
 const MAP_LIST: Array[Dictionary] = [
 	{
+		"id": "tutorial",
+		"course_id": -1,
+		"name": "TUTORIAL",
+		"location_title": "RESIDENTIAL AREA",
+		"sector_tag": "2137 KM FROM THE CORE",
+		"subtitle": "TRAINING",
+		"scene": "res://scenes/maps/tutorial.tscn",
+		"is_course": false,
+	},
+	{
 		"id": "course1",
 		"course_id": 1,
 		"name": "COURSE 1",

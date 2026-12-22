@@ -128,11 +128,11 @@ void fragment() {
 	float beat2 = exp(-pow((beat_ph - 0.32) * 11.0, 2.0)) * 0.82;
 	float hb_double = clamp(beat1 + beat2, 0.0, 1.0);
 
-	float warp_amt = smoothstep(0.38, 1.30, speed_norm) * 0.058 + accel_burst * 0.022 + slide_factor * smoothstep(0.40, 0.90, speed_norm) * 0.022 + slam_factor * 0.030 + low_hp_factor * (0.020 + 0.034 * hb_double) + death_burst * 0.085;
+	float warp_amt = smoothstep(0.28, 1.20, speed_norm) * 0.068 + accel_burst * 0.025 + slide_factor * smoothstep(0.30, 0.85, speed_norm) * 0.025 + slam_factor * 0.032 + low_hp_factor * (0.020 + 0.034 * hb_double) + death_burst * 0.085;
 	vec2 warped_uv = center + delta * (1.0 - warp_amt * dist * dist);
 
 	float edge_weight = pow(clamp(dist * 1.38, 0.0, 1.35), 2.15);
-	float speed_ca = smoothstep(0.42, 1.28, speed_norm) * 0.0125 + accel_burst * 0.0050;
+	float speed_ca = smoothstep(0.32, 1.22, speed_norm) * 0.0135 + accel_burst * 0.0055;
 	float low_hp_ca = low_hp_factor * (0.016 + 0.030 * crit_hp) * (0.60 + 0.78 * hb_double);
 	float death_ca = death_burst * 0.048;
 	float total_ca = (speed_ca + aberration_spike * 0.014 + damage_flash * 0.013 + slide_factor * smoothstep(0.40, 0.90, speed_norm) * 0.0038 + slam_factor * 0.0065) * edge_weight + (low_hp_ca + death_ca) * (0.28 + 0.88 * edge_weight);
@@ -150,7 +150,7 @@ void fragment() {
 	col.g = texture(screen_texture, uv_g).g;
 	col.b = texture(screen_texture, uv_b).b;
 
-	float blur_drive = smoothstep(0.45, 1.28, speed_norm) * 0.0105 + accel_burst * 0.0065 + slide_factor * 0.0035 + slam_factor * 0.0060;
+	float blur_drive = smoothstep(0.32, 1.18, speed_norm) * 0.0125 + accel_burst * 0.0072 + slide_factor * 0.0042 + slam_factor * 0.0065;
 	float blur_mask = smoothstep(0.44, 1.05, dist);
 	float blur_amt = blur_drive * blur_mask;
 	if (blur_amt > 0.0007) {
@@ -163,9 +163,9 @@ void fragment() {
 		col = blur_acc;
 	}
 
-	float spd_gate = smoothstep(0.42, 1.18, speed_norm);
-	float rush_drive = smoothstep(0.45, 1.18, speed_norm) + accel_burst * 0.50 * spd_gate + slam_factor * 0.30 + slide_factor * smoothstep(0.45, 0.95, speed_norm) * 0.20;
-	rush_drive = clamp(rush_drive, 0.0, 1.4);
+	float spd_gate = smoothstep(0.30, 1.05, speed_norm);
+	float rush_drive = smoothstep(0.32, 1.08, speed_norm) + accel_burst * 0.54 * spd_gate + slam_factor * 0.32 + slide_factor * smoothstep(0.32, 0.85, speed_norm) * 0.24;
+	rush_drive = clamp(rush_drive, 0.0, 1.45);
 	if (rush_drive > 0.04) {
 		vec2 psx_res = vec2(480.0, 270.0);
 		vec2 cell_px = floor(uv * psx_res);
@@ -173,7 +173,7 @@ void fragment() {
 		vec2 sl_d = (chunk_uv - center) * 2.0;
 		float rn = length(sl_d);
 		float px = 2.0 / psx_res.y;
-		float grow = smoothstep(0.78, 1.32, speed_norm);
+		float grow = smoothstep(0.55, 1.22, speed_norm);
 		float punch = clamp(accel_burst * 1.18, 0.0, 1.0) * (0.06 + 0.94 * spd_gate * spd_gate);
 		float l1 = speed_line_layer(sl_d, rn, 64.0, 3.0, 12.0, rush_drive, 0.30, px * 0.9, grow, punch);
 		float l2 = speed_line_layer(sl_d, rn, 104.0, 41.0, 16.0, rush_drive, 0.24, px * 0.7, grow, punch);

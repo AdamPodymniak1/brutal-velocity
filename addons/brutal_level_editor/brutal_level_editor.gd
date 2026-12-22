@@ -11,6 +11,7 @@ const CHECKPOINT_SCRIPT_PATH := "res://scripts/checkpoint_gate.gd"
 const QUICK_TEST_CFG_PATH := "user://editor_quick_test.cfg"
 
 const BUILTIN_MAPS: Array[Dictionary] = [
+	{"id": "tutorial", "name": "Tutorial", "scene": "res://scenes/maps/tutorial.tscn", "baked": ""},
 	{"id": "course1", "name": "Course 1", "scene": "res://scenes/maps/course_1.tscn", "baked": "res://scenes/baked/baked_course1.tscn"},
 	{"id": "course2", "name": "Course 2", "scene": "res://scenes/maps/course_2.tscn", "baked": "res://scenes/baked/baked_course2.tscn"},
 	{"id": "course3", "name": "Course 3", "scene": "res://scenes/maps/course_3.tscn", "baked": "res://scenes/baked/baked_course3.tscn"},
@@ -141,6 +142,7 @@ var _cp_cid: SpinBox
 var _ke_type_opt: OptionButton
 var _ke_arena_edit: LineEdit
 var _ke_patrol: SpinBox
+var _ke_wave: SpinBox
 
 var _pp_type_opt: OptionButton
 var _pp_respawn: SpinBox
@@ -591,8 +593,10 @@ func _build_spawn_tab() -> void:
 	_add_btn(gp, "Void Updraft", _spawn_void_updraft)
 	_add_btn(gp, "Speed Arrestor", _spawn_speed_arrestor)
 	_add_btn(gp, "Arena Trigger", _spawn_arena_trigger)
+	_add_btn(gp, "Wave Arena", _spawn_wave_arena_trigger)
 	_add_btn(gp, "Arena Barrier", _spawn_arena_barrier)
 	_add_btn(gp, "Quick Arena Kit", _spawn_arena_kit)
+	_add_btn(gp, "Wave Arena Kit", _spawn_wave_arena_kit)
 	_add_btn(gp, "3D Sign", _spawn_sign)
 
 	_add_section_hdr(vb, "ENEMIES (ALL 9 ARCHETYPES)")
@@ -887,6 +891,8 @@ func _build_props_tab() -> void:
 	ke_r.add_child(_ke_arena_edit)
 	_ke_patrol = _make_spin("Pat:", 0.0, 40.0, 1.0, 8.0)
 	ke_r.add_child(_ke_patrol)
+	_ke_wave = _make_spin("Wave:", 0.0, 12.0, 1.0, 0.0)
+	ke_r.add_child(_ke_wave)
 	_add_btn(vb, "Apply to Selected Enemies", _apply_enemy_props)
 
 	_add_section_hdr(vb, "PERK / WEAPON TUNER")
@@ -1712,6 +1718,8 @@ func _assign_owners_for_undo(node: Node, owner_root: Node) -> void:
 		or node is KineticEnemy
 		or node is ArenaBarrier
 		or node is ArenaTrigger
+		or node is WaveArena
+		or node is TutorialPromptZone
 		or node is VoidUpdraft
 		or node is SpeedArrestor
 		or node is PropSprite25D
@@ -1994,6 +2002,16 @@ func _spawn_arena_trigger() -> void:
 	_commit_spawn(tr, "Spawn Arena Trigger")
 
 
+func _spawn_wave_arena_trigger() -> void:
+	var wa := WaveArena.new()
+	wa.name = "WaveArena"
+	wa.arena_id = "wave_arena_1"
+	wa.arena_title = "WAVE ARENA"
+	wa.wave_delay = 1.65
+	wa.rotation_degrees = Vector3(0.0, _get_cam_yaw_snapped(), 0.0)
+	_commit_spawn(wa, "Spawn Wave Arena")
+
+
 func _spawn_arena_barrier() -> void:
 	var b := ArenaBarrier.new()
 	b.name = "ArenaBarrier"
@@ -2030,8 +2048,8 @@ func _spawn_arena_kit() -> void:
 	br.name = "ArenaBarrier"
 	br.arena_id = aid
 	br.position = Vector3(0.0, 0.0, -44.0)
-	br.arena_bounds_center = Vector3(0.0, 0.0, -22.0)
-	br.arena_bounds_size = Vector3(42.0, 24.0, 44.0)
+	br.bounds_center = Vector3(0.0, 12.0, -22.0)
+	br.bounds_size = Vector3(42.0, 26.0, 44.0)
 	kit.add_child(br)
 
 	var p0 := PerkPickup.new()
@@ -2063,6 +2081,90 @@ func _spawn_arena_kit() -> void:
 	kit.add_child(e2)
 
 	_commit_spawn(kit, "Spawn Combat Arena Kit")
+
+
+func _spawn_wave_arena_kit() -> void:
+	var kit := Node3D.new()
+	kit.name = "WaveArenaKit"
+	kit.rotation_degrees = Vector3(0.0, _get_cam_yaw_snapped(), 0.0)
+	var aid := "wave_arena_%d" % (Time.get_ticks_msec() % 1000)
+
+	var fl := _make_static_box("ArenaFloor", Vector3(46.0, 3.0, 48.0), "concrete")
+	fl.position = Vector3(0.0, -1.5, -24.0)
+	kit.add_child(fl)
+	var c1 := _make_static_box("CoverLeft", Vector3(4.2, 5.2, 7.5), "dark_concrete")
+	c1.position = Vector3(-11.0, 2.6, -20.0)
+	kit.add_child(c1)
+	var c2 := _make_static_box("CoverRight", Vector3(4.2, 5.2, 7.5), "dark_concrete")
+	c2.position = Vector3(11.0, 2.6, -28.0)
+	kit.add_child(c2)
+
+	var wa := WaveArena.new()
+	wa.name = "WaveArena"
+	wa.arena_id = aid
+	wa.arena_title = "WAVE ARENA"
+	wa.wave_delay = 1.65
+	wa.position = Vector3(0.0, 0.0, -3.5)
+	wa.trigger_size = Vector3(22.0, 14.0, 5.0)
+	kit.add_child(wa)
+
+	var br := ArenaBarrier.new()
+	br.name = "ArenaBarrier"
+	br.arena_id = aid
+	br.position = Vector3(0.0, 0.0, -48.0)
+	br.bounds_center = Vector3(0.0, 14.0, -24.0)
+	br.bounds_size = Vector3(46.0, 30.0, 48.0)
+	kit.add_child(br)
+
+	var p0 := PerkPickup.new()
+	p0.name = "PerkSMG"
+	p0.perk_type = 0
+	p0.position = Vector3(-7.0, 0.0, -8.0)
+	kit.add_child(p0)
+
+	var p1 := PerkPickup.new()
+	p1.name = "PerkShotgun"
+	p1.perk_type = 2
+	p1.position = Vector3(7.0, 0.0, -8.0)
+	kit.add_child(p1)
+
+	var w0a := KineticEnemy.new()
+	w0a.name = "Wave0_HollowOrbA"
+	w0a.enemy_type = 7
+	w0a.arena_id = aid
+	w0a.wave_index = 0
+	w0a.spawn_on_arena_enter = true
+	w0a.position = Vector3(-9.0, 2.4, -34.0)
+	kit.add_child(w0a)
+
+	var w0b := KineticEnemy.new()
+	w0b.name = "Wave0_ShockWraith"
+	w0b.enemy_type = 0
+	w0b.arena_id = aid
+	w0b.wave_index = 0
+	w0b.spawn_on_arena_enter = true
+	w0b.position = Vector3(9.0, 2.0, -34.0)
+	kit.add_child(w0b)
+
+	var w1a := KineticEnemy.new()
+	w1a.name = "Wave1_AegisPylon"
+	w1a.enemy_type = 4
+	w1a.arena_id = aid
+	w1a.wave_index = 1
+	w1a.spawn_on_arena_enter = true
+	w1a.position = Vector3(0.0, 0.0, -39.0)
+	kit.add_child(w1a)
+
+	var w1b := KineticEnemy.new()
+	w1b.name = "Wave1_LaserMonolith"
+	w1b.enemy_type = 1
+	w1b.arena_id = aid
+	w1b.wave_index = 1
+	w1b.spawn_on_arena_enter = true
+	w1b.position = Vector3(-13.0, 0.0, -37.0)
+	kit.add_child(w1b)
+
+	_commit_spawn(kit, "Spawn Wave Arena Kit")
 
 
 func _spawn_sign() -> void:
@@ -3016,6 +3118,8 @@ func _on_selection_changed() -> void:
 		_ke_type_opt.selected = clampi(ke.enemy_type, 0, ENEMY_NAMES.size() - 1)
 		_ke_arena_edit.text = ke.arena_id
 		_ke_patrol.value = ke.patrol_radius
+		if _ke_wave != null:
+			_ke_wave.value = ke.wave_index
 	elif first is PerkPickup:
 		var pp := first as PerkPickup
 		_pp_type_opt.selected = clampi(pp.perk_type, 0, PERK_NAMES.size() - 1)
@@ -3630,6 +3734,9 @@ func _apply_enemy_props() -> void:
 			ur.add_undo_property(ke, &"arena_id", ke.arena_id)
 			ur.add_do_property(ke, &"patrol_radius", _ke_patrol.value)
 			ur.add_undo_property(ke, &"patrol_radius", ke.patrol_radius)
+			if _ke_wave != null:
+				ur.add_do_property(ke, &"wave_index", int(_ke_wave.value))
+				ur.add_undo_property(ke, &"wave_index", ke.wave_index)
 			cnt += 1
 	ur.commit_action()
 	_set_status("Updated %d enemy(s)." % cnt)

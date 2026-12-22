@@ -13,6 +13,8 @@ func _init() -> void:
 	create_material("cp_start", Color(0.28, 0.96, 0.48, 0.95))
 	create_material("cp_finish", Color(1.0, 0.82, 0.24, 0.95))
 	create_material("arena_box", Color(1.0, 0.36, 0.20, 0.82))
+	create_material("wave_box", Color(1.0, 0.22, 0.42, 0.88))
+	create_material("prompt_box", Color(0.95, 0.78, 0.26, 0.78))
 
 
 func _get_gizmo_name() -> String:
@@ -26,6 +28,8 @@ func _has_gizmo(for_node_3d: Node3D) -> bool:
 		or for_node_3d is GrappleAnchor
 		or for_node_3d is CheckpointGate
 		or for_node_3d is ArenaTrigger
+		or for_node_3d is WaveArena
+		or for_node_3d is TutorialPromptZone
 	)
 
 
@@ -43,7 +47,11 @@ func _redraw(gizmo: EditorNode3DGizmo) -> void:
 	elif node is CheckpointGate:
 		_draw_checkpoint_gate(gizmo, node as CheckpointGate)
 	elif node is ArenaTrigger:
-		_draw_arena_trigger(gizmo, node as ArenaTrigger)
+		_draw_trigger_box(gizmo, (node as ArenaTrigger).trigger_size, "arena_box")
+	elif node is WaveArena:
+		_draw_trigger_box(gizmo, (node as WaveArena).trigger_size, "wave_box")
+	elif node is TutorialPromptZone:
+		_draw_trigger_box(gizmo, (node as TutorialPromptZone).trigger_size, "prompt_box")
 
 
 func _draw_bounce_pad(gizmo: EditorNode3DGizmo, pad: BouncePad) -> void:
@@ -159,8 +167,7 @@ func _draw_checkpoint_gate(gizmo: EditorNode3DGizmo, cp: CheckpointGate) -> void
 	gizmo.add_lines(pts, get_material(mat_key, gizmo))
 
 
-func _draw_arena_trigger(gizmo: EditorNode3DGizmo, trig: ArenaTrigger) -> void:
-	var sz := trig.trigger_size
+func _draw_trigger_box(gizmo: EditorNode3DGizmo, sz: Vector3, mat_name: String) -> void:
 	var hx := sz.x * 0.5
 	var hz := sz.z * 0.5
 	var y0 := 0.0
@@ -178,4 +185,4 @@ func _draw_arena_trigger(gizmo: EditorNode3DGizmo, trig: ArenaTrigger) -> void:
 		c010, c110, c110, c111, c111, c011, c011, c010,
 		c000, c010, c100, c110, c101, c111, c001, c011,
 	])
-	gizmo.add_lines(pts, get_material("arena_box", gizmo))
+	gizmo.add_lines(pts, get_material(mat_name, gizmo))

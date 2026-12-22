@@ -36,6 +36,7 @@ enum AIState {
 			_rebuild_visuals()
 
 @export var arena_id: String = ""
+@export var wave_index: int = 0
 @export var patrol_radius: float = 8.5
 @export var vertical_range: float = 0.0
 @export var respawn_on_death_sec: float = 0.0
@@ -836,6 +837,13 @@ func trigger_spawn_effect(delay_sec: float = 0.0) -> void:
 
 func activate_arena_spawn(aid: String) -> void:
 	if not spawn_on_arena_enter or aid != arena_id or is_spawned or not is_alive:
+		return
+	var base_delay := 0.02 if enemy_type == EnemyType.AEGIS_PYLON else (0.08 + float(_spawn_order_slot) * 0.045)
+	trigger_spawn_effect(base_delay)
+
+
+func activate_arena_wave(aid: String, target_wave: int) -> void:
+	if not spawn_on_arena_enter or aid != arena_id or wave_index != target_wave or is_spawned or not is_alive:
 		return
 	var base_delay := 0.02 if enemy_type == EnemyType.AEGIS_PYLON else (0.08 + float(_spawn_order_slot) * 0.045)
 	trigger_spawn_effect(base_delay)

@@ -11,6 +11,12 @@ extends Area3D
 
 @export var respawn_time: float = 4.0
 @export var min_respawn_distance: float = 0.0
+@export var grab_width: float = 0.0:
+	set(v):
+		grab_width = maxf(0.0, v)
+		if is_inside_tree():
+			_rebuild_visuals()
+@export var replace_existing_perks: bool = false
 @export var pickup_scale: float = 1.0:
 	set(v):
 		pickup_scale = maxf(0.4, v)
@@ -181,11 +187,59 @@ func _rebuild_visuals() -> void:
 	_label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_visual_root.add_child(_label_3d)
 
+	if grab_width > 0.1:
+		var strip_mat := StandardMaterial3D.new()
+		strip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		strip_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		strip_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		strip_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		strip_mat.albedo_color = Color(col.r, col.g, col.b, 0.36)
+		var strip := MeshInstance3D.new()
+		var sbm := BoxMesh.new()
+		sbm.size = Vector3(grab_width * 0.86, 0.10, 0.46)
+		strip.mesh = sbm
+		strip.material_override = strip_mat
+		strip.position = Vector3(0.0, 0.06, 0.0)
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_visual_root.add_child(strip)
+
+		var curtain_mat := StandardMaterial3D.new()
+		curtain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		curtain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		curtain_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		curtain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		curtain_mat.albedo_color = Color(col.r, col.g, col.b, 0.08)
+		var curtain := MeshInstance3D.new()
+		var cqm := QuadMesh.new()
+		cqm.size = Vector2(grab_width * 0.86, 26.0)
+		curtain.mesh = cqm
+		curtain.material_override = curtain_mat
+		curtain.position = Vector3(0.0, 13.0, 0.0)
+		curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_visual_root.add_child(curtain)
+
+		var half_gw := grab_width * 0.43
+		for sx: float in [-half_gw, half_gw]:
+			var post := MeshInstance3D.new()
+			var pbm := BoxMesh.new()
+			pbm.size = Vector3(0.24, 26.0, 0.24)
+			post.mesh = pbm
+			post.material_override = strip_mat
+			post.position = Vector3(sx, 13.0, 0.0)
+			post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_visual_root.add_child(post)
+
 	_col_shape = CollisionShape3D.new()
-	var sph := SphereShape3D.new()
-	sph.radius = 1.95 * pickup_scale
-	_col_shape.shape = sph
-	_col_shape.position = Vector3(0.0, 1.35 * pickup_scale, 0.0)
+	if grab_width > 0.1:
+		var bshape := BoxShape3D.new()
+		bshape.size = Vector3(grab_width + 4.0, 46.0, 7.0)
+		_col_shape.shape = bshape
+		_col_shape.position = Vector3(0.0, 20.0, 0.0)
+	else:
+		var sph := SphereShape3D.new()
+		sph.radius = 1.95 * pickup_scale
+		_col_shape.shape = sph
+		_col_shape.position = Vector3(0.0, 1.35 * pickup_scale, 0.0)
 	add_child(_col_shape)
 
 	_visual_root.visible = _available
@@ -226,6 +280,8 @@ func _on_body_entered(body: Node3D) -> void:
 	if player == null:
 		return
 	_player_ref = player
+	if replace_existing_perks and not player.perks.is_empty():
+		player.clear_perks()
 	player.collect_perk(perk_type)
 	if respawn_time <= 0.0:
 		queue_free()

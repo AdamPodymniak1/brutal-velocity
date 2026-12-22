@@ -43,19 +43,19 @@ collision_mask = 1
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
 
 [node name="RayLeft" type="RayCast3D" parent="WallRays"]
-target_position = Vector3(-0.92, 0, 0)
+target_position = Vector3(-1.25, 0, 0)
 collision_mask = 1
 
 [node name="RayLeftFwd" type="RayCast3D" parent="WallRays"]
-target_position = Vector3(-0.8, 0, -0.58)
+target_position = Vector3(-1.05, 0, -0.72)
 collision_mask = 1
 
 [node name="RayRight" type="RayCast3D" parent="WallRays"]
-target_position = Vector3(0.92, 0, 0)
+target_position = Vector3(1.25, 0, 0)
 collision_mask = 1
 
 [node name="RayRightFwd" type="RayCast3D" parent="WallRays"]
-target_position = Vector3(0.8, 0, -0.58)
+target_position = Vector3(1.05, 0, -0.72)
 collision_mask = 1
 
 [node name="CeilingRay" type="RayCast3D" parent="."]

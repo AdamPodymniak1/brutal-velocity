@@ -768,8 +768,10 @@ func _process(delta: float) -> void:
 		_amb_player.play()
 	_set_loop_db(_amb_player, open_amb_db, 1.0, delta, 3.0)
 
-	var wind_amt := clampf(smoothstep(0.45, 1.35, speed_t) * 0.85 + burst_t * 0.22 + _player.slam_factor * 0.45, 0.0, 1.0)
-	var wind_db := lerpf(-60.0, -12.5, pow(wind_amt, 0.62)) if wind_amt > 0.015 else -60.0
+	var intro_mix := clampf(_player.intro_rail_audio_mix, 0.0, 1.0)
+	var wind_amt := clampf(smoothstep(0.32, 1.25, speed_t) * 0.88 + burst_t * 0.24 + _player.slam_factor * 0.45, 0.0, 1.0)
+	var raw_wind_db := lerpf(-60.0, -11.8, pow(wind_amt, 0.62)) if wind_amt > 0.015 else -60.0
+	var wind_db := lerpf(-60.0, raw_wind_db, pow(intro_mix, 0.65)) if intro_mix > 0.01 else -60.0
 	_set_loop_db(_wind_player, wind_db, lerpf(0.78, 1.24, wind_amt), delta, 8.5)
 
 	var sliding_now := (_player.slide_factor > 0.05 and _player.is_on_floor() and _player.horiz_speed > 2.5)
@@ -795,13 +797,16 @@ func _process(delta: float) -> void:
 	_rail_was_grinding = grinding_now
 
 	var rail_amt := clampf(_player.rail_factor * clampf(_player.horiz_speed / 24.0, 0.30, 1.0), 0.0, 1.0)
-	var rail_db := lerpf(-18.5, -4.5, rail_amt) if rail_amt > 0.02 else -60.0
-	_set_loop_db(_rail_player, rail_db, lerpf(0.88, 1.32, rail_amt), delta, 15.0)
-	if _player.rail_factor > 0.55 and _player.horiz_speed > 5.0:
+	var raw_rail_db := lerpf(-18.5, -4.5, rail_amt) if rail_amt > 0.02 else -60.0
+	var rail_db := lerpf(-44.0, raw_rail_db, pow(intro_mix, 0.60)) if (rail_amt > 0.02 and intro_mix > 0.008) else -60.0
+	var rail_rate := 5.5 if intro_mix < 0.99 else 15.0
+	_set_loop_db(_rail_player, rail_db, lerpf(0.88, 1.32, rail_amt), delta, rail_rate)
+	if _player.rail_factor > 0.55 and _player.horiz_speed > 5.0 and intro_mix > 0.16:
 		_rail_clink_timer -= delta
 		if _rail_clink_timer <= 0.0:
 			_rail_clink_timer = clampf(7.8 / maxf(_player.horiz_speed, 8.0), 0.22, 0.54) * randf_range(0.75, 1.35)
-			play_2d(_pick(["rail_attach_01", "rail_attach_02", "rail_attach_03", "rail_attach_04", "metal_clank_01", "metal_clank_02"]), -9.5 + rail_amt * 3.0, lerpf(1.12, 1.56, rail_amt), 0.12, BUS_FOLEY)
+			var clink_fade_db := lerpf(-22.0, 0.0, clampf((intro_mix - 0.16) / 0.84, 0.0, 1.0))
+			play_2d(_pick(["rail_attach_01", "rail_attach_02", "rail_attach_03", "rail_attach_04", "metal_clank_01", "metal_clank_02"]), -9.5 + rail_amt * 3.0 + clink_fade_db, lerpf(1.12, 1.56, rail_amt), 0.12, BUS_FOLEY)
 	else:
 		_rail_clink_timer = 0.08
 

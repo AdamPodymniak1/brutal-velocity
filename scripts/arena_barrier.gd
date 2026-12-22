@@ -3,6 +3,8 @@ class_name ArenaBarrier
 extends StaticBody3D
 
 
+const ARENA_GATE_SHADER: Shader = preload("res://shaders/arena_gate.gdshader")
+
 @export var arena_id: String = "c3_arena_1"
 @export var barrier_size: Vector3 = Vector3(16.0, 12.0, 1.2):
 	set(v):
@@ -10,6 +12,8 @@ extends StaticBody3D
 		if is_inside_tree():
 			_rebuild_visuals()
 @export var barrier_label: String = "ARENA LOCKED"
+@export var gate_reveal_far: float = 46.0
+@export var gate_reveal_near: float = 14.0
 @export var bounds_center: Vector3 = Vector3.ZERO:
 	set(v):
 		bounds_center = v
@@ -28,10 +32,13 @@ var _exit_area: Area3D
 var _cage_body: StaticBody3D
 var _exit_wall_body: StaticBody3D
 var _strip_mat: StandardMaterial3D
+var _locked_gate: MeshInstance3D
+var _locked_gate_mat: ShaderMaterial
 var _open_beacon: MeshInstance3D
 var _open_beacon_mat: StandardMaterial3D
 var _open_arch: MeshInstance3D
 var _open_fx_t: float = 0.0
+var _gate_prox_smooth: float = 0.0
 var _check_accum: float = 0.0
 var _boundary_warn_cd: float = 0.0
 var _player: PlayerController
@@ -80,6 +87,22 @@ func _rebuild_visuals() -> void:
 	lintel.material_override = _strip_mat
 	lintel.position = Vector3(0.0, h, 0.0)
 	add_child(lintel)
+
+	_locked_gate_mat = ShaderMaterial.new()
+	_locked_gate_mat.shader = ARENA_GATE_SHADER
+	_locked_gate_mat.set_shader_parameter(&"gate_size", Vector2(barrier_size.x, barrier_size.y))
+	_locked_gate_mat.set_shader_parameter(&"proximity", 0.60 if Engine.is_editor_hint() else 0.0)
+
+	_locked_gate = MeshInstance3D.new()
+	_locked_gate.name = "LockedGateField"
+	var g_quad := QuadMesh.new()
+	g_quad.size = Vector2(maxf(barrier_size.x - 0.5, 1.0), maxf(barrier_size.y - 0.2, 1.0))
+	_locked_gate.mesh = g_quad
+	_locked_gate.material_override = _locked_gate_mat
+	_locked_gate.position = Vector3(0.0, barrier_size.y * 0.5, 0.0)
+	_locked_gate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_locked_gate.visible = not _is_open
+	add_child(_locked_gate)
 
 	_open_beacon_mat = StandardMaterial3D.new()
 	_open_beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -287,10 +310,32 @@ func _process(delta: float) -> void:
 			var pulse := 0.12 + 0.07 * sin(_open_fx_t * 3.4)
 			_open_beacon_mat.albedo_color = Color(0.86, 0.90, 0.88, pulse)
 		return
+	_update_locked_gate_proximity(delta)
 	_check_accum += delta
 	if _check_accum >= 0.25:
 		_check_accum = 0.0
 		_refresh_status(true)
+
+
+func _update_locked_gate_proximity(delta: float) -> void:
+	if _locked_gate == null or _locked_gate_mat == null:
+		return
+	if _player == null or not is_instance_valid(_player):
+		_player = get_tree().root.find_child("Player", true, false) as PlayerController
+	var target_prox := 0.0
+	if _player != null and is_instance_valid(_player):
+		var local_p := to_local(_player.global_position + Vector3(0.0, 1.0, 0.0))
+		var hw := barrier_size.x * 0.5
+		var clamped_x := clampf(local_p.x, -hw, hw)
+		var clamped_y := clampf(local_p.y, 0.0, barrier_size.y)
+		var closest := Vector3(clamped_x, clamped_y, 0.0)
+		var dist := local_p.distance_to(closest)
+		target_prox = 1.0 - smoothstep(gate_reveal_near, gate_reveal_far, dist)
+	_gate_prox_smooth = lerpf(_gate_prox_smooth, target_prox, clampf(8.5 * delta, 0.0, 1.0))
+	_locked_gate.visible = _gate_prox_smooth > 0.008
+	_locked_gate_mat.set_shader_parameter(&"proximity", _gate_prox_smooth)
+	if _strip_mat != null:
+		_strip_mat.emission_energy_multiplier = lerpf(1.6, 3.8, _gate_prox_smooth)
 
 
 func check_arena_cleared(changed_arena_id: String) -> void:
@@ -302,6 +347,7 @@ func reset_barrier() -> void:
 	_is_open = false
 	_engaged = false
 	_open_fx_t = 0.0
+	_gate_prox_smooth = 0.0
 	collision_layer = 1
 	_set_cage_active(false)
 	_set_exit_curtain_active(true)
@@ -309,6 +355,10 @@ func reset_barrier() -> void:
 		_strip_mat.albedo_color = Color(0.68, 0.16, 0.18)
 		_strip_mat.emission = Color(0.78, 0.16, 0.18)
 		_strip_mat.emission_energy_multiplier = 2.4
+	if _locked_gate != null:
+		_locked_gate.visible = false
+	if _locked_gate_mat != null:
+		_locked_gate_mat.set_shader_parameter(&"proximity", 0.0)
 	if _open_beacon != null:
 		_open_beacon.visible = false
 	if _open_arch != null:
@@ -351,6 +401,10 @@ func _refresh_status(allow_open_feedback: bool) -> void:
 			_strip_mat.albedo_color = Color(0.86, 0.90, 0.88)
 			_strip_mat.emission = Color(0.86, 0.90, 0.88)
 			_strip_mat.emission_energy_multiplier = 2.4
+		if _locked_gate != null:
+			_locked_gate.visible = false
+		if _locked_gate_mat != null:
+			_locked_gate_mat.set_shader_parameter(&"proximity", 0.0)
 		if _open_beacon != null:
 			_open_beacon.visible = true
 		if _open_arch != null:
