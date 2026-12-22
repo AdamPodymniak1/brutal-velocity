@@ -20,8 +20,15 @@ var _ghost_check: CheckBox
 var _ghost_hint: Label
 var _best_labels: Dictionary = {}
 var _launch_buttons: Dictionary = {}
+var _clear_buttons: Dictionary = {}
+var _clear_all_btn: Button
 var _ghost_popup: Control
 var _ghost_popup_body: Label
+var _clear_popup: Control
+var _clear_popup_title: Label
+var _clear_popup_body: Label
+var _clear_confirm_btn: Button
+var _pending_clear_cid: int = -1
 var _amb_player: AudioStreamPlayer
 
 
@@ -170,6 +177,7 @@ func _build_ui() -> void:
 	layer.add_child(_settings_panel)
 
 	_build_ghost_popup(layer)
+	_build_clear_popup(layer)
 
 
 func _build_main_view(parent: Node) -> void:
@@ -334,6 +342,13 @@ func _build_courses_view(parent: Node) -> void:
 		row.add_child(play_btn)
 		if is_c:
 			_launch_buttons[cid] = play_btn
+			var clr_btn := Button.new()
+			clr_btn.text = "CLEAR"
+			clr_btn.custom_minimum_size = Vector2(82.0, 40.0)
+			GameSettings.style_pixel_button(clr_btn, 12, COL_RUST)
+			clr_btn.pressed.connect(_on_clear_course_pressed.bind(cid))
+			row.add_child(clr_btn)
+			_clear_buttons[cid] = clr_btn
 
 	var foot_rule := ColorRect.new()
 	foot_rule.custom_minimum_size = Vector2(0.0, 2.0)
@@ -362,6 +377,13 @@ func _build_courses_view(parent: Node) -> void:
 	_ghost_hint.add_theme_font_size_override(&"font_size", 10)
 	_ghost_hint.add_theme_color_override(&"font_color", COL_MUTED)
 	ghost_row.add_child(_ghost_hint)
+
+	_clear_all_btn = Button.new()
+	_clear_all_btn.text = "CLEAR ALL"
+	_clear_all_btn.custom_minimum_size = Vector2(116.0, 34.0)
+	GameSettings.style_pixel_button(_clear_all_btn, 11, COL_RUST)
+	_clear_all_btn.pressed.connect(_on_clear_all_pressed)
+	ghost_row.add_child(_clear_all_btn)
 
 	_refresh_course_records()
 
@@ -453,11 +475,110 @@ func _on_launch_map_pressed(map_id: String, course_id: int, is_course: bool, dis
 	GameSettings.load_map(map_id)
 
 
+func _build_clear_popup(parent: Node) -> void:
+	_clear_popup = Control.new()
+	_clear_popup.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_clear_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	_clear_popup.visible = false
+	parent.add_child(_clear_popup)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.025, 0.03, 0.76)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_clear_popup.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_clear_popup.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(520.0, 0.0)
+	panel.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.06, 0.064, 0.070, 0.98), COL_RUST, 24))
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override(&"separation", 14)
+	panel.add_child(vbox)
+
+	_clear_popup_title = Label.new()
+	_clear_popup_title.text = "CLEAR BEST TIME?"
+	_clear_popup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_clear_popup_title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
+	_clear_popup_title.add_theme_font_size_override(&"font_size", 20)
+	_clear_popup_title.add_theme_color_override(&"font_color", COL_RUST)
+	vbox.add_child(_clear_popup_title)
+
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(0.0, 2.0)
+	rule.color = Color(COL_RUST.r, COL_RUST.g, COL_RUST.b, 0.72)
+	vbox.add_child(rule)
+
+	_clear_popup_body = Label.new()
+	_clear_popup_body.text = ""
+	_clear_popup_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_clear_popup_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_clear_popup_body.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
+	_clear_popup_body.add_theme_font_size_override(&"font_size", 12)
+	_clear_popup_body.add_theme_color_override(&"font_color", COL_BONE)
+	vbox.add_child(_clear_popup_body)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override(&"separation", 14)
+	vbox.add_child(btn_row)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = "CANCEL"
+	cancel_btn.custom_minimum_size = Vector2(148.0, 42.0)
+	GameSettings.style_pixel_button(cancel_btn, 13, COL_SLATE)
+	cancel_btn.pressed.connect(func() -> void:
+		_pending_clear_cid = -1
+		_clear_popup.visible = false
+	)
+	btn_row.add_child(cancel_btn)
+
+	_clear_confirm_btn = Button.new()
+	_clear_confirm_btn.text = "CLEAR RECORD"
+	_clear_confirm_btn.custom_minimum_size = Vector2(184.0, 42.0)
+	GameSettings.style_pixel_button(_clear_confirm_btn, 13, COL_RUST)
+	_clear_confirm_btn.pressed.connect(_on_confirm_clear_pressed)
+	btn_row.add_child(_clear_confirm_btn)
+
+
+func _on_clear_course_pressed(course_id: int) -> void:
+	_pending_clear_cid = course_id
+	var best_str := GameSettings.format_time(GameSettings.get_best_time(course_id))
+	_clear_popup_title.text = "CLEAR COURSE %d RECORD?" % course_id
+	_clear_popup_body.text = "DELETE SAVED BEST TIME (%s) AND GHOST PLAYER FOR COURSE %d?\nTHIS CANNOT BE UNDONE." % [best_str, course_id]
+	_clear_confirm_btn.text = "DELETE RECORD"
+	_clear_popup.visible = true
+
+
+func _on_clear_all_pressed() -> void:
+	_pending_clear_cid = 0
+	_clear_popup_title.text = "CLEAR ALL RECORDS?"
+	_clear_popup_body.text = "DELETE ALL SAVED BEST TIMES AND GHOST PLAYERS FOR COURSES 1, 2, AND 3?\nTHIS CANNOT BE UNDONE."
+	_clear_confirm_btn.text = "DELETE ALL"
+	_clear_popup.visible = true
+
+
+func _on_confirm_clear_pressed() -> void:
+	if _pending_clear_cid == 0:
+		GameSettings.clear_all_course_records()
+	elif _pending_clear_cid >= 1 and _pending_clear_cid <= 3:
+		GameSettings.clear_course_record(_pending_clear_cid)
+	_pending_clear_cid = -1
+	_clear_popup.visible = false
+	_refresh_course_records()
+
+
 func _refresh_course_records() -> void:
 	for cid: int in [1, 2, 3]:
 		var finished := _course_has_finished_ghost(cid)
+		var best := GameSettings.get_best_time(cid)
+		var has_data := (best >= 0.0 or GameSettings.has_ghost_run(cid))
 		if _best_labels.has(cid):
-			var best := GameSettings.get_best_time(cid)
 			var lbl := _best_labels[cid] as Label
 			if GameSettings.ghost_enabled and not finished:
 				lbl.text = "NOT FINISHED"
@@ -471,6 +592,14 @@ func _refresh_course_records() -> void:
 				lbtn.modulate = Color(0.62, 0.60, 0.60, 0.82)
 			else:
 				lbtn.modulate = Color.WHITE
+		if _clear_buttons.has(cid):
+			var cbtn := _clear_buttons[cid] as Button
+			cbtn.disabled = not has_data
+			cbtn.modulate = Color.WHITE if has_data else Color(0.55, 0.55, 0.55, 0.50)
+	if _clear_all_btn != null:
+		var any_rec := GameSettings.has_any_course_record()
+		_clear_all_btn.disabled = not any_rec
+		_clear_all_btn.modulate = Color.WHITE if any_rec else Color(0.55, 0.55, 0.55, 0.50)
 	_ghost_check.set_pressed_no_signal(GameSettings.ghost_enabled)
 	_ghost_hint.text = "REQUIRES FINISHED COURSE" if GameSettings.ghost_enabled else "DISABLED BY DEFAULT"
 
@@ -504,7 +633,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo and ke.keycode == KEY_ESCAPE:
-			if _ghost_popup != null and _ghost_popup.visible:
+			if _clear_popup != null and _clear_popup.visible:
+				_pending_clear_cid = -1
+				_clear_popup.visible = false
+				get_viewport().set_input_as_handled()
+			elif _ghost_popup != null and _ghost_popup.visible:
 				_ghost_popup.visible = false
 				get_viewport().set_input_as_handled()
 			elif _settings_panel.visible:

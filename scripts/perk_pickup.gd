@@ -28,8 +28,6 @@ var _respawn_timer: float = 0.0
 var _spin_t: float = 0.0
 var _player_ref: Node3D
 
-static var _gun_scene_cache: Dictionary = {}
-
 
 func _ready() -> void:
 	collision_layer = 0
@@ -64,33 +62,6 @@ func set_arena_locked_out(locked: bool) -> void:
 		set_deferred(&"monitoring", false)
 	else:
 		reset_pickup()
-
-
-func _apply_matte_gun_grade(node: Node, accent: Color) -> void:
-	if node is MeshInstance3D:
-		var mi := node as MeshInstance3D
-		var m := mi.mesh
-		if m != null:
-			for s_idx in range(m.get_surface_count()):
-				var src := mi.get_active_material(s_idx)
-				var mat := StandardMaterial3D.new()
-				var src_col := Color(0.30, 0.31, 0.33)
-				if src is StandardMaterial3D:
-					src_col = (src as StandardMaterial3D).albedo_color
-				var luma := src_col.r * 0.299 + src_col.g * 0.587 + src_col.b * 0.114
-				var sat := maxf(src_col.r, maxf(src_col.g, src_col.b)) - minf(src_col.r, minf(src_col.g, src_col.b))
-				if sat > 0.22:
-					mat.albedo_color = accent.lerp(Color(0.28, 0.29, 0.30), 0.18)
-					mat.roughness = 0.78
-					mat.metallic = 0.16
-				else:
-					var steel := clampf(luma * 0.44 + 0.14, 0.14, 0.44)
-					mat.albedo_color = Color(steel, steel, steel * 1.02)
-					mat.roughness = 0.84
-					mat.metallic = 0.20
-				mi.set_surface_override_material(s_idx, mat)
-	for child in node.get_children():
-		_apply_matte_gun_grade(child, accent)
 
 
 func _rebuild_visuals() -> void:
@@ -264,54 +235,6 @@ func _on_body_entered(body: Node3D) -> void:
 	if _visual_root != null:
 		_visual_root.visible = false
 	set_deferred(&"monitoring", false)
-
-
-static func _get_gun_model_path(t: int) -> String:
-	match t:
-		0:
-			return "res://assets/models/guns/blaster-c.glb"
-		1:
-			return "res://assets/models/guns/blaster-e.glb"
-		2:
-			return "res://assets/models/guns/blaster-l.glb"
-		3:
-			return "res://assets/models/guns/blaster-o.glb"
-		4:
-			return "res://assets/models/guns/blaster-g.glb"
-		5:
-			return "res://assets/models/guns/blaster-a.glb"
-		6:
-			return "res://assets/models/guns/blaster-h.glb"
-		7:
-			return "res://assets/models/guns/blaster-f.glb"
-		8:
-			return "res://assets/models/guns/blaster-d.glb"
-		_:
-			return ""
-
-
-static func _get_gun_model_scale(t: int) -> float:
-	match t:
-		0:
-			return 2.05
-		1:
-			return 1.38
-		2:
-			return 2.05
-		3:
-			return 2.15
-		4:
-			return 1.85
-		5:
-			return 1.78
-		6:
-			return 1.92
-		7:
-			return 1.50
-		8:
-			return 1.72
-		_:
-			return 1.75
 
 
 static func _get_gun_name(t: int) -> String:

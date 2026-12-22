@@ -335,11 +335,15 @@ func _refresh_status(allow_open_feedback: bool) -> void:
 	var remaining := 0
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
-		if e != null and e.arena_id == arena_id and e.is_alive:
+		if e != null and e.arena_id == arena_id and e.is_alive and not e.is_minor_enemy():
 			remaining += 1
 
 	if remaining <= 0 and not _is_open:
 		_is_open = true
+		for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+			var em := n as KineticEnemy
+			if em != null and em.arena_id == arena_id and em.is_alive and em.is_minor_enemy():
+				em._die_mite_pop()
 		collision_layer = 0
 		_set_cage_active(false)
 		_set_exit_curtain_active(false)

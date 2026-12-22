@@ -73,6 +73,7 @@ const REBIND_ACTIONS: Array[Dictionary] = [
 	{"action": "restart", "label": "RESPAWN CHECKPOINT"},
 	{"action": "toggle_hud", "label": "TOGGLE HUD"},
 	{"action": "toggle_audio", "label": "MUTE AUDIO"},
+	{"action": "open_cassette", "label": "CASSETTE PLAYER"},
 ]
 
 const BASE_BUS_DB: Dictionary = {
@@ -109,6 +110,7 @@ signal records_changed
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ensure_extra_actions()
 	_capture_default_keybinds()
 	_setup_ui_audio()
 	load_settings()
@@ -175,6 +177,15 @@ func _load_crisp_font(path: String) -> Font:
 			dup.multichannel_signed_distance_field = false
 			return dup
 	return ThemeDB.fallback_font
+
+
+func _ensure_extra_actions() -> void:
+	if not InputMap.has_action("open_cassette"):
+		InputMap.add_action("open_cassette")
+		var ev := InputEventKey.new()
+		ev.keycode = KEY_G
+		ev.physical_keycode = KEY_G
+		InputMap.action_add_event("open_cassette", ev)
 
 
 func _capture_default_keybinds() -> void:
@@ -508,6 +519,39 @@ func save_ghost_run(course_id: int, samples: PackedFloat32Array) -> void:
 func has_ghost_run(course_id: int) -> bool:
 	var path := GHOST_PATH_FMT % course_id
 	return FileAccess.file_exists(path)
+
+
+func _delete_ghost_file(course_id: int) -> void:
+	var path := GHOST_PATH_FMT % course_id
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func has_any_course_record() -> bool:
+	for cid: int in [1, 2, 3]:
+		if get_best_time(cid) >= 0.0 or has_ghost_run(cid):
+			return true
+	return false
+
+
+func clear_course_record(course_id: int) -> void:
+	if course_id < 1 or course_id > 3:
+		return
+	best_times[course_id] = -1.0
+	_delete_ghost_file(course_id)
+	save_records()
+	if not has_any_course_record():
+		ghost_enabled = false
+	records_changed.emit()
+
+
+func clear_all_course_records() -> void:
+	for cid: int in [1, 2, 3]:
+		best_times[cid] = -1.0
+		_delete_ghost_file(cid)
+	ghost_enabled = false
+	save_records()
+	records_changed.emit()
 
 
 func load_ghost_run(course_id: int) -> PackedFloat32Array:

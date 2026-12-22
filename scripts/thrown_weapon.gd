@@ -73,7 +73,7 @@ func _physics_process(delta: float) -> void:
 				var dir := linear_velocity.normalized()
 				var killed := e.take_damage(42.0, global_position, dir * 16.0)
 				if _owner_player != null and is_instance_valid(_owner_player):
-					_owner_player.notify_enemy_hit(killed)
+					_owner_player.notify_enemy_hit(killed, e.is_minor_enemy())
 				linear_velocity = (-dir * 8.0) + Vector3(0.0, 5.0, 0.0)
 				angular_velocity += Vector3(12.0, 8.0, -10.0)
 				break

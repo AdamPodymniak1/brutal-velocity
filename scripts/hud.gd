@@ -25,6 +25,7 @@ var _last_finish_time: float = 0.0
 var _last_finish_peak: float = 0.0
 var _last_finish_chain: int = 0
 var _last_finish_is_best: bool = false
+var _last_finish_unlocked_cassette: bool = false
 var _pickup_anims: Array[Dictionary] = []
 var _hp_ghost: float = 100.0
 var _hud_clock: float = 0.0
@@ -192,6 +193,7 @@ func _on_course_finished(final_time: float, peak_spd: float, max_ch: int) -> voi
 	_last_finish_peak = peak_spd
 	_last_finish_chain = max_ch
 	_last_finish_is_best = (_player != null and _player.course_best_time > 0.0 and absf(_player.course_best_time - final_time) < 0.02)
+	_last_finish_unlocked_cassette = (_player != null and _player.last_finish_unlocked_cassette)
 	_finish_banner_timer = 7.5
 
 
@@ -289,6 +291,7 @@ func _draw() -> void:
 
 	_draw_crosshair_hp_indicator(center)
 	_draw_wall_cap_meter(center)
+	_draw_grapple_timer_meter(center)
 	_draw_grapple_assist_lock(center)
 	_draw_enemy_target_markers(sz, center)
 	_draw_gun_lock_reticle()
@@ -312,10 +315,13 @@ func _draw() -> void:
 	if _loc_banner_elapsed < _loc_banner_duration:
 		_draw_location_banner(sz, center)
 
+	if _player.death_cause_timer > 0.0 and not _player.death_cause_text.is_empty() and not get_tree().paused and not _player.is_dead:
+		_draw_death_cause_banner(sz, center)
+
 	if _finish_banner_timer > 0.0:
 		_draw_finish_banner(center)
 
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open and not get_tree().paused:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open and not _player.cassette_open and not get_tree().paused:
 		_draw_mouse_paused_hint(center)
 
 
@@ -453,6 +459,7 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 
 	_draw_minimal_crosshair_hp(center)
 	_draw_minimal_wall_cap(center)
+	_draw_minimal_grapple_timer(center)
 	_draw_minimal_grapple_lock(center)
 	_draw_minimal_enemy_markers(sz, center)
 	_draw_minimal_gun_lock_reticle()
@@ -472,10 +479,13 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	if _loc_banner_elapsed < _loc_banner_duration:
 		_draw_location_banner(sz, center)
 
+	if _player.death_cause_timer > 0.0 and not _player.death_cause_text.is_empty() and not get_tree().paused and not _player.is_dead:
+		_draw_death_cause_banner(sz, center)
+
 	if _finish_banner_timer > 0.0:
 		_draw_minimal_finish_banner(center)
 
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open and not get_tree().paused:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _player.console_open and not _player.cassette_open and not get_tree().paused:
 		_draw_minimal_paused_hint(center)
 
 
@@ -615,6 +625,23 @@ func _draw_minimal_wall_cap(center: Vector2) -> void:
 		var frac := (float(i) + 0.5) / float(segs)
 		var sy := bar_pos.y + bar_size.y - float(i + 1) * 6.0 - 4.0
 		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= fill_r else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12), true)
+
+
+func _draw_minimal_grapple_timer(center: Vector2) -> void:
+	if _player.grapple_mode != PlayerController.GrappleMode.TETHER:
+		return
+	var rem := clampf(1.0 - _player.grapple_time_ratio, 0.0, 1.0)
+	var bar_pos := _px(center + Vector2(74.0, -36.0), 2.0)
+	var bar_size := Vector2(8.0, 72.0)
+	_draw_px_box(Rect2(bar_pos - Vector2(2.0, 2.0), bar_size + Vector2(4.0, 4.0)), MIN_BG, MIN_BORDER)
+	var segs := 10
+	var warn := rem < 0.28
+	var pulse := (0.55 + 0.45 * sin(_hud_clock * 28.0)) if warn else 1.0
+	var col := Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, pulse) if warn else MIN_AMBER
+	for i in range(segs):
+		var frac := (float(i) + 0.5) / float(segs)
+		var sy := bar_pos.y + bar_size.y - float(i + 1) * 6.0 - 4.0
+		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= rem else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12), true)
 
 
 func _draw_minimal_grapple_lock(center: Vector2) -> void:
@@ -764,6 +791,39 @@ func _draw_minimal_arena_clear_pulse(sz: Vector2, center: Vector2) -> void:
 		draw_rect(Rect2(cp.x, vy, 4.0, blen), jade, true)
 
 
+func _draw_death_cause_banner(sz: Vector2, center: Vector2) -> void:
+	var t_rem := _player.death_cause_timer
+	if t_rem <= 0.0 or _player.death_cause_text.is_empty():
+		return
+	var alpha := clampf(t_rem / 0.55, 0.0, 1.0)
+	var box_w := minf(sz.x - 48.0, 440.0)
+	var box_h := 66.0
+	var bx := floorf((center.x - box_w * 0.5) / 2.0) * 2.0
+	var by := floorf((sz.y * 0.22) / 2.0) * 2.0
+	var bg := Color(0.08, 0.03, 0.035, 0.90 * alpha)
+	var bd := Color(0.96, 0.26, 0.20, 0.95 * alpha)
+	_draw_px_box(Rect2(bx, by, box_w, box_h), bg, bd, bd, -1)
+	var f_sub := _font_mono if minimal_ui else _font
+	var f_main := _font_display if minimal_ui else _font
+	_draw_px_text(f_sub, Vector2(bx, by + 22.0), "FATAL DAMAGE", HORIZONTAL_ALIGNMENT_CENTER, box_w, 10, Color(1.0, 0.52, 0.42, 0.95 * alpha))
+	_draw_px_text(f_main, Vector2(bx, by + 48.0), _player.death_cause_text, HORIZONTAL_ALIGNMENT_CENTER, box_w, 16, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.98 * alpha))
+
+
+func _relative_dir_tag(world_pos: Vector3, cam_pos: Vector3, cam_fwd: Vector3, cam_right: Vector3) -> String:
+	var diff := world_pos - cam_pos
+	var flat := Vector3(diff.x, 0.0, diff.z)
+	if flat.length_squared() < 0.001:
+		return "NEAR"
+	var fn := flat.normalized()
+	var f_dot := fn.dot(cam_fwd)
+	var r_dot := fn.dot(cam_right)
+	if f_dot >= 0.58:
+		return "FRONT"
+	if f_dot <= -0.58:
+		return "BEHIND"
+	return "RIGHT" if r_dot >= 0.0 else "LEFT"
+
+
 func _draw_minimal_incoming_radar(center: Vector2) -> void:
 	if _player.camera == null:
 		return
@@ -774,11 +834,28 @@ func _draw_minimal_incoming_radar(center: Vector2) -> void:
 	cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() >= 0.0001 else Vector3.FORWARD
 	var cam_right := Vector3(-cam_fwd.z, 0.0, cam_fwd.x).normalized()
 	var p_center := _player.global_position + Vector3(0.0, 0.95, 0.0)
-	var radar_r := 68.0
+	var radar_r := 72.0
+
+	var best_prio := 0
+	var best_text := ""
+	var best_col := MIN_AMBER
+	var near_mites := 0
+	var closest_mite_d := 999.0
+	var closest_mite_pos := Vector3.ZERO
 
 	for n in get_tree().get_nodes_in_group(&"enemy_projectiles"):
 		var ep := n as EnemyProjectile
-		if ep == null or not ep.is_inside_tree() or ep.mode == EnemyProjectile.ProjMode.RING:
+		if ep == null or not ep.is_inside_tree():
+			continue
+		if ep.mode == EnemyProjectile.ProjMode.RING:
+			var dy := absf(p_center.y - ep.global_position.y)
+			if dy < 3.8:
+				var horiz_d := Vector2(p_center.x - ep.global_position.x, p_center.z - ep.global_position.z).length()
+				var gap := horiz_d - ep._ring_radius
+				if gap > -1.5 and gap < 16.0 and 65 > best_prio:
+					best_prio = 65
+					best_text = "! JUMP SHOCKWAVE !"
+					best_col = Color(0.32, 0.92, 0.98, 0.96)
 			continue
 		var to_p := p_center - ep.global_position
 		var dist := to_p.length()
@@ -798,66 +875,169 @@ func _draw_minimal_incoming_radar(center: Vector2) -> void:
 		var fn := flat.normalized()
 		var ang := atan2(-fn.dot(cam_fwd), fn.dot(cam_right))
 		var dir_v := Vector2(cos(ang), sin(ang))
-		var col := MIN_AMBER.lerp(MIN_RUST, urgency)
-		col.a = clampf(0.32 + urgency * 0.64, 0.28, 0.94)
+		var col := Color(0.92, 0.34, 0.96) if ep.mode == EnemyProjectile.ProjMode.SEEKER else MIN_AMBER.lerp(Color(1.0, 0.24, 0.18), urgency)
+		col.a = clampf(0.38 + urgency * 0.60, 0.32, 0.96)
 		var bsz := 6.0 if urgency > 0.55 else 4.0
 		var pos := _px(center + dir_v * radar_r - Vector2(bsz * 0.5, bsz * 0.5), 2.0)
 		draw_rect(Rect2(pos + Vector2(2.0, 2.0), Vector2(bsz, bsz)), Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, col.a * 0.75), true)
 		draw_rect(Rect2(pos, Vector2(bsz, bsz)), col, true)
+		if urgency > 0.60 and 38 > best_prio:
+			best_prio = 38
+			var dtag := _relative_dir_tag(ep.global_position, cam_pos, cam_fwd, cam_right)
+			best_text = "%s (%s)" % [ep.get_damage_source_label(), dtag]
+			best_col = col
 
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
 		if e == null or not e.is_alive or not e.is_spawned:
 			continue
-		var lock_lvl := e.get_threat_lock_level()
-		if lock_lvl <= 0.12:
-			continue
-		var diff := e.get_aim_target_pos() - cam_pos
+		var epos := e.get_aim_target_pos()
+		var dist := p_center.distance_to(epos)
+		var diff := epos - cam_pos
 		var flat := Vector3(diff.x, 0.0, diff.z)
-		if flat.length_squared() < 0.001:
-			continue
-		var fn := flat.normalized()
+		var has_dir := flat.length_squared() >= 0.001
+		var fn := flat.normalized() if has_dir else cam_fwd
 		var ang := atan2(-fn.dot(cam_fwd), fn.dot(cam_right))
-		var lcol := MIN_AMBER if lock_lvl < 0.95 else MIN_RUST
+		var dir_v := Vector2(cos(ang), sin(ang))
+		var dtag := _relative_dir_tag(epos, cam_pos, cam_fwd, cam_right)
+
+		if e.enemy_type == KineticEnemy.EnemyType.SEEKER_BOMB:
+			if e.is_bomb_fusing():
+				var pulse := 0.55 + 0.45 * sin(_hud_clock * 36.0)
+				var bcol := Color(1.0, 0.22, 0.14, 0.98 * pulse)
+				_draw_px_arc(center, radar_r + 10.0, ang - deg_to_rad(18.0), ang + deg_to_rad(18.0), 9, 1.0, Color.TRANSPARENT, bcol, 6.0)
+				var tip := _px(center + dir_v * (radar_r + 18.0) - Vector2(4.0, 4.0), 2.0)
+				draw_rect(Rect2(tip, Vector2(8.0, 8.0)), Color(1.0, 0.92, 0.48, 0.98), true)
+				if not cam.is_position_behind(epos):
+					var sp := _px(cam.unproject_position(epos + Vector3(0.0, 2.2, 0.0)), 2.0)
+					_draw_px_text(_font_display, sp + Vector2(-64.0, -6.0), "BLAST!", HORIZONTAL_ALIGNMENT_CENTER, 128.0, 12, Color(1.0, 0.28, 0.16, 0.98))
+				if 100 > best_prio:
+					best_prio = 100
+					best_text = "! BOMB FUSE %dM (%s) !" % [int(round(dist)), dtag]
+					best_col = Color(1.0, 0.24, 0.16, 0.98)
+			elif dist <= 26.0:
+				var hot := clampf(1.0 - (dist - 5.0) / 21.0, 0.25, 1.0)
+				var bcol := Color(1.0, 0.46, 0.16, 0.55 + 0.42 * hot)
+				var span := deg_to_rad(7.0 + hot * 7.0)
+				_draw_px_arc(center, radar_r + 8.0, ang - span, ang + span, 5, 1.0, Color.TRANSPARENT, bcol, 4.0)
+				var tag_p := _px(center + dir_v * (radar_r + 22.0) + Vector2(-24.0, 4.0), 2.0)
+				_draw_px_text(_font_mono, tag_p, "%dM" % int(round(dist)), HORIZONTAL_ALIGNMENT_CENTER, 48.0, 9, bcol)
+				var prio := 76 if dist <= 13.0 else 58
+				if prio > best_prio:
+					best_prio = prio
+					best_text = "BOMB %dM (%s)" % [int(round(dist)), dtag]
+					best_col = Color(1.0, 0.42, 0.18, 0.96)
+			continue
+
+		if e.enemy_type == KineticEnemy.EnemyType.LASER_MONOLITH:
+			if e.is_laser_firing():
+				var pulse := 0.55 + 0.45 * sin(_hud_clock * 32.0)
+				var lcol := Color(1.0, 0.22, 0.16, 0.96 * pulse)
+				_draw_px_arc(center, radar_r + 10.0, ang - deg_to_rad(15.0), ang + deg_to_rad(15.0), 7, 1.0, Color.TRANSPARENT, lcol, 6.0)
+				if 95 > best_prio:
+					best_prio = 95
+					best_text = "! LASER SWEEP (%s) !" % dtag
+					best_col = Color(1.0, 0.28, 0.18, 0.98)
+			elif e.is_laser_charging():
+				var prog := e.get_laser_charge_progress()
+				if prog >= 0.18:
+					var lcol := MIN_AMBER.lerp(Color(1.0, 0.26, 0.18), smoothstep(0.55, 1.0, prog))
+					lcol.a = clampf(0.45 + prog * 0.52, 0.45, 0.98)
+					var span := deg_to_rad(7.0 + prog * 8.0)
+					_draw_px_arc(center, radar_r + 9.0, ang - span, ang + span, 6, 1.0, Color.TRANSPARENT, lcol, 4.0)
+					var prio := 88 if prog >= 0.60 else 70
+					if prio > best_prio:
+						best_prio = prio
+						best_text = "LASER CHARGE %d%% (%s)" % [int(round(prog * 100.0)), dtag]
+						best_col = lcol
+			continue
+
+		if e.enemy_type == KineticEnemy.EnemyType.SWARM_MITE:
+			if dist <= 15.0:
+				near_mites += 1
+				if dist < closest_mite_d:
+					closest_mite_d = dist
+					closest_mite_pos = epos
+				var mcol := Color(0.86, 0.36, 1.0, clampf(1.0 - dist / 16.0, 0.35, 0.92))
+				var mp := _px(center + dir_v * (radar_r + 4.0) - Vector2(3.0, 3.0), 2.0)
+				draw_rect(Rect2(mp, Vector2(6.0, 6.0)), mcol, true)
+			continue
+
+		var lock_lvl := e.get_threat_lock_level()
+		if lock_lvl <= 0.18:
+			continue
+		var lcol := MIN_AMBER if lock_lvl < 0.85 else MIN_RUST
 		lcol.a = 0.82 * lock_lvl
 		var span := deg_to_rad(6.0 + lock_lvl * 5.0)
 		_draw_px_arc(center, radar_r + 8.0, ang - span, ang + span, 5, 1.0, Color.TRANSPARENT, lcol, 4.0)
+		if e.enemy_type == KineticEnemy.EnemyType.INTERCEPTOR and lock_lvl >= 0.82 and 62 > best_prio:
+			best_prio = 62
+			best_text = "STALKER DASH (%s)" % dtag
+			best_col = Color(0.36, 0.84, 0.96, 0.96)
+
+	if near_mites > 0 and 52 > best_prio:
+		best_prio = 52
+		var mdir := _relative_dir_tag(closest_mite_pos, cam_pos, cam_fwd, cam_right)
+		best_text = "SWARM x%d  %dM (%s)" % [near_mites, int(round(closest_mite_d)), mdir]
+		best_col = Color(0.86, 0.40, 1.0, 0.96)
+
+	if best_prio > 0 and not best_text.is_empty():
+		var bw := 248.0
+		var bh := 24.0
+		var bx := floorf((center.x - bw * 0.5) / 2.0) * 2.0
+		var by := floorf((center.y + 84.0) / 2.0) * 2.0
+		var flash_a := (0.76 + 0.24 * sin(_hud_clock * 24.0)) if best_prio >= 85 else 0.92
+		_draw_px_box(Rect2(bx, by, bw, bh), Color(0.06, 0.055, 0.06, 0.84 * flash_a), Color(best_col.r, best_col.g, best_col.b, 0.82 * flash_a), Color(best_col.r, best_col.g, best_col.b, flash_a), -1)
+		_draw_px_text(_font_mono, Vector2(bx + 4.0, by + 16.0), best_text, HORIZONTAL_ALIGNMENT_CENTER, bw - 8.0, 10, Color(best_col.r, best_col.g, best_col.b, flash_a))
 
 
 func _draw_minimal_damage_dirs(center: Vector2) -> void:
-	if _player.damage_indicators.is_empty() or _player.camera == null:
-		return
-	var cam_pos := _player.camera.global_position
-	var cam_fwd := -_player.camera.global_basis.z
-	cam_fwd.y = 0.0
-	cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() >= 0.0001 else Vector3.FORWARD
-	var cam_right := Vector3(-cam_fwd.z, 0.0, cam_fwd.x).normalized()
+	if _player.camera != null and not _player.damage_indicators.is_empty():
+		var cam_pos := _player.camera.global_position
+		var cam_fwd := -_player.camera.global_basis.z
+		cam_fwd.y = 0.0
+		cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() >= 0.0001 else Vector3.FORWARD
+		var cam_right := Vector3(-cam_fwd.z, 0.0, cam_fwd.x).normalized()
 
-	for item in _player.damage_indicators:
-		var src_pos: Vector3 = item["pos"]
-		var t: float = float(item["t"])
-		var dur: float = maxf(float(item["dur"]), 0.05)
-		var strength: float = float(item["strength"])
-		var life_t := clampf(t / dur, 0.0, 1.0)
-		var alpha := (1.0 - life_t * life_t) * clampf(0.68 + strength * 0.32, 0.0, 1.0)
-		if alpha <= 0.01:
-			continue
-		var diff := src_pos - cam_pos
-		var flat := Vector3(diff.x, 0.0, diff.z)
-		var dx := 0.0
-		var dy := -1.0
-		if flat.length_squared() > 0.001:
-			var fn := flat.normalized()
-			dx = fn.dot(cam_right)
-			dy = -fn.dot(cam_fwd)
-		var ang := atan2(dy, dx)
-		var radius := 56.0 + (1.0 - minf(life_t * 5.0, 1.0)) * 8.0
-		var half_span := deg_to_rad(18.0 + strength * 8.0)
-		var arc_col := Color(MIN_RUST.r, MIN_RUST.g, MIN_RUST.b, alpha)
-		_draw_px_arc(center, radius, ang - half_span, ang + half_span, 7, 1.0, Color.TRANSPARENT, arc_col, 4.0)
-		var tip_dir := Vector2(cos(ang), sin(ang))
-		var tip_p := _px(center + tip_dir * (radius + 8.0) - Vector2(3.0, 3.0), 2.0)
-		draw_rect(Rect2(tip_p, Vector2(6.0, 6.0)), arc_col, true)
+		for item in _player.damage_indicators:
+			var src_pos: Vector3 = item["pos"]
+			var dmg_amt: float = float(item.get("amount", 0.0))
+			var t: float = float(item["t"])
+			var dur: float = maxf(float(item["dur"]), 0.05)
+			var strength: float = float(item["strength"])
+			var life_t := clampf(t / dur, 0.0, 1.0)
+			var alpha := (1.0 - life_t * life_t) * clampf(0.68 + strength * 0.32, 0.0, 1.0)
+			if alpha <= 0.01:
+				continue
+			var diff := src_pos - cam_pos
+			var flat := Vector3(diff.x, 0.0, diff.z)
+			var dx := 0.0
+			var dy := -1.0
+			if flat.length_squared() > 0.001:
+				var fn := flat.normalized()
+				dx = fn.dot(cam_right)
+				dy = -fn.dot(cam_fwd)
+			var ang := atan2(dy, dx)
+			var radius := 56.0 + (1.0 - minf(life_t * 5.0, 1.0)) * 8.0
+			var half_span := deg_to_rad(18.0 + strength * 8.0)
+			var arc_col := Color(0.96, 0.24, 0.20, alpha)
+			_draw_px_arc(center, radius, ang - half_span, ang + half_span, 7, 1.0, Color.TRANSPARENT, arc_col, 4.0)
+			var tip_dir := Vector2(cos(ang), sin(ang))
+			var tip_p := _px(center + tip_dir * (radius + 8.0) - Vector2(3.0, 3.0), 2.0)
+			draw_rect(Rect2(tip_p, Vector2(6.0, 6.0)), arc_col, true)
+			if dmg_amt >= 1.0 and life_t < 0.72:
+				var np := _px(center + tip_dir * (radius + 22.0) + Vector2(-18.0, 4.0), 2.0)
+				_draw_px_text(_font_mono, np, "-%d" % int(round(dmg_amt)), HORIZONTAL_ALIGNMENT_CENTER, 36.0, 10, Color(1.0, 0.42, 0.34, alpha))
+
+	if _player.last_hit_timer > 0.0 and not _player.last_hit_source.is_empty():
+		var ha := clampf(_player.last_hit_timer / 0.45, 0.0, 1.0)
+		var hit_txt := "-%d  %s" % [int(round(_player.last_hit_amount)), _player.last_hit_source]
+		var hw := 224.0
+		var hh := 22.0
+		var hx := floorf((center.x - hw * 0.5) / 2.0) * 2.0
+		var hy := floorf((center.y - 102.0) / 2.0) * 2.0
+		_draw_px_box(Rect2(hx, hy, hw, hh), Color(0.10, 0.035, 0.035, 0.84 * ha), Color(0.94, 0.28, 0.22, 0.85 * ha), Color(0.98, 0.30, 0.22, ha), -1)
+		_draw_px_text(_font_mono, Vector2(hx + 4.0, hy + 15.0), hit_txt, HORIZONTAL_ALIGNMENT_CENTER, hw - 8.0, 10, Color(1.0, 0.72, 0.64, ha))
 
 
 func _draw_minimal_perk_inventory(sz: Vector2) -> void:
@@ -1099,14 +1279,18 @@ func _draw_minimal_timer(sz: Vector2) -> void:
 
 
 func _draw_minimal_finish_banner(center: Vector2) -> void:
-	var box := Rect2(center.x - 176.0, center.y - 148.0, 352.0, 76.0)
-	_draw_px_box(box, Color(0.055, 0.062, 0.068, 0.92), MIN_BORDER, MIN_AMBER, -1)
+	var box_h := 104.0 if _last_finish_unlocked_cassette else 76.0
+	var box := Rect2(center.x - 196.0, center.y - 156.0, 392.0, box_h)
+	_draw_px_box(box, Color(0.055, 0.062, 0.068, 0.94), MIN_BORDER, MIN_AMBER, -1)
 	_draw_px_text(_font_display, Vector2(box.position.x + 14.0, box.position.y + 26.0), _player.current_zone + " // CLEAR", HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 24.0, 13, MIN_BONE)
 	var t_line := _format_time(_last_finish_time)
-	_draw_px_text(_font_mono, Vector2(box.position.x + 14.0, box.position.y + 56.0), t_line, HORIZONTAL_ALIGNMENT_LEFT, 164.0, 18, MIN_AMBER)
+	_draw_px_text(_font_mono, Vector2(box.position.x + 14.0, box.position.y + 56.0), t_line, HORIZONTAL_ALIGNMENT_LEFT, 174.0, 18, MIN_AMBER)
 	var best_txt := "NEW BEST" if _last_finish_is_best else ("BEST " + _format_time(_player.course_best_time) if _player.course_best_time > 0.0 else "")
 	if not best_txt.is_empty():
-		_draw_px_text(_font_mono, Vector2(box.position.x + 174.0, box.position.y + 54.0), best_txt, HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 188.0, 10, MIN_OLIVE if _last_finish_is_best else MIN_MUTED)
+		_draw_px_text(_font_mono, Vector2(box.position.x + 184.0, box.position.y + 54.0), best_txt, HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 198.0, 10, MIN_OLIVE if _last_finish_is_best else MIN_MUTED)
+	if _last_finish_unlocked_cassette:
+		draw_rect(Rect2(box.position.x + 12.0, box.position.y + 68.0, box.size.x - 24.0, 2.0), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.55), true)
+		_draw_px_text(_font_mono, Vector2(box.position.x + 14.0, box.position.y + 90.0), "CASSETTE UNLOCKED FOR THIS LEVEL [G]", HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 28.0, 10, MIN_AMBER)
 
 
 func _draw_minimal_paused_hint(center: Vector2) -> void:
@@ -1201,6 +1385,19 @@ func _draw_wall_cap_meter(center: Vector2) -> void:
 		draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), COL_CAP_WARN, true)
 		draw_string(_font, bar_pos + Vector2(-42, -8), "CAP DRAG!", HORIZONTAL_ALIGNMENT_CENTER, 98, 11, COL_CAP_WARN)
 		draw_string(_font, bar_pos + Vector2(-42, bar_size.y + 16), "KICK [SPC]", HORIZONTAL_ALIGNMENT_CENTER, 98, 11, COL_OVERDRIVE)
+
+
+func _draw_grapple_timer_meter(center: Vector2) -> void:
+	if _player.grapple_mode != PlayerController.GrappleMode.TETHER:
+		return
+	var rem := clampf(1.0 - _player.grapple_time_ratio, 0.0, 1.0)
+	var bar_pos := center + Vector2(78.0, -42.0)
+	var bar_size := Vector2(14.0, 84.0)
+	draw_rect(Rect2(bar_pos - Vector2(2, 2), bar_size + Vector2(4, 4)), COL_BG, true)
+	var col := COL_CAP_WARN if rem < 0.28 else COL_OVERDRIVE
+	var h := bar_size.y * rem
+	draw_rect(Rect2(bar_pos.x, bar_pos.y + (bar_size.y - h), bar_size.x, h), col, true)
+	draw_string(_font, bar_pos + Vector2(-34, -8), "TETHER", HORIZONTAL_ALIGNMENT_CENTER, 82, 11, col)
 
 
 func _draw_grapple_assist_lock(center: Vector2) -> void:
@@ -1780,32 +1977,70 @@ func _draw_incoming_threat_radar(center: Vector2) -> void:
 			var b2 := pos - dir_v * (sz * 0.45) - perp * (sz * 0.62)
 			draw_colored_polygon(PackedVector2Array([tip, b1, b2]), col)
 
+	var bomb_warn_txt := ""
+	var laser_warn_txt := ""
+	var near_mites_c := 0
+	var closest_mite_dc := 999.0
+	var closest_mite_posc := Vector3.ZERO
+
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
 		if e == null or not e.is_alive or not e.is_spawned:
 			continue
-		var lock_lvl := e.get_threat_lock_level()
-		if lock_lvl <= 0.05:
-			continue
-		if e.enemy_type == KineticEnemy.EnemyType.RAIL_SNIPER and lock_lvl >= 0.95:
-			sniper_locked = true
-		var diff := e.get_aim_target_pos() - cam_pos
+		var epos := e.get_aim_target_pos()
+		var edist := p_center.distance_to(epos)
+		var diff := epos - cam_pos
 		var flat := Vector3(diff.x, 0.0, diff.z)
 		if flat.length_squared() < 0.001:
 			continue
 		var fn := flat.normalized()
 		var ang := atan2(-fn.dot(cam_fwd), fn.dot(cam_right))
+		var dtag := _relative_dir_tag(epos, cam_pos, cam_fwd, cam_right)
+
+		if e.enemy_type == KineticEnemy.EnemyType.SEEKER_BOMB:
+			if e.is_bomb_fusing():
+				var pulse := 0.55 + 0.45 * sin(_hud_clock * 32.0)
+				draw_arc(center, radar_r + 8.0, ang - deg_to_rad(18.0), ang + deg_to_rad(18.0), 14, Color(1.0, 0.22, 0.14, 0.96 * pulse), 4.0, true)
+				bomb_warn_txt = "! BOMB FUSE %dM (%s) !" % [int(round(edist)), dtag]
+			elif edist <= 26.0:
+				var hot := clampf(1.0 - (edist - 5.0) / 21.0, 0.25, 1.0)
+				draw_arc(center, radar_r + 7.0, ang - deg_to_rad(10.0), ang + deg_to_rad(10.0), 10, Color(1.0, 0.48, 0.16, 0.55 + 0.42 * hot), 2.6, true)
+				if bomb_warn_txt.is_empty():
+					bomb_warn_txt = "BOMB %dM (%s)" % [int(round(edist)), dtag]
+			continue
+		if e.enemy_type == KineticEnemy.EnemyType.SWARM_MITE:
+			if edist <= 15.0:
+				near_mites_c += 1
+				if edist < closest_mite_dc:
+					closest_mite_dc = edist
+					closest_mite_posc = epos
+			continue
+		var lock_lvl := e.get_threat_lock_level()
+		if lock_lvl <= 0.05:
+			continue
+		if e.enemy_type == KineticEnemy.EnemyType.LASER_MONOLITH:
+			if e.is_laser_firing():
+				sniper_locked = true
+				laser_warn_txt = "! LASER SWEEP (%s) !" % dtag
+			elif e.is_laser_charging() and laser_warn_txt.is_empty():
+				laser_warn_txt = "LASER CHARGE %d%% (%s)" % [int(round(e.get_laser_charge_progress() * 100.0)), dtag]
 		var pulse := 0.55 + 0.45 * sin(_hud_clock * 28.0)
 		var lcol := Color(1.0, 0.84, 0.18, 0.85 * lock_lvl) if lock_lvl < 0.95 else Color(1.0, 0.22, 0.18, 0.95 * pulse)
 		var span := deg_to_rad(8.0 + lock_lvl * 6.0)
 		draw_arc(center, radar_r + 7.0, ang - span, ang + span, 10, lcol, 2.8 if lock_lvl >= 0.95 else 1.8, true)
 
-	if sniper_locked:
-		var sp_col := Color(1.0, 0.24, 0.20, 0.72 + 0.28 * sin(_hud_clock * 26.0))
-		draw_string(_font, center + Vector2(-75.0, 114.0), "▲ SNIPER LOCK ▲", HORIZONTAL_ALIGNMENT_CENTER, 150, 12, sp_col)
+	if not bomb_warn_txt.is_empty():
+		var bp_col := Color(1.0, 0.28, 0.16, 0.76 + 0.24 * sin(_hud_clock * 28.0))
+		draw_string(_font, center + Vector2(-110.0, 114.0), bomb_warn_txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 13, bp_col)
+	elif sniper_locked or not laser_warn_txt.is_empty():
+		var sp_col := Color(1.0, 0.24, 0.20, 0.72 + 0.28 * sin(_hud_clock * 26.0)) if sniper_locked else Color(1.0, 0.76, 0.22, 0.92)
+		draw_string(_font, center + Vector2(-110.0, 114.0), laser_warn_txt if not laser_warn_txt.is_empty() else "LASER LOCK", HORIZONTAL_ALIGNMENT_CENTER, 220, 12, sp_col)
 	elif ring_warn:
 		var rw_col := Color(1.0, 0.72, 0.18, 0.72 + 0.28 * sin(_hud_clock * 20.0))
-		draw_string(_font, center + Vector2(-80.0, 114.0), "▲ WAVE INCOMING ▲", HORIZONTAL_ALIGNMENT_CENTER, 160, 12, rw_col)
+		draw_string(_font, center + Vector2(-80.0, 114.0), "JUMP SHOCKWAVE", HORIZONTAL_ALIGNMENT_CENTER, 160, 12, rw_col)
+	elif near_mites_c > 0:
+		var mdir_c := _relative_dir_tag(closest_mite_posc, cam_pos, cam_fwd, cam_right)
+		draw_string(_font, center + Vector2(-100.0, 114.0), "SWARM x%d  %dM (%s)" % [near_mites_c, int(round(closest_mite_dc)), mdir_c], HORIZONTAL_ALIGNMENT_CENTER, 200, 12, Color(0.86, 0.40, 1.0, 0.94))
 
 
 func _draw_damage_direction_indicators(center: Vector2) -> void:
@@ -1861,6 +2096,11 @@ func _draw_damage_direction_indicators(center: Vector2) -> void:
 		if dmg_amt >= 1.0 and life_t < 0.78:
 			var txt_pos := center + tip_dir * (radius + 25.0) + Vector2(-18.0, 4.0 - life_t * 8.0)
 			draw_string(_font, txt_pos, "-%d" % int(round(dmg_amt)), HORIZONTAL_ALIGNMENT_CENTER, 36, 12, Color(1.0, 0.34, 0.30, alpha))
+
+	if _player.last_hit_timer > 0.0 and not _player.last_hit_source.is_empty():
+		var ha := clampf(_player.last_hit_timer / 0.45, 0.0, 1.0)
+		var hit_txt := "-%d  %s" % [int(round(_player.last_hit_amount)), _player.last_hit_source]
+		draw_string(_font, center + Vector2(-120.0, -72.0), hit_txt, HORIZONTAL_ALIGNMENT_CENTER, 240, 13, Color(1.0, 0.42, 0.34, ha))
 
 
 func _draw_crosshair_hp_indicator(center: Vector2) -> void:
@@ -1955,7 +2195,7 @@ func _draw_top_left_info() -> void:
 	var tether_hint := "  [RMB] Tether" if _player.grapple_unlocked else "  [RMB] Tether (LOCKED)"
 	draw_string(_font, Vector2(34, 80), "[LMB] Gun  [SHIFT] Perk  [Q] Throw  [E] Switch  [X] Kick" + tether_hint, HORIZONTAL_ALIGNMENT_LEFT, 540, 12, COL_OVERDRIVE)
 	draw_string(_font, Vector2(34, 98), "[1] Sandbox  [2] C1  [3] C2  [4] C3 (Combat)  [R] Respawn", HORIZONTAL_ALIGNMENT_LEFT, 425, 12, COL_FLOW)
-	draw_string(_font, Vector2(34, 116), "[` / ~] Console   [H] Hide HUD   [M] Mute Audio   [ESC] Cursor", HORIZONTAL_ALIGNMENT_LEFT, 425, 12, COL_MUTED)
+	draw_string(_font, Vector2(34, 116), "[` / ~] Console   [F8] Hide HUD   [H] Smoke   [G] Cassette   [M] Mute", HORIZONTAL_ALIGNMENT_LEFT, 425, 12, COL_MUTED)
 	var disp_peak := _player.course_peak_speed if _player.course_active else _player.peak_speed
 	var disp_chain := _player.course_max_chain if _player.course_active else _player.max_bounce_chain
 	draw_string(_font, Vector2(34, 144), "PEAK: %.1f m/s   |   MAX CHAIN: x%d" % [disp_peak, disp_chain], HORIZONTAL_ALIGNMENT_LEFT, 425, 12, COL_OVERDRIVE)
@@ -2016,12 +2256,15 @@ func _draw_speed_graph(sz: Vector2) -> void:
 
 
 func _draw_finish_banner(center: Vector2) -> void:
-	var box := Rect2(center.x - 210, center.y - 165, 420, 96)
-	draw_rect(box, Color(0.05, 0.06, 0.08, 0.88), true)
+	var box_h := 120.0 if _last_finish_unlocked_cassette else 96.0
+	var box := Rect2(center.x - 210, center.y - 165, 420, box_h)
+	draw_rect(box, Color(0.05, 0.06, 0.08, 0.90), true)
 	draw_rect(box, COL_OVERDRIVE, false, 2.0)
 	draw_string(_font, Vector2(box.position.x, box.position.y + 30), _player.current_zone + " COMPLETE", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 18, COL_OVERDRIVE)
 	draw_string(_font, Vector2(box.position.x, box.position.y + 56), "TIME: %s   |   PEAK: %.1f m/s   |   CHAIN: x%d" % [_format_time(_last_finish_time), _last_finish_peak, _last_finish_chain], HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, COL_TEXT)
 	draw_string(_font, Vector2(box.position.x, box.position.y + 80), "[2] C1  |  [3] C2  |  [4] C3 COMBAT  |  [1] SANDBOX", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, COL_FLOW)
+	if _last_finish_unlocked_cassette:
+		draw_string(_font, Vector2(box.position.x, box.position.y + 106), "CASSETTE PLAYER UNLOCKED FOR THIS LEVEL  —  PRESS [G]", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, COL_OVERDRIVE)
 
 
 func _draw_mouse_paused_hint(center: Vector2) -> void:

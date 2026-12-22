@@ -18,6 +18,7 @@ var damage: float = 18.0
 var hit_radius: float = 0.88
 var knockback_force: float = 3.5
 var life: float = 6.0
+var source_label: String = ""
 
 var _player: PlayerController
 var _spin_t: float = 0.0
@@ -36,15 +37,38 @@ var _mortar_color: Color = Color(0.45, 1.0, 0.18)
 var _mortar_gravity: float = 24.0
 var _hit_done: bool = false
 var _whiz_played: bool = false
+var _wall_sphere_shape: SphereShape3D = null
 
 
-func setup(start_pos: Vector3, start_vel: Vector3, col: Color, dmg: float, orb_scale: float, p_player: PlayerController, max_life: float = 6.0, p_mode: ProjMode = ProjMode.ORB, p_knockback: float = 5.5) -> void:
+func _get_wall_sphere() -> SphereShape3D:
+	if _wall_sphere_shape == null:
+		_wall_sphere_shape = SphereShape3D.new()
+		_wall_sphere_shape.radius = 0.28
+	return _wall_sphere_shape
+
+
+func _has_clear_los(from_pos: Vector3, to_pos: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	if space == null:
+		return true
+	if from_pos.distance_squared_to(to_pos) < 0.0004:
+		return true
+	var q := PhysicsRayQueryParameters3D.create(from_pos, to_pos, 1)
+	q.collide_with_areas = false
+	q.collide_with_bodies = true
+	q.hit_from_inside = true
+	q.hit_back_faces = true
+	return space.intersect_ray(q).is_empty()
+
+
+func setup(start_pos: Vector3, start_vel: Vector3, col: Color, dmg: float, orb_scale: float, p_player: PlayerController, max_life: float = 6.0, p_mode: ProjMode = ProjMode.ORB, p_knockback: float = 5.5, p_source_label: String = "") -> void:
 	mode = p_mode
 	global_position = start_pos
 	velocity = start_vel
 	damage = dmg
 	life = max_life
 	knockback_force = p_knockback
+	source_label = p_source_label
 	_player = p_player
 	add_to_group(&"enemy_projectiles")
 
@@ -147,6 +171,22 @@ func _build_mortar_visual(_col: Color, orb_scale: float) -> void:
 	_visual_root.add_child(_make_billboard_quad("enemy_mortar", 1.90 * orb_scale))
 
 
+func get_damage_source_label() -> String:
+	if not source_label.is_empty():
+		return source_label
+	match mode:
+		ProjMode.SEEKER:
+			return "SEEKER ORB"
+		ProjMode.BLADE:
+			return "WRAITH BLADE"
+		ProjMode.RING:
+			return "SHOCKWAVE RING"
+		ProjMode.MORTAR:
+			return "MORTAR BLAST"
+		_:
+			return "WRAITH BOLT"
+
+
 func _detonate_mortar(impact_pos: Vector3) -> void:
 	if _hit_done:
 		return
@@ -155,13 +195,13 @@ func _detonate_mortar(impact_pos: Vector3) -> void:
 	KineticAudio.play_world_3d("rubble_scatter_02", impact_pos, -4.5, 0.94, 0.08, 18.0, 130.0, KineticAudio.BUS_WORLD)
 	if _player != null and is_instance_valid(_player):
 		var p_center := _player.global_position + Vector3(0.0, 0.92, 0.0)
-		if impact_pos.distance_to(p_center) <= 4.6:
-			_player.take_damage(damage, impact_pos, knockback_force)
+		if impact_pos.distance_to(p_center) <= 4.6 and _has_clear_los(impact_pos, p_center):
+			_player.take_damage(damage, impact_pos, knockback_force, get_damage_source_label())
 	var parent_node := get_parent()
 	if parent_node != null:
 		var ring_p := EnemyProjectile.new()
 		parent_node.add_child(ring_p)
-		ring_p.setup(impact_pos, Vector3.ZERO, _mortar_color, damage * 0.72, 0.34, _player, 1.5, ProjMode.RING, knockback_force * 0.85)
+		ring_p.setup(impact_pos, Vector3.ZERO, _mortar_color, damage * 0.72, 0.34, _player, 1.5, ProjMode.RING, knockback_force * 0.85, "MORTAR SHOCKWAVE")
 
 
 func _physics_process(delta: float) -> void:
@@ -227,12 +267,46 @@ func _physics_process(delta: float) -> void:
 	var q := PhysicsRayQueryParameters3D.create(global_position, next_pos, 1)
 	q.collide_with_areas = false
 	q.collide_with_bodies = true
+	q.hit_from_inside = true
+	q.hit_back_faces = true
 	var hit := space.intersect_ray(q)
-	if not hit.is_empty():
+	var wall_blocked := not hit.is_empty()
+	var impact_pos := next_pos
+	var impact_normal := -velocity.normalized() if velocity.length_squared() > 0.001 else Vector3.UP
+	if wall_blocked:
+		impact_pos = hit["position"]
+		impact_normal = hit["normal"]
+	else:
+		var sq := PhysicsShapeQueryParameters3D.new()
+		sq.shape = _get_wall_sphere()
+		sq.transform = Transform3D(Basis.IDENTITY, global_position)
+		sq.motion = next_pos - global_position
+		sq.collision_mask = 1
+		sq.collide_with_areas = false
+		sq.collide_with_bodies = true
+		var cast_res := space.cast_motion(sq)
+		if cast_res.size() >= 2 and cast_res[0] < 1.0:
+			wall_blocked = true
+			impact_pos = global_position.lerp(next_pos, clampf(cast_res[0], 0.0, 1.0))
+	if not wall_blocked and mode == ProjMode.BLADE:
+		var wing := global_basis.x * (_blade_half_w * 0.55)
+		for side_off: Vector3 in [-wing, wing]:
+			var wq := PhysicsRayQueryParameters3D.create(global_position + side_off, next_pos + side_off, 1)
+			wq.collide_with_areas = false
+			wq.collide_with_bodies = true
+			wq.hit_from_inside = true
+			wq.hit_back_faces = true
+			var whit := space.intersect_ray(wq)
+			if not whit.is_empty():
+				wall_blocked = true
+				impact_pos = whit["position"]
+				impact_normal = whit["normal"]
+				break
+	if wall_blocked:
 		if mode == ProjMode.MORTAR:
-			var h_pos: Vector3 = hit["position"]
-			var h_n: Vector3 = hit["normal"]
-			_detonate_mortar(h_pos + h_n * 0.45)
+			_detonate_mortar(impact_pos + impact_normal * 0.45)
+		elif _player != null and is_instance_valid(_player):
+			_player._spawn_fx_spark_burst(impact_pos + impact_normal * 0.08, Color(0.95, 0.72, 0.36), 4, 8.0, 0.07, 0.22, 0.7)
 		queue_free()
 		return
 
@@ -259,9 +333,9 @@ func _process_ring(delta: float) -> void:
 	var dy := absf(p_center.y - global_position.y)
 	if dy <= 0.82:
 		var horiz_d := Vector2(p_center.x - global_position.x, p_center.z - global_position.z).length()
-		if absf(horiz_d - _ring_radius) <= 0.95:
+		if absf(horiz_d - _ring_radius) <= 0.95 and _has_clear_los(global_position + Vector3(0.0, 0.35, 0.0), p_center):
 			_hit_done = true
-			_player.take_damage(damage, global_position, knockback_force)
+			_player.take_damage(damage, global_position, knockback_force, get_damage_source_label())
 
 
 func _check_player_hit() -> void:
@@ -271,13 +345,14 @@ func _check_player_hit() -> void:
 	if mode == ProjMode.BLADE:
 		var local_p := global_transform.affine_inverse() * p_center
 		if absf(local_p.x) <= _blade_half_w + 0.32 and absf(local_p.y) <= _blade_half_h + 0.40 and absf(local_p.z) <= 0.95:
-			_player.take_damage(damage, global_position, knockback_force)
-			queue_free()
+			if _has_clear_los(global_position, p_center):
+				_player.take_damage(damage, global_position, knockback_force, get_damage_source_label())
+				queue_free()
 	elif mode == ProjMode.MORTAR:
-		if global_position.distance_to(p_center) <= hit_radius + 0.55:
+		if global_position.distance_to(p_center) <= hit_radius + 0.55 and _has_clear_los(global_position, p_center):
 			_detonate_mortar(global_position)
 			queue_free()
 	else:
-		if global_position.distance_to(p_center) <= hit_radius:
-			_player.take_damage(damage, global_position, knockback_force)
+		if global_position.distance_to(p_center) <= hit_radius and _has_clear_los(global_position, p_center):
+			_player.take_damage(damage, global_position, knockback_force, get_damage_source_label())
 			queue_free()

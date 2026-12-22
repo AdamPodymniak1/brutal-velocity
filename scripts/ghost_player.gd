@@ -14,6 +14,8 @@ var _cursor_idx: int = 0
 
 func _ready() -> void:
 	visible = false
+	if not GameSettings.records_changed.is_connected(_on_records_changed):
+		GameSettings.records_changed.connect(_on_records_changed)
 	if not GameSettings.ghost_enabled or course_id < 1 or course_id > 3:
 		set_physics_process(false)
 		return
@@ -30,6 +32,15 @@ func _ready() -> void:
 	_active = true
 	visible = true
 	_apply_sample_index(0)
+
+
+func _on_records_changed() -> void:
+	if not GameSettings.has_ghost_run(course_id):
+		_samples = PackedFloat32Array()
+		_sample_count = 0
+		_active = false
+		visible = false
+		set_physics_process(false)
 
 
 func _build_capsule_mesh() -> void:

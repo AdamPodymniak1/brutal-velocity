@@ -18,6 +18,7 @@ uniform float accel_burst : hint_range(0.0, 1.5) = 0.0;
 uniform float damage_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float heal_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float low_hp_factor : hint_range(0.0, 1.0) = 0.0;
+uniform float death_burst : hint_range(0.0, 1.0) = 0.0;
 
 uniform vec3 flow_tint : source_color = vec3(0.18, 0.85, 1.0);
 uniform vec3 cap_warn_tint : source_color = vec3(1.0, 0.34, 0.14);
@@ -120,14 +121,25 @@ void fragment() {
 	float dist = length(delta_aspect);
 	vec2 dir = dist > 0.0001 ? (delta / max(length(delta), 0.0001)) : vec2(0.0);
 
-	float warp_amt = smoothstep(0.38, 1.30, speed_norm) * 0.058 + accel_burst * 0.022 + slide_factor * smoothstep(0.40, 0.90, speed_norm) * 0.022 + slam_factor * 0.030;
+	float crit_hp = smoothstep(0.42, 1.0, low_hp_factor);
+	float beat_hz = mix(1.05, 2.35, low_hp_factor);
+	float beat_ph = fract(TIME * beat_hz);
+	float beat1 = exp(-pow((beat_ph - 0.14) * 14.0, 2.0));
+	float beat2 = exp(-pow((beat_ph - 0.32) * 11.0, 2.0)) * 0.82;
+	float hb_double = clamp(beat1 + beat2, 0.0, 1.0);
+
+	float warp_amt = smoothstep(0.38, 1.30, speed_norm) * 0.058 + accel_burst * 0.022 + slide_factor * smoothstep(0.40, 0.90, speed_norm) * 0.022 + slam_factor * 0.030 + low_hp_factor * (0.020 + 0.034 * hb_double) + death_burst * 0.085;
 	vec2 warped_uv = center + delta * (1.0 - warp_amt * dist * dist);
 
 	float edge_weight = pow(clamp(dist * 1.38, 0.0, 1.35), 2.15);
 	float speed_ca = smoothstep(0.42, 1.28, speed_norm) * 0.0125 + accel_burst * 0.0050;
-	float total_ca = (speed_ca + aberration_spike * 0.014 + damage_flash * 0.011 + slide_factor * smoothstep(0.40, 0.90, speed_norm) * 0.0038 + slam_factor * 0.0065) * edge_weight;
+	float low_hp_ca = low_hp_factor * (0.016 + 0.030 * crit_hp) * (0.60 + 0.78 * hb_double);
+	float death_ca = death_burst * 0.048;
+	float total_ca = (speed_ca + aberration_spike * 0.014 + damage_flash * 0.013 + slide_factor * smoothstep(0.40, 0.90, speed_norm) * 0.0038 + slam_factor * 0.0065) * edge_weight + (low_hp_ca + death_ca) * (0.28 + 0.88 * edge_weight);
 
-	vec2 ca_vec = normalize(dir + motion_bias * 0.35 + vec2(0.0001)) * total_ca;
+	float glitch_band = sin(TIME * 32.0 + floor(uv.y * 54.0) * 2.1);
+	float glitch_x = (crit_hp * hb_double * 0.0085 + death_burst * 0.022) * step(0.72, abs(glitch_band)) * sign(glitch_band);
+	vec2 ca_vec = normalize(dir + motion_bias * 0.35 + vec2(0.0001)) * total_ca + vec2(glitch_x, 0.0);
 
 	vec2 uv_r = clamp(warped_uv + ca_vec * 1.15, vec2(0.001), vec2(0.999));
 	vec2 uv_g = clamp(warped_uv + ca_vec * 0.15, vec2(0.001), vec2(0.999));
@@ -202,32 +214,43 @@ void fragment() {
 		col += wall_glow_col * wall_glow_amt;
 	}
 
-	float dmg_edge = pow(smoothstep(0.32, 1.05, dist), 1.85);
-	float vein_drive = clamp(max(low_hp_factor, damage_flash * 0.65), 0.0, 1.0);
+	float dmg_edge = pow(smoothstep(0.28, 1.04, dist), 1.65);
+	float vein_drive = clamp(max(low_hp_factor, max(damage_flash * 0.72, death_burst)), 0.0, 1.0);
 	if (vein_drive > 0.01) {
-		float hb_freq = mix(3.2, 7.6, vein_drive);
-		float hb_pulse = 0.52 + 0.48 * sin(TIME * hb_freq);
-		float veins = screen_edge_veins(uv, aspect, vein_drive, hb_pulse);
+		float veins = screen_edge_veins(uv, aspect, vein_drive, hb_double);
 		if (veins > 0.01) {
-			vec3 vein_dark = vec3(0.14, 0.01, 0.015);
-			vec3 vein_core = vec3(0.56, 0.04, 0.05) * (0.78 + 0.36 * hb_pulse);
-			vec3 vein_col = mix(vein_dark, vein_core, smoothstep(0.25, 0.85, veins));
-			float vein_alpha = clamp(veins * (0.35 + 0.58 * vein_drive) * (0.75 + 0.25 * hb_pulse), 0.0, 0.88);
+			vec3 vein_dark = vec3(0.12, 0.008, 0.012);
+			vec3 vein_core = vec3(0.68, 0.04, 0.05) * (0.78 + 0.52 * hb_double);
+			vec3 vein_col = mix(vein_dark, vein_core, smoothstep(0.22, 0.85, veins));
+			float vein_alpha = clamp(veins * (0.40 + 0.56 * vein_drive) * (0.76 + 0.34 * hb_double), 0.0, 0.92);
 			col = mix(col, vein_col, vein_alpha);
 		}
 	}
 	if (low_hp_factor > 0.005) {
-		float hb_freq = mix(3.4, 7.2, low_hp_factor);
-		float hb_pulse = 0.55 + 0.45 * sin(TIME * hb_freq);
 		float luma = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(col, vec3(luma), low_hp_factor * dmg_edge * 0.32);
-		float low_vig = low_hp_factor * (0.14 + 0.16 * hb_pulse) * dmg_edge;
-		col = mix(col, vec3(0.42, 0.03, 0.04), clamp(low_vig, 0.0, 0.36));
+		float red_keep = smoothstep(0.12, 0.38, col.r - max(col.g, col.b));
+		col = mix(col, vec3(luma * 0.92), low_hp_factor * dmg_edge * 0.55 * (1.0 - red_keep * 0.75));
+		float edge_pulse = low_hp_factor * (0.20 + 0.38 * hb_double + 0.22 * crit_hp * hb_double) * dmg_edge;
+		vec3 pulse_col = mix(vec3(0.32, 0.02, 0.025), vec3(0.78, 0.04, 0.05), hb_double * (0.45 + 0.55 * crit_hp));
+		col = mix(col, pulse_col, clamp(edge_pulse, 0.0, 0.68));
+		if (crit_hp > 0.02) {
+			vec2 psx_cell = floor(uv * vec2(480.0, 270.0));
+			float outer_rim = smoothstep(0.66 - 0.14 * hb_double, 1.08, dist);
+			float rim_dither = outer_rim * crit_hp * (0.35 + 0.65 * hb_double);
+			if (rim_dither > psx_bayer(psx_cell)) {
+				col = mix(col, vec3(0.56, 0.02, 0.03), 0.48 + 0.32 * hb_double);
+			}
+		}
 	}
 	if (damage_flash > 0.005) {
-		float hit_vig = damage_flash * 0.56 * dmg_edge;
-		col = mix(col, vec3(0.95, 0.08, 0.10), clamp(hit_vig, 0.0, 0.58));
+		float hit_vig = damage_flash * 0.58 * dmg_edge;
+		col = mix(col, vec3(0.95, 0.08, 0.10), clamp(hit_vig, 0.0, 0.62));
 		col += vec3(0.16, 0.01, 0.01) * damage_flash * (1.0 - dmg_edge) * 0.35;
+	}
+	if (death_burst > 0.005) {
+		float db_vig = clamp(death_burst * (0.14 + 0.48 * dmg_edge), 0.0, 0.64);
+		col = mix(col, vec3(0.42, 0.015, 0.02), db_vig);
+		col += vec3(0.28, 0.05, 0.03) * pow(death_burst, 2.8) * (1.0 - dmg_edge * 0.65);
 	}
 	if (heal_flash > 0.005) {
 		float heal_vig = heal_flash * 0.20 * pow(smoothstep(0.45, 1.08, dist), 2.1);

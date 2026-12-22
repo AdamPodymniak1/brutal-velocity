@@ -2,11 +2,7 @@ class_name Sprite25DAtlas
 extends RefCounted
 
 
-const ENEMY_MANIFEST_PATH := "res://assets/sprites/enemies/manifest.json"
-
-static var _enemy_tables: Dictionary = {}
 static var _tex_cache: Dictionary = {}
-static var _manifest_loaded: bool = false
 
 
 static func load_tex(path: String) -> Texture2D:
@@ -20,79 +16,32 @@ static func load_tex(path: String) -> Texture2D:
 	return t
 
 
-static func _ensure_manifest() -> void:
-	if _manifest_loaded:
-		return
-	_manifest_loaded = true
-	if not FileAccess.file_exists(ENEMY_MANIFEST_PATH):
-		return
-	var f := FileAccess.open(ENEMY_MANIFEST_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var txt := f.get_as_text()
-	f.close()
-	var parsed: Variant = JSON.parse_string(txt)
-	if not (parsed is Dictionary):
-		return
-	var manifest := parsed as Dictionary
-	for prefix in manifest.keys():
-		var p_str := String(prefix)
-		var table: Dictionary = {}
-		var files: Array = manifest[prefix]
-		for fn_v in files:
-			var fn := String(fn_v)
-			if fn.length() < 6:
-				continue
-			var rest := fn.substr(4)
-			var f1 := rest.substr(0, 1)
-			var r1 := int(rest.substr(1, 1))
-			var full_path := "res://assets/sprites/enemies/%s/%s.png" % [p_str, fn]
-			if not table.has(f1):
-				table[f1] = {}
-			var map1: Dictionary = table[f1]
-			map1[r1] = {"path": full_path, "flip": false}
-			if rest.length() >= 4:
-				var f2 := rest.substr(2, 1)
-				var r2 := int(rest.substr(3, 1))
-				if not table.has(f2):
-					table[f2] = {}
-				var map2: Dictionary = table[f2]
-				map2[r2] = {"path": full_path, "flip": true}
-		_enemy_tables[p_str] = table
-
-
-static func get_enemy_frame(prefix: String, frame_letter: String, angle_1_to_8: int) -> Dictionary:
-	_ensure_manifest()
-	if not _enemy_tables.has(prefix):
-		return {}
-	var table: Dictionary = _enemy_tables[prefix]
-	var letter := frame_letter.to_lower()
-	if not table.has(letter):
-		if table.has("a"):
-			letter = "a"
-		else:
-			return {}
-	var rmap: Dictionary = table[letter]
-	var entry: Dictionary = {}
-	if rmap.has(0):
-		entry = rmap[0]
-	elif rmap.has(angle_1_to_8):
-		entry = rmap[angle_1_to_8]
-	elif rmap.has(1):
-		entry = rmap[1]
-	else:
-		for rk in rmap.keys():
-			entry = rmap[rk]
-			break
-	if entry.is_empty():
-		return {}
-	var tex := load_tex(String(entry["path"]))
-	if tex == null:
-		return {}
-	return {"tex": tex, "flip": bool(entry["flip"])}
-
-
 static func get_abstract_enemy_textures(enemy_type: int) -> Dictionary:
+	if enemy_type == 6:
+		var mite_tex := get_projectile_tex("enemy_seeker")
+		return {
+			"idle_a": mite_tex,
+			"idle_b": mite_tex,
+			"attack": mite_tex,
+			"pain": mite_tex,
+			"death": mite_tex,
+		}
+	if enemy_type == 7:
+		return {
+			"idle_a": load_tex("res://assets/sprites/enemies/head/heada1.png"),
+			"idle_b": load_tex("res://assets/sprites/enemies/head/headb1.png"),
+			"attack": load_tex("res://assets/sprites/enemies/head/headc1.png"),
+			"pain": load_tex("res://assets/sprites/enemies/head/heade1.png"),
+			"death": load_tex("res://assets/sprites/enemies/head/headl0.png"),
+		}
+	if enemy_type == 8:
+		return {
+			"idle_a": load_tex("res://assets/sprites/enemies/skul/skula1.png"),
+			"idle_b": load_tex("res://assets/sprites/enemies/skul/skulb1.png"),
+			"attack": load_tex("res://assets/sprites/enemies/skul/skulc1.png"),
+			"pain": load_tex("res://assets/sprites/enemies/skul/skule1.png"),
+			"death": load_tex("res://assets/sprites/enemies/skul/skulk0.png"),
+		}
 	var slug := _abstract_enemy_slug(enemy_type)
 	var base := "res://assets/sprites/abstract_enemies/%d_%s/" % [enemy_type, slug]
 	return {

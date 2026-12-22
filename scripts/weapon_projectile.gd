@@ -295,7 +295,7 @@ func _check_enemy_hits() -> void:
 				_hit_enemies[eid] = true
 				var killed := e.take_damage(damage, global_position, velocity.normalized() * 11.0)
 				if _owner_player != null and is_instance_valid(_owner_player):
-					_owner_player.notify_enemy_hit(killed)
+					_owner_player.notify_enemy_hit(killed, e.is_minor_enemy())
 				if bounces_left <= 0:
 					queue_free()
 					return
@@ -306,7 +306,7 @@ func _check_enemy_hits() -> void:
 				_hit_enemies[eid] = true
 				var killed := e.take_damage(damage, global_position, velocity.normalized() * 16.0)
 				if _owner_player != null and is_instance_valid(_owner_player):
-					_owner_player.notify_enemy_hit(killed)
+					_owner_player.notify_enemy_hit(killed, e.is_minor_enemy())
 
 
 func _explode(pos: Vector3) -> void:
@@ -322,7 +322,7 @@ func _explode(pos: Vector3) -> void:
 			var kb := 18.0 if kind == ProjKind.ROCKET else 12.0
 			var killed := e.take_damage(damage * falloff, pos, dir * kb)
 			if _owner_player != null and is_instance_valid(_owner_player):
-				_owner_player.notify_enemy_hit(killed)
+				_owner_player.notify_enemy_hit(killed, e.is_minor_enemy())
 
 	if _owner_player != null and is_instance_valid(_owner_player):
 		_owner_player.notify_projectile_explosion(pos, blast_radius, self)

@@ -87,7 +87,7 @@ script = ExtResource("2_world")
 map_mode = "sandbox"
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 8)
 
 [node name="KineticAudio" type="Node" parent="."]
 script = ExtResource("6_audio")

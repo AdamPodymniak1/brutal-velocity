@@ -16,14 +16,14 @@ var _history_idx: int = -1
 var _map_mode: String = "all"
 
 const LOCATIONS: Array[Dictionary] = [
-	{"id": "sandbox_spawn", "label": "Sandbox: Spawn Plaza", "pos": Vector3(0.0, 1.3, 8.0), "yaw": 0.0, "course": false},
-	{"id": "sandbox_perks", "label": "Sandbox: Perk Gallery", "pos": Vector3(0.0, 1.3, 3.0), "yaw": 0.0, "course": false},
-	{"id": "sandbox_runway", "label": "Sandbox: Lane 1 Runway", "pos": Vector3(0.0, 1.3, -10.0), "yaw": 0.0, "course": false},
-	{"id": "sandbox_slide", "label": "Sandbox: Lane 2 Slide & Chute", "pos": Vector3(24.0, 1.3, -6.0), "yaw": 0.0, "course": false},
-	{"id": "sandbox_rails", "label": "Sandbox: Lane 3 Rails & Grapple", "pos": Vector3(54.0, 1.3, -6.0), "yaw": 0.0, "course": false},
-	{"id": "sandbox_wallcap", "label": "Sandbox: Lane 4 Wall-Run Cap", "pos": Vector3(-24.0, 1.3, -6.0), "yaw": 0.0, "course": false},
-	{"id": "sandbox_wallkick", "label": "Sandbox: Lane 5 Wall-Kick Corridor", "pos": Vector3(-50.0, 1.3, -6.0), "yaw": 0.0, "course": false},
-	{"id": "c1_start", "label": "Course 1: Start Room", "pos": Vector3(-260.0, 1.3, -106.0), "yaw": 0.0, "course": true},
+	{"id": "sandbox_spawn", "label": "Sandbox: Spawn Plaza", "pos": Vector3(0.0, 0.02, 8.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_perks", "label": "Sandbox: Perk Gallery", "pos": Vector3(0.0, 0.02, 3.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_runway", "label": "Sandbox: Lane 1 Runway", "pos": Vector3(0.0, 0.02, -10.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_slide", "label": "Sandbox: Lane 2 Slide & Chute", "pos": Vector3(24.0, 0.02, -6.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_rails", "label": "Sandbox: Lane 3 Rails & Grapple", "pos": Vector3(54.0, 0.02, -6.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_wallcap", "label": "Sandbox: Lane 4 Wall-Run Cap", "pos": Vector3(-24.0, 0.02, -6.0), "yaw": 0.0, "course": false},
+	{"id": "sandbox_wallkick", "label": "Sandbox: Lane 5 Wall-Kick Corridor", "pos": Vector3(-50.0, 0.02, -6.0), "yaw": 0.0, "course": false},
+	{"id": "c1_start", "label": "Course 1: Start Room", "pos": Vector3(-260.0, 0.02, -106.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch2_dam", "label": "Course 1 Ch 2: Under-Dam Dive", "pos": Vector3(-260.0, -17.5, -366.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch2_ricochet", "label": "Course 1 Ch 2: Pinball Ricochet", "pos": Vector3(-304.0, -27.2, -472.0), "yaw": 90.0, "course": true},
 	{"id": "c1_ch3_rails", "label": "Course 1 Ch 3: Broken Railways", "pos": Vector3(-422.0, -28.2, -506.0), "yaw": 0.0, "course": true},
@@ -38,7 +38,7 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "c1_ch11_tower", "label": "Course 1 Ch 11: Vertical Slam-Tower", "pos": Vector3(-608.0, -124.7, -2324.0), "yaw": 0.0, "course": true},
 	{"id": "c1_ch12_slalom", "label": "Course 1 Ch 12: Rail-Slalom Skyway", "pos": Vector3(-502.0, -133.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
 	{"id": "c1_finish", "label": "Course 1: Finish Monument", "pos": Vector3(-154.0, -123.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
-	{"id": "c2_start", "label": "Course 2: Start Room (Overclock Citadel)", "pos": Vector3(260.0, 1.3, -106.0), "yaw": 0.0, "course": true, "cid": 2},
+	{"id": "c2_start", "label": "Course 2: Start Room (Overclock Citadel)", "pos": Vector3(260.0, 0.02, -106.0), "yaw": 0.0, "course": true, "cid": 2},
 	{"id": "c2_ch2_helix", "label": "Course 2 Ch 2: Helix Rail & Side-Dash", "pos": Vector3(260.0, -25.2, -370.0), "yaw": 0.0, "course": true, "cid": 2},
 	{"id": "c2_ch3_cascade", "label": "Course 2 Ch 3: Aerial Bounce Cascade", "pos": Vector3(304.0, -36.2, -568.0), "yaw": -90.0, "course": true, "cid": 2},
 	{"id": "c2_ch4_meteor", "label": "Course 2 Ch 4: Open-Air Meteor Anvil", "pos": Vector3(446.0, -37.7, -606.0), "yaw": 0.0, "course": true, "cid": 2},
@@ -52,7 +52,7 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "c2_cp3_recoil", "label": "Course 2: CP 3 / Ch 12 Recoil Canyon", "pos": Vector3(140.0, -54.7, -2045.0), "yaw": 0.0, "course": true, "cid": 2},
 	{"id": "c2_ch13_finale", "label": "Course 2 Ch 13: Grand Quantum Gauntlet", "pos": Vector3(184.0, -58.7, -2434.0), "yaw": -90.0, "course": true, "cid": 2},
 	{"id": "c2_finish", "label": "Course 2: Grand Finish Monument", "pos": Vector3(266.0, -47.7, -2608.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c3_start", "label": "Course 3: Start Room (Killbox Corridor)", "pos": Vector3(780.0, 1.3, -106.0), "yaw": 0.0, "course": true, "cid": 3},
+	{"id": "c3_start", "label": "Course 3: Start Room (Killbox Corridor)", "pos": Vector3(780.0, 0.02, -106.0), "yaw": 0.0, "course": true, "cid": 3},
 	{"id": "c3_arena1", "label": "Course 3: Arena 1 (Suspended Orbital)", "pos": Vector3(780.0, -17.7, -323.0), "yaw": 0.0, "course": true, "cid": 3},
 	{"id": "c3_cp1_track2", "label": "Course 3: CP 1 / Track 2 (Hyper-Rail Canyon)", "pos": Vector3(780.0, -26.7, -474.0), "yaw": 0.0, "course": true, "cid": 3},
 	{"id": "c3_cp2_arena2", "label": "Course 3: CP 2 / Arena 2 (Shattered Helix)", "pos": Vector3(780.0, -32.7, -1036.0), "yaw": 0.0, "course": true, "cid": 3},
@@ -79,12 +79,15 @@ const UNLOCK_ENTRIES: Array[Dictionary] = [
 ]
 
 const ENEMY_ENTRIES: Array[Dictionary] = [
-	{"id": "striker", "type": 0, "label": "Striker (Signal Wraith)", "color": Color(0.92, 0.42, 0.24)},
-	{"id": "sniper", "type": 1, "label": "Rail Sniper (Monolith Eye)", "color": Color(0.90, 0.72, 0.30)},
-	{"id": "sweeper", "type": 2, "label": "Sweeper (Geometric Seraph)", "color": Color(0.76, 0.46, 0.92)},
-	{"id": "rusher", "type": 3, "label": "Rusher (Rebar Horror)", "color": Color(0.94, 0.24, 0.26)},
-	{"id": "bombardier", "type": 4, "label": "Bombardier (Furnace Bell)", "color": Color(0.50, 0.86, 0.34)},
-	{"id": "interceptor", "type": 5, "label": "Interceptor (Phase Prism)", "color": Color(0.32, 0.84, 0.92)},
+	{"id": "wraith", "type": 0, "label": "Shock Wraith (Skirmisher)", "color": Color(0.92, 0.42, 0.24)},
+	{"id": "laser", "type": 1, "label": "Laser Monolith (Sweeping Beam)", "color": Color(0.96, 0.74, 0.26)},
+	{"id": "hive", "type": 2, "label": "Swarm Hive (Mite Spawner)", "color": Color(0.76, 0.42, 0.94)},
+	{"id": "bomb", "type": 3, "label": "Seeker Bomb (Tracking Exploder)", "color": Color(0.96, 0.24, 0.20)},
+	{"id": "pylon", "type": 4, "label": "Aegis Pylon (Shield Relay)", "color": Color(0.28, 0.90, 0.98)},
+	{"id": "stalker", "type": 5, "label": "Phase Stalker (Blink Flanker)", "color": Color(0.36, 0.78, 0.92)},
+	{"id": "mite", "type": 6, "label": "Swarm Mite (1-Tap Chaser)", "color": Color(0.86, 0.36, 1.0)},
+	{"id": "orb", "type": 7, "label": "Hollow Orb (Bullet-Hell Fodder)", "color": Color(0.92, 0.72, 0.26)},
+	{"id": "skull", "type": 8, "label": "Cinder Skull (Cross-Salvo Fodder)", "color": Color(0.94, 0.44, 0.26)},
 ]
 
 
@@ -151,6 +154,7 @@ func _build_ui() -> void:
 		["UI Mode", "ui"],
 		["Unlocks", "unlocks"],
 		["Clear Perks", "clear_perks"],
+		["Clear Times", "clear_times"],
 		["Help", "help"],
 		["Clear Log", "clear"],
 	]:
@@ -341,6 +345,13 @@ func _try_autocomplete() -> void:
 				_cmd_input.text = "ui " + opt
 				_cmd_input.caret_column = _cmd_input.text.length()
 				return
+	elif raw.begins_with("clear_times "):
+		var q := raw.substr(12).strip_edges()
+		for opt: String in ["1", "2", "3", "all"]:
+			if q.is_empty() or opt.begins_with(q):
+				_cmd_input.text = "clear_times " + opt
+				_cmd_input.caret_column = _cmd_input.text.length()
+				return
 	elif raw.begins_with("unlock ") or raw.begins_with("lock "):
 		var verb := "unlock " if raw.begins_with("unlock ") else "lock "
 		var q := raw.substr(verb.length()).strip_edges()
@@ -373,6 +384,13 @@ func _refresh_chips(text: String) -> void:
 		var nc_on := _player.noclip_mode if _player != null else false
 		_add_chip("GOD MODE: " + ("ON" if g_on else "OFF"), "god", Color(0.24, 1.0, 0.65) if g_on else Color(1.0, 0.82, 0.32))
 		_add_chip("NOCLIP: " + ("ON" if nc_on else "OFF"), "noclip", Color(0.24, 0.94, 1.0) if nc_on else Color(1.0, 0.82, 0.32))
+		return
+
+	if lower.begins_with("clear_times") or lower.begins_with("clear_records"):
+		_add_chip("CLEAR COURSE 1", "clear_times 1", Color(1.0, 0.44, 0.34))
+		_add_chip("CLEAR COURSE 2", "clear_times 2", Color(1.0, 0.44, 0.34))
+		_add_chip("CLEAR COURSE 3", "clear_times 3", Color(1.0, 0.44, 0.34))
+		_add_chip("CLEAR ALL TIMES & GHOSTS", "clear_times all", Color(1.0, 0.26, 0.22))
 		return
 
 	if lower.begins_with("ui"):
@@ -478,9 +496,12 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
 			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
 			_log_line("  [color=#ffd152]ui <minimal|classic|toggle>[/color] — switch between brutalist minimal HUD and classic HUD")
+			_log_line("  [color=#ffd152]clear_times [1|2|3|all][/color] — clear saved best course times and ghost players")
 			_log_line("  [color=#ffd152]clear_perks[/color] — clear held perks   |   [color=#ffd152]clear[/color] — clear console log")
 		"clear":
 			_output.clear()
+		"clear_times", "clear_records", "reset_times":
+			_handle_clear_times(arg)
 		"clear_perks":
 			if _player != null:
 				_player.clear_perks()
@@ -506,6 +527,31 @@ func _execute_command(raw_cmd: String) -> void:
 			_handle_unlock_toggle(arg, false)
 		_:
 			_log_line("[color=#ff5a36]Unknown command:[/color] '%s'. Type [color=#ffd152]help[/color]." % cmd)
+
+
+func _handle_clear_times(arg: String) -> void:
+	if arg.is_empty():
+		_log_line("[color=#3cd8ff]Best Course Times & Ghosts:[/color]")
+		for cid: int in [1, 2, 3]:
+			var bt := GameSettings.get_best_time(cid)
+			var g_tag := " [GHOST]" if GameSettings.has_ghost_run(cid) else ""
+			_log_line("  Course %d: [color=#ffd152]%s[/color]%s" % [cid, GameSettings.format_time(bt), g_tag])
+		_log_line("  Use [color=#ffd152]clear_times 1|2|3|all[/color] or click a button below.")
+		_refresh_chips("clear_times")
+		return
+	if arg == "all":
+		GameSettings.clear_all_course_records()
+		_log_line("[color=#66ff99]Cleared all best course times and ghost players.[/color]")
+		_refresh_chips("clear_times")
+		return
+	if arg.is_valid_int():
+		var cid := int(arg)
+		if cid >= 1 and cid <= 3:
+			GameSettings.clear_course_record(cid)
+			_log_line("[color=#66ff99]Cleared Course %d best time and ghost player.[/color]" % cid)
+			_refresh_chips("clear_times")
+			return
+	_log_line("[color=#ff5a36]Invalid target:[/color] '%s'. Use [color=#ffd152]clear_times 1[/color], [color=#ffd152]2[/color], [color=#ffd152]3[/color], or [color=#ffd152]all[/color]." % arg)
 
 
 func _handle_ui_mode(arg: String) -> void:

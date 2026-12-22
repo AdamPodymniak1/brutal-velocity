@@ -1,0 +1,7 @@
+Built-in Creative Commons Post-Punk / Darkwave Cassette Tracks:
+1. Gosprom - Mehanica (CC BY-NC-ND 3.0) - https://archive.org/details/ca464_g
+2. Gosprom - Molchanie (CC BY-NC-ND 3.0) - https://archive.org/details/ca464_g
+3. all:my:faults - Gesenktes Haupt (CC BY-NC-SA 2.0 DE) - https://archive.org/details/afm004_allmyfaults_neonoir
+4. intouch - Heaven In Your Mouth (CC BY-NC-SA 4.0) - https://archive.org/details/SCL129
+
+Drop your own .ogg, .mp3, or .wav files in this folder (or user://cassette_tracks/) to add custom tracks.

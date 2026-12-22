@@ -18,6 +18,7 @@ var _sfx_2d_pool: Array[AudioStreamPlayer] = []
 var _sfx_2d_idx: int = 0
 var _sfx_3d_pool: Array[AudioStreamPlayer3D] = []
 var _sfx_3d_idx: int = 0
+var _death_sfx_player: AudioStreamPlayer
 var _streams: Dictionary = {}
 
 var _amb_player: AudioStreamPlayer
@@ -296,6 +297,14 @@ func _load_audio_library() -> void:
 		"enemy_shot_burst": "res://assets/audio/world/enemy_shot_burst.ogg",
 		"enemy_shot_heavy": "res://assets/audio/world/enemy_shot_heavy.ogg",
 		"player_hit_thud": "res://assets/audio/world/player_hit_thud.ogg",
+		"hit_laser_sear": "res://assets/audio/world/hit_laser_sear.ogg",
+		"hit_blast_concuss": "res://assets/audio/world/hit_blast_concuss.ogg",
+		"hit_bite_slash": "res://assets/audio/world/hit_bite_slash.ogg",
+		"hit_shockwave_ring": "res://assets/audio/world/hit_shockwave_ring.ogg",
+		"hit_projectile_crack": "res://assets/audio/world/hit_projectile_crack.ogg",
+		"hit_void_crush": "res://assets/audio/world/hit_void_crush.ogg",
+		"death_flatline": "res://assets/audio/world/death_flatline.ogg",
+		"death_meaty_burst": "res://assets/audio/world/death_meaty_burst.ogg",
 		"gate_slam_shut": "res://assets/audio/world/gate_slam_shut.ogg",
 		"title_baaam": "res://assets/audio/world/title_baaam.ogg",
 	}
@@ -328,6 +337,15 @@ func _setup_pools() -> void:
 		sp.bus = BUS_FOLEY
 		add_child(sp)
 		_sfx_2d_pool.append(sp)
+
+	_death_sfx_player = AudioStreamPlayer.new()
+	_death_sfx_player.bus = &"Master"
+	_death_sfx_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	if _streams.has("death_meaty_burst"):
+		_death_sfx_player.stream = _streams["death_meaty_burst"] as AudioStream
+	elif _streams.has("death_flatline"):
+		_death_sfx_player.stream = _streams["death_flatline"] as AudioStream
+	add_child(_death_sfx_player)
 
 	for i in range(28):
 		var sp3 := AudioStreamPlayer3D.new()
@@ -417,6 +435,16 @@ static func play_gate_slam(world_pos: Vector3) -> void:
 static func play_title_baaam() -> void:
 	if instance != null and is_instance_valid(instance):
 		instance.play_2d("title_baaam", 1.5, 1.0, 0.01, &"Master")
+
+
+static func play_death_cue() -> void:
+	if instance == null or not is_instance_valid(instance) or instance._muted:
+		return
+	if instance._death_sfx_player != null and instance._death_sfx_player.stream != null:
+		instance._death_sfx_player.stop()
+		instance._death_sfx_player.volume_db = 2.4
+		instance._death_sfx_player.pitch_scale = randf_range(0.95, 1.05)
+		instance._death_sfx_player.play()
 
 
 static func set_pause_muffle(paused: bool) -> void:
@@ -509,11 +537,33 @@ func _on_player_damaged(amount: float, from_pos: Vector3) -> void:
 	if _muted or _player == null:
 		return
 	var sev := clampf(amount / 32.0, 0.45, 1.0)
-	_dmg_muffle = clampf(maxf(_dmg_muffle, 0.55 + sev * 0.45), 0.0, 1.0)
+	var src := _player.last_hit_source
 	var hit_dir := from_pos - _player.global_position
 	var hit_pos := _player.global_position + (hit_dir.normalized() * 1.4 if hit_dir.length_squared() > 0.05 else Vector3.ZERO)
-	play_3d("player_hit_thud", hit_pos, -1.5 + sev * 3.5, lerpf(1.04, 0.80, sev), 0.05, 8.0, 40.0, BUS_FOLEY)
-	play_3d(_pick(["armor_hit_01", "armor_hit_02"]), hit_pos, -9.0 + sev * 3.0, 0.68, 0.08, 8.0, 40.0, BUS_WORLD)
+
+	if src.contains("LASER"):
+		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.45 + sev * 0.35), 0.0, 1.0)
+		play_3d("hit_laser_sear", hit_pos, 1.5 + sev * 2.5, randf_range(0.96, 1.06), 0.03, 10.0, 48.0, BUS_FOLEY)
+		play_2d("hit_laser_sear", -2.5 + sev * 2.0, randf_range(0.98, 1.05), 0.02, BUS_FOLEY)
+	elif src.contains("BLAST") or src.contains("MORTAR"):
+		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.78 + sev * 0.22), 0.0, 1.0)
+		play_3d("hit_blast_concuss", hit_pos, 2.0 + sev * 2.5, lerpf(1.02, 0.88, sev), 0.03, 12.0, 55.0, BUS_FOLEY)
+		play_2d("hit_blast_concuss", -1.5 + sev * 2.0, 0.95, 0.02, BUS_FOLEY)
+	elif src.contains("MITE") or src.contains("STALKER") or src.contains("DASH"):
+		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.35 + sev * 0.28), 0.0, 1.0)
+		play_3d("hit_bite_slash", hit_pos, 1.0 + sev * 2.5, randf_range(0.95, 1.15), 0.05, 8.0, 40.0, BUS_FOLEY)
+		play_2d("hit_bite_slash", -3.0 + sev * 1.5, randf_range(0.98, 1.12), 0.04, BUS_FOLEY)
+	elif src.contains("SHOCKWAVE") or src.contains("RING"):
+		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.62 + sev * 0.30), 0.0, 1.0)
+		play_3d("hit_shockwave_ring", hit_pos, 1.5 + sev * 2.5, 0.96, 0.04, 12.0, 50.0, BUS_FOLEY)
+		play_2d("hit_shockwave_ring", -2.5 + sev * 2.0, 0.94, 0.03, BUS_FOLEY)
+	elif src.contains("VOID"):
+		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.60), 0.0, 1.0)
+		play_2d("hit_void_crush", 0.5, 0.96, 0.04, BUS_WORLD)
+	else:
+		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.42 + sev * 0.35), 0.0, 1.0)
+		play_3d("hit_projectile_crack", hit_pos, 1.0 + sev * 2.8, lerpf(1.08, 0.88, sev), 0.05, 9.0, 44.0, BUS_FOLEY)
+		play_2d("hit_projectile_crack", -4.0 + sev * 2.0, lerpf(1.06, 0.90, sev), 0.04, BUS_FOLEY)
 
 
 func _on_footstep(intensity: float, is_wall: bool) -> void:
@@ -602,7 +652,8 @@ func _on_kinetic_event(label: String, _bonus: float, intensity: float, world_pos
 		if intensity >= 0.45:
 			play_2d(_pick(["land_heavy_01", "land_heavy_02"]), -10.5 + intensity * 3.5, spd_pitch * 0.92, 0.06, BUS_FOLEY)
 	elif label.contains("VOID UPDRAFT"):
-		play_2d("pneumatic_boost", -2.5, 0.58, 0.04, BUS_WORLD)
+		play_2d("hit_void_crush", 0.5, 0.96, 0.04, BUS_WORLD)
+		play_2d("pneumatic_boost", -4.0, 0.58, 0.04, BUS_WORLD)
 	elif label.contains("HOSTILE ELIMINATED"):
 		play_3d(_pick(["enemy_collapse_01", "enemy_collapse_02", "enemy_collapse_03"]), ev_pos, -1.5, 0.92, 0.08, 22.0, 160.0, BUS_WORLD)
 

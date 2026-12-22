@@ -12,6 +12,7 @@ var _shock_progress: float = 1.0
 var _shock_strength: float = 0.0
 var _aberration_spike: float = 0.0
 var _low_hp_smooth: float = 0.0
+var _death_burst: float = 0.0
 var _motion_bias: Vector2 = Vector2.ZERO
 
 
@@ -25,6 +26,14 @@ func _ready() -> void:
 	if _player != null:
 		_player.shockwave_triggered.connect(_on_shockwave_triggered)
 		_player.player_damaged.connect(_on_player_damaged)
+		_player.player_died.connect(_on_player_died)
+
+
+func _on_player_died(_cause: String, _dmg: float) -> void:
+	_death_burst = 1.0
+	_shock_progress = 0.0
+	_shock_strength = 1.0
+	_aberration_spike = 1.2
 
 
 func _on_player_damaged(amount: float, _from_pos: Vector3) -> void:
@@ -44,6 +53,10 @@ func _process(delta: float) -> void:
 	if _shock_progress < 1.0:
 		_shock_progress = min(1.0, _shock_progress + delta / 0.38)
 	_aberration_spike = max(0.0, _aberration_spike - delta * 2.8)
+	if _death_burst > 0.0:
+		_death_burst = maxf(0.0, _death_burst - delta * 1.45)
+	if not _player.is_dead and _player.player_hp >= _player.player_max_hp - 0.5:
+		_death_burst = 0.0
 
 	var ref_basis := _player.camera.global_basis if _player.camera != null else _player.global_basis
 	var local_v := ref_basis.inverse() * _player.velocity
@@ -61,8 +74,8 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter(&"wall_side", _player.wall_side)
 	_mat.set_shader_parameter(&"wall_cap_drag", _player.wall_cap_drag)
 	_mat.set_shader_parameter(&"motion_bias", _motion_bias)
-	var target_low_hp := smoothstep(72.0, 14.0, _player.player_hp)
-	_low_hp_smooth = lerpf(_low_hp_smooth, target_low_hp, clampf(7.0 * delta, 0.0, 1.0))
+	var target_low_hp := smoothstep(68.0, 12.0, _player.player_hp)
+	_low_hp_smooth = lerpf(_low_hp_smooth, target_low_hp, clampf(8.5 * delta, 0.0, 1.0))
 
 	_mat.set_shader_parameter(&"shockwave_progress", _shock_progress)
 	_mat.set_shader_parameter(&"shockwave_strength", _shock_strength)
@@ -71,3 +84,4 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter(&"damage_flash", _player.damage_flash)
 	_mat.set_shader_parameter(&"heal_flash", _player.heal_flash)
 	_mat.set_shader_parameter(&"low_hp_factor", _low_hp_smooth)
+	_mat.set_shader_parameter(&"death_burst", _death_burst)

@@ -4,10 +4,14 @@ extends CanvasLayer
 
 const PAUSE_SHADER: Shader = preload("res://shaders/pause_blur.gdshader")
 const SETTINGS_SCRIPT: Script = preload("res://scripts/settings_panel.gd")
+const DEATH_SCREEN_SCRIPT: Script = preload("res://scripts/death_screen.gd")
+const CASSETTE_SCRIPT: Script = preload("res://scripts/cassette_player.gd")
 
 @export var player_path: NodePath
 
 var _player: PlayerController
+var _death_screen: DeathScreen
+var _cassette_player: CassettePlayer
 var _is_paused: bool = false
 var _pause_blend: float = 0.0
 var _backdrop: ColorRect
@@ -31,6 +35,12 @@ func _ready() -> void:
 	_backdrop.visible = false
 	_menu_root.visible = false
 	_settings_panel.visible = false
+	_death_screen = DEATH_SCREEN_SCRIPT.new() as DeathScreen
+	add_child(_death_screen)
+	_death_screen.bind_player(_player)
+	_cassette_player = CASSETTE_SCRIPT.new() as CassettePlayer
+	add_child(_cassette_player)
+	_cassette_player.bind_player(_player)
 
 
 func _exit_tree() -> void:
@@ -142,6 +152,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not ke.pressed or ke.echo or ke.keycode != KEY_ESCAPE:
 		return
 	if _player != null and _player.console_open:
+		return
+	if _death_screen != null and _death_screen.is_open():
+		return
+	if _cassette_player != null and _cassette_player.is_open():
+		_cassette_player.set_open(false)
+		get_viewport().set_input_as_handled()
 		return
 	if not _is_paused and _player != null and (_player.reload_active or _player.dash_slowmo_active):
 		return

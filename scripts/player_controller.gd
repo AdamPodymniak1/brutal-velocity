@@ -18,6 +18,7 @@ signal perk_used(perk_type: int, perk_name: String, perk_color: Color)
 signal perk_switched(active_index: int, perk_type: int)
 signal weapon_sfx_requested(sfx_key: String, vol_db: float, pitch_base: float, sub_thump: float)
 signal player_damaged(amount: float, from_pos: Vector3)
+signal player_died(cause_source: String, final_damage: float)
 signal arena_cleared(gate_pos: Vector3)
 
 enum MoveState {
@@ -136,6 +137,7 @@ enum PerkType {
 @export var grapple_reel_speed: float = 14.0
 @export var grapple_swing_target_speed: float = 15.0
 @export var grapple_swing_max_speed: float = 26.5
+@export var grapple_max_duration: float = 2.65
 @export var grapple_tether_steer_accel: float = 11.5
 @export var grapple_ricochet_bonus: float = 1.45
 
@@ -161,6 +163,7 @@ var slam_factor: float = 0.0
 var rail_factor: float = 0.0
 var grapple_mode: GrappleMode = GrappleMode.NONE
 var grapple_point: Vector3 = Vector3.ZERO
+var grapple_time_ratio: float = 0.0
 var grapple_target_pos: Vector3 = Vector3.ZERO
 var grapple_target_in_range: bool = false
 var grapple_using_assist: bool = false
@@ -173,17 +176,18 @@ var max_bounce_chain: int = 0
 var peak_speed: float = 0.0
 var speed_history: PackedFloat32Array = PackedFloat32Array()
 
-var sandbox_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.5, 0.0))
-var course_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(-260.0, 1.5, -112.0))
-var course_2_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(260.0, 1.5, -112.0))
-var course_3_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(780.0, 1.5, -112.0))
-var active_respawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.5, 0.0))
+var sandbox_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0))
+var course_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(-260.0, 0.02, -112.0))
+var course_2_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(260.0, 0.02, -112.0))
+var course_3_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(780.0, 0.02, -112.0))
+var active_respawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0))
 var current_zone: String = "PROVING GROUNDS"
 var active_course_id: int = 1
 var course_active: bool = false
 var course_timer: float = 0.0
 var course_best_time: float = -1.0
 var course_best_times: Dictionary = {1: -1.0, 2: -1.0, 3: -1.0}
+var last_finish_unlocked_cassette: bool = false
 var current_checkpoint: int = -1
 var total_checkpoints: int = 1
 var course_peak_speed: float = 0.0
@@ -195,6 +199,7 @@ var _ghost_sample_accum: float = 0.0
 var perks: Array[Dictionary] = []
 var active_perk_index: int = 0
 var console_open: bool = false
+var cassette_open: bool = false
 var god_mode: bool = false
 var noclip_mode: bool = false
 var _saved_collision_layer: int = 2
@@ -214,6 +219,15 @@ var damage_flash: float = 0.0
 var heal_flash: float = 0.0
 var hp_hud_alpha: float = 0.0
 var damage_indicators: Array[Dictionary] = []
+var last_hit_source: String = ""
+var last_hit_amount: float = 0.0
+var last_hit_timer: float = 0.0
+var death_cause_text: String = ""
+var death_cause_timer: float = 0.0
+var is_dead: bool = false
+var _death_cam_t: float = 0.0
+var _death_roll_dir: float = 1.0
+var _death_push_vel: Vector3 = Vector3.ZERO
 var air_jumps_left: int = 1
 var grapple_unlocked: bool = true
 var double_jump_unlocked: bool = true
@@ -328,6 +342,7 @@ var _grapple_rope_len: float = 0.0
 var _grapple_entry_speed: float = 0.0
 var _grapple_ricochet_cd: float = 0.0
 var _grapple_time: float = 0.0
+var _grapple_snap_cooldown: float = 0.0
 var _locked_anchor: Node3D = null
 var _grapple_root: Node3D
 var _grapple_beam: MeshInstance3D
@@ -398,8 +413,40 @@ func _ready() -> void:
 	_setup_psx_camera_pass()
 	_load_permanent_unlocks()
 	mouse_sensitivity = GameSettings.mouse_sensitivity
+	if not GameSettings.records_changed.is_connected(sync_course_records):
+		GameSettings.records_changed.connect(sync_course_records)
+	sync_course_records()
+
+
+func sync_course_records() -> void:
 	for cid: int in [1, 2, 3]:
 		course_best_times[cid] = GameSettings.get_best_time(cid)
+	if active_course_id >= 1 and active_course_id <= 3:
+		course_best_time = GameSettings.get_best_time(active_course_id)
+	else:
+		course_best_time = -1.0
+
+
+func set_grounded_spawn() -> void:
+	velocity = Vector3.ZERO
+	_was_on_floor = true
+	_peak_fall_speed = 0.0
+	_cam_land_dip = 0.0
+	_cam_land_vel = 0.0
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	if space != null:
+		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.8, 0.0), global_position + Vector3(0.0, -3.5, 0.0), 1)
+		q.collide_with_areas = false
+		q.collide_with_bodies = true
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var hp: Vector3 = hit["position"]
+			global_position.y = hp.y
+			active_respawn.origin.y = hp.y
+	velocity.y = -0.5
+	move_and_slide()
+	velocity = Vector3.ZERO
+	_was_on_floor = is_on_floor()
 
 
 func _load_permanent_unlocks() -> void:
@@ -439,6 +486,11 @@ func set_ability_unlocked(ability_id: String, unlocked: bool) -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	for item in _fx_particles:
+		var pn := item["node"] as Node3D
+		if pn != null and is_instance_valid(pn):
+			pn.queue_free()
+	_fx_particles.clear()
 	_clear_conjured_slabs()
 	_clear_fx_rings()
 	_clear_tracers()
@@ -618,7 +670,7 @@ func _spawn_fx_spark_burst(world_pos: Vector3, col: Color, count: int, speed_bas
 	var bm := BoxMesh.new()
 	bm.size = Vector3(size_v, size_v, size_v * 2.2)
 	for i in range(count):
-		if _fx_particles.size() >= 64:
+		if _fx_particles.size() >= 120:
 			var old: Dictionary = _fx_particles.pop_front()
 			var old_n := old["node"] as Node3D
 			if is_instance_valid(old_n):
@@ -970,6 +1022,8 @@ func _update_fx_particles(delta: float) -> void:
 
 
 func _update_cinematic_time_scale() -> void:
+	if is_dead:
+		return
 	if dash_slowmo_active:
 		return
 	var now_ms := Time.get_ticks_msec()
@@ -1014,7 +1068,7 @@ func _spawn_arena_clear_fx(gate_pos: Vector3 = Vector3.ZERO) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if console_open:
+	if console_open or cassette_open or is_dead:
 		return
 	if reload_active:
 		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -1105,12 +1159,25 @@ func _look_surf_fwd() -> Vector3:
 
 
 func _physics_process(delta: float) -> void:
-	if console_open:
+	if console_open or cassette_open:
 		if dash_slowmo_active:
 			_cancel_side_dash_slowmo()
 		_hitstop_end_ms = 0
 		_clear_slowmo_dur_ms = 0
 		Engine.time_scale = 1.0
+		if cassette_open:
+			velocity.x = move_toward(velocity.x, 0.0, 32.0 * delta)
+			velocity.z = move_toward(velocity.z, 0.0, 32.0 * delta)
+			if not is_on_floor():
+				velocity.y -= gravity * delta
+			move_and_slide()
+			horiz_speed = Vector2(velocity.x, velocity.z).length()
+			if _weapon_rig != null:
+				_weapon_rig.visible = false
+			if _weapon_25d_sprite != null:
+				_weapon_25d_sprite.visible = false
+			if _weapon_25d_flash != null:
+				_weapon_25d_flash.visible = false
 		return
 
 	_update_cinematic_time_scale()
@@ -1160,6 +1227,10 @@ func _physics_process(delta: float) -> void:
 		di -= 1
 	if hitmarker_timer > 0.0:
 		hitmarker_timer = maxf(0.0, hitmarker_timer - delta)
+	if last_hit_timer > 0.0:
+		last_hit_timer = maxf(0.0, last_hit_timer - delta)
+	if death_cause_timer > 0.0:
+		death_cause_timer = maxf(0.0, death_cause_timer - delta)
 	var in_combat_now := _is_in_active_combat()
 	if _hp_regen_delay > 0.0:
 		_hp_regen_delay = maxf(0.0, _hp_regen_delay - delta)
@@ -1185,9 +1256,31 @@ func _physics_process(delta: float) -> void:
 	_update_fx_particles(delta)
 	_update_kinetic_particles()
 	_update_tracers(delta)
+
+	if is_dead:
+		var real_dt := delta / maxf(Engine.time_scale, 0.05)
+		_death_cam_t += real_dt
+		if _weapon_rig != null:
+			_weapon_rig.visible = false
+		_shake_trauma = maxf(0.0, _shake_trauma - real_dt * 1.65)
+		var d_prog := clampf(_death_cam_t / 0.48, 0.0, 1.0)
+		var ease_d := 1.0 - pow(1.0 - d_prog, 3.0)
+		var drop_y := lerpf(stand_eye_height, 0.36, ease_d)
+		var sh_mag := _shake_trauma * _shake_trauma * 0.055
+		var sh_v := Vector3(randf_range(-sh_mag, sh_mag), randf_range(-sh_mag, sh_mag), 0.0)
+		head.position = Vector3(0.0, drop_y, 0.0) + sh_v
+		var d_roll := _death_roll_dir * deg_to_rad(42.0) * ease_d
+		var d_pitch := clampf(_pitch + deg_to_rad(22.0) * ease_d, deg_to_rad(-82.0), deg_to_rad(82.0))
+		camera.rotation = Vector3(d_pitch, 0.0, d_roll)
+		camera.fov = lerpf(camera.fov, 114.0, clampf(8.0 * real_dt, 0.0, 1.0))
+		velocity = _death_push_vel * maxf(0.0, 1.0 - d_prog * 1.1)
+		velocity.y -= 14.0 * delta
+		move_and_slide()
+		return
+
 	_update_gun_aim_assist()
 
-	if course_active:
+	if course_active and not is_dead and not get_tree().paused:
 		course_timer += delta
 		_ghost_sample_accum += delta
 		if _ghost_sample_accum >= 0.04:
@@ -1205,6 +1298,10 @@ func _physics_process(delta: float) -> void:
 		_update_telemetry_and_visuals(delta)
 		return
 
+	if _grapple_snap_cooldown > 0.0:
+		_grapple_snap_cooldown = maxf(0.0, _grapple_snap_cooldown - delta)
+		if is_on_floor():
+			_grapple_snap_cooldown = 0.0
 	if _slide_boost_cd > 0.0:
 		_slide_boost_cd = max(0.0, _slide_boost_cd - move_dt)
 	if _wall_regrab_timer > 0.0:
@@ -2280,6 +2377,8 @@ func _update_grapple_targeting_and_input() -> void:
 	if _mouse_capture_cooldown <= 0.0 and Input.is_action_just_pressed("grapple_tether"):
 		if not grapple_unlocked:
 			kinetic_event.emit("GRAPPLE LOCKED", 0.0, 0.25, global_position)
+		elif _grapple_snap_cooldown > 0.0:
+			pass
 		elif dash_slowmo_active:
 			_cancel_side_dash_slowmo()
 		elif has_target:
@@ -2297,7 +2396,6 @@ func _start_grapple(hit_pos: Vector3, anchor_node: Node3D = null) -> void:
 	_slam_time = 0.0
 
 	grapple_mode = GrappleMode.TETHER
-	_recharge_air_jump()
 	grapple_point = hit_pos
 	_tether_track_node = anchor_node if (anchor_node is WeaponProjectile) else null
 	_grapple_time = 0.0
@@ -2352,6 +2450,14 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 		_release_grapple(false, false)
 		return
 
+	grapple_time_ratio = clampf(_grapple_time / maxf(grapple_max_duration, 0.25), 0.0, 1.0)
+	if _grapple_time >= grapple_max_duration:
+		_grapple_snap_cooldown = 0.42
+		KineticAudio.play_world_3d("metal_clank_03", grapple_point, 0.5, 1.45, 0.06, 18.0, 120.0, KineticAudio.BUS_WORLD)
+		_trigger_kinetic_feedback("TETHER RELEASE", 0.0, 0.42)
+		_release_grapple(false, true)
+		return
+
 	var dir_to_anchor := to_anchor / dist
 	var radial_out := -dir_to_anchor
 
@@ -2398,6 +2504,7 @@ func _release_grapple(with_jump_boost: bool = false, shape_arc: bool = false) ->
 	grapple_mode = GrappleMode.NONE
 	_tether_track_node = null
 	_grapple_time = 0.0
+	grapple_time_ratio = 0.0
 
 	if not was_active or not shape_arc or held_time < 0.06:
 		return
@@ -2470,7 +2577,7 @@ func _update_grapple_visuals() -> void:
 		return
 
 	_grapple_root.visible = true
-	_grapple_mat.albedo_color = Color(0.18, 0.94, 1.0) if grapple_mode == GrappleMode.PULL else Color(1.0, 0.76, 0.22)
+	_grapple_mat.albedo_color = Color(0.18, 0.94, 1.0) if grapple_mode == GrappleMode.PULL else (Color(1.0, 0.76, 0.22).lerp(Color(1.0, 0.24, 0.16), smoothstep(0.68, 1.0, grapple_time_ratio)))
 
 	var hand_pos := camera.global_position + camera.global_basis * Vector3(0.32, -0.24, -0.45)
 	var diff := grapple_point - hand_pos
@@ -2634,6 +2741,8 @@ func notify_checkpoint(
 	elif is_finish:
 		if course_active and active_course_id == course_id:
 			course_active = false
+			var was_unbeaten := (course_id >= 1 and course_id <= 3 and GameSettings.get_best_time(course_id) < 0.0)
+			last_finish_unlocked_cassette = was_unbeaten
 			_ghost_samples.append(course_timer)
 			_ghost_samples.append(global_position.x)
 			_ghost_samples.append(global_position.y)
@@ -2663,12 +2772,18 @@ func respawn_at_active() -> void:
 	Engine.time_scale = 1.0
 	global_transform = active_respawn
 	velocity = Vector3.ZERO
+	is_dead = false
+	_death_cam_t = 0.0
+	_death_push_vel = Vector3.ZERO
+	_cam_roll = 0.0
+	_current_eye_height = stand_eye_height
 	player_hp = player_max_hp
 	damage_flash = 0.0
 	heal_flash = 0.0
 	_combat_hud_timer = 0.0
 	hp_hud_alpha = 0.0
 	damage_indicators.clear()
+	last_hit_timer = 0.0
 	_recharge_air_jump()
 	_hp_regen_delay = 0.0
 	_just_launched = false
@@ -2691,6 +2806,11 @@ func respawn_at_active() -> void:
 	_echo_clock = 0.0
 	_echo_sample_accum = 0.0
 	echo_ready = false
+	for item in _fx_particles:
+		var pn := item["node"] as Node3D
+		if pn != null and is_instance_valid(pn):
+			pn.queue_free()
+	_fx_particles.clear()
 	_clear_conjured_slabs()
 	speed_cap_override = max_hard_speed
 	_slam_time = 0.0
@@ -3087,7 +3207,6 @@ func _activate_pull_grapple_perk(has_anchor: bool, anchor_pos: Vector3) -> void:
 	_slam_time = 0.0
 
 	grapple_mode = GrappleMode.PULL
-	_recharge_air_jump()
 	grapple_point = target["pos"]
 	_grapple_time = 0.0
 	floor_snap_length = 0.0
@@ -3643,9 +3762,11 @@ func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -
 		damage_flash = 1.0
 		_hp_regen_delay = 5.0
 		_combat_hud_timer = 6.0
+		last_hit_source = "VOID UPDRAFT"
+		last_hit_amount = hp_cost
+		last_hit_timer = 1.75
 		if player_hp <= 0.0:
-			kinetic_event.emit("VOID CONSUMED - RESPAWNING", 0.0, 0.95, global_position)
-			respawn_at_active()
+			_trigger_player_death("VOID", hp_cost, global_position + Vector3(0.0, -3.0, 0.0))
 			return
 
 	_just_launched = true
@@ -3716,17 +3837,25 @@ func _process_noclip_movement(delta: float) -> void:
 	global_position += velocity * delta
 
 
-func take_damage(amount: float, from_pos: Vector3, knockback_force: float = 0.0) -> void:
+func take_damage(amount: float, from_pos: Vector3, knockback_force: float = 0.0, source_label: String = "") -> void:
+	if is_dead:
+		return
 	if god_mode:
 		player_hp = player_max_hp
 		return
 	if _damage_invuln_timer > 0.0:
 		return
+	var src := source_label.strip_edges().to_upper()
+	if src.is_empty():
+		src = "HOSTILE FIRE"
 	_damage_invuln_timer = 0.38
 	player_hp -= amount
 	damage_flash = clampf(maxf(damage_flash, 0.55 + amount / 45.0), 0.55, 1.0)
 	_hp_regen_delay = 5.0
 	_combat_hud_timer = 6.5
+	last_hit_source = src
+	last_hit_amount = amount
+	last_hit_timer = 1.95
 	_shake_trauma = clampf(_shake_trauma + clampf(amount / 45.0, 0.28, 0.72), 0.0, 1.0)
 	if camera != null:
 		var to_src := from_pos - camera.global_position
@@ -3736,8 +3865,9 @@ func take_damage(amount: float, from_pos: Vector3, knockback_force: float = 0.0)
 	damage_indicators.append({
 		"pos": from_pos,
 		"amount": amount,
+		"source": src,
 		"t": 0.0,
-		"dur": 1.25,
+		"dur": 1.35,
 		"strength": clampf(amount / 28.0, 0.50, 1.0),
 	})
 	while damage_indicators.size() > 6:
@@ -3752,14 +3882,86 @@ func take_damage(amount: float, from_pos: Vector3, knockback_force: float = 0.0)
 				_recent_horiz_vel = _surf_vel(velocity)
 				_recent_horiz_timer = 0.16
 	if player_hp <= 0.0:
-		kinetic_event.emit("ELIMINATED — RESPAWNING", 0.0, 0.90, global_position)
+		_trigger_player_death(src, amount, from_pos)
+
+
+func _spawn_player_death_explosion(from_pos: Vector3) -> void:
+	var body_p := global_position + Vector3(0.0, 1.05, 0.0)
+	var fwd := (-camera.global_basis.z).normalized() if camera != null else (-global_basis.z).normalized()
+	var right_v := camera.global_basis.x.normalized() if camera != null else global_basis.x.normalized()
+	var lens_p := (camera.global_position if camera != null else body_p) + fwd * 1.25 - Vector3(0.0, 0.12, 0.0)
+
+	_spawn_fx_ring(body_p, Vector3.UP, Color(0.92, 0.08, 0.06), 0.58, 9.5)
+	_spawn_fx_ring(lens_p, fwd, Color(0.75, 0.04, 0.04), 0.45, 5.4)
+	_spawn_fx_ring(body_p + Vector3(0.0, 0.35, 0.0), right_v, Color(1.0, 0.34, 0.14), 0.42, 6.8)
+
+	_spawn_fx_spark_burst(lens_p, Color(0.78, 0.04, 0.04), 20, 11.5, 0.16, 1.15, 0.95)
+	_spawn_fx_spark_burst(body_p, Color(0.46, 0.02, 0.025), 16, 8.8, 0.22, 1.25, 1.18)
+	_spawn_fx_spark_burst(lens_p + fwd * 0.35, Color(0.96, 0.12, 0.08), 16, 16.5, 0.08, 0.85, 0.65)
+	_spawn_fx_spark_burst(body_p, Color(0.84, 0.76, 0.66), 10, 14.5, 0.11, 1.05, 1.05)
+	_spawn_fx_spark_burst(lens_p, Color(0.14, 0.12, 0.12), 10, 12.0, 0.15, 0.95, 0.50)
+
+
+func _trigger_player_death(cause_src: String, final_dmg: float, from_pos: Vector3) -> void:
+	if is_dead:
+		return
+	var src := cause_src.strip_edges().to_upper()
+	if src.is_empty():
+		src = "HOSTILE FIRE"
+	player_hp = 0.0
+	is_dead = true
+	_death_cam_t = 0.0
+	_death_roll_dir = 1.0 if randf() >= 0.5 else -1.0
+	_cancel_side_dash_slowmo()
+	_cancel_reload_gesture()
+	_release_grapple()
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_is_sliding = false
+	_is_slamming = false
+	damage_flash = 1.0
+	_shake_trauma = 1.0
+	_fov_impulse = 11.0
+	if _weapon_25d_sprite != null:
+		_weapon_25d_sprite.visible = false
+	if _weapon_25d_flash != null:
+		_weapon_25d_flash.visible = false
+	if _weapon_rig != null:
+		_weapon_rig.visible = false
+	var away := (global_position + Vector3(0.0, 0.9, 0.0)) - from_pos
+	away.y = 0.0
+	var away_dir := away.normalized() if away.length_squared() > 0.01 else (global_basis.z).normalized()
+	_death_push_vel = away_dir * 7.5 + Vector3(0.0, 4.2, 0.0)
+	death_cause_text = "ELIMINATED BY " + src
+	death_cause_timer = 3.2
+	_spawn_player_death_explosion(from_pos)
+	KineticAudio.play_death_cue()
+	shockwave_triggered.emit(1.0, global_position)
+	kinetic_event.emit(death_cause_text, 0.0, 1.0, global_position)
+	if player_died.get_connections().is_empty():
 		respawn_at_active()
+	else:
+		player_died.emit(src, final_dmg)
 
 
-func notify_enemy_hit(killed: bool) -> void:
-	hitmarker_timer = 0.32 if killed else 0.16
+func notify_shielded_hit(pos: Vector3) -> void:
+	hitmarker_timer = 0.12
+	hitmarker_kill = false
+	_spawn_fx_spark_burst(pos, Color(0.28, 0.92, 1.0), 6, 12.0, 0.08, 0.24, 0.70)
+	_spawn_fx_ring(pos, Vector3.UP, Color(0.28, 0.92, 1.0), 0.16, 2.2)
+	kinetic_event.emit("SHIELDED — DESTROY SHIELD PYLON!", 0.0, 0.42, pos)
+
+
+func notify_enemy_hit(killed: bool, is_minor: bool = false) -> void:
+	hitmarker_timer = 0.24 if (killed and is_minor) else (0.32 if killed else 0.16)
 	hitmarker_kill = killed
 	if killed:
+		if is_minor:
+			crosshair_bloom = minf(1.4, crosshair_bloom + 0.18)
+			if player_hp < player_max_hp:
+				heal_player(6.0)
+			return
 		crosshair_bloom = minf(1.6, crosshair_bloom + 0.55)
 		_fov_impulse = clampf(_fov_impulse + 5.0, 0.0, 11.0)
 		_shake_trauma = clampf(_shake_trauma + 0.28, 0.0, 1.0)
@@ -4048,7 +4250,7 @@ func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, 
 		if not is_pellet or randf() < 0.35:
 			_spawn_fx_ring(end_pt, -dir, col, 0.16, 1.65)
 		var killed := hit_enemy.take_damage(dmg, end_pt, dir * knock)
-		notify_enemy_hit(killed)
+		notify_enemy_hit(killed, hit_enemy.is_minor_enemy())
 	elif not wall_hit.is_empty():
 		var wn: Vector3 = wall_hit["normal"]
 		_spawn_fx_spark_burst(end_pt + wn * 0.08, col.lerp(Color(1.0, 0.92, 0.75), 0.45), 1 if is_pellet else 4, 8.5, 0.055, 0.22, 1.0)
@@ -4259,7 +4461,7 @@ func _fire_orbital_cannon() -> void:
 				hit_ids[e.get_instance_id()] = true
 				impact_pt = closest
 				var killed := e.take_damage(280.0, closest, dir * 32.0)
-				notify_enemy_hit(killed)
+				notify_enemy_hit(killed, e.is_minor_enemy())
 
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
@@ -4270,7 +4472,7 @@ func _fire_orbital_cannon() -> void:
 			var falloff := lerpf(1.0, 0.45, clampf(d_blast / 8.5, 0.0, 1.0))
 			var bdir := (e.get_aim_target_pos() - impact_pt).normalized()
 			var killed := e.take_damage(130.0 * falloff, impact_pt, bdir * 20.0)
-			notify_enemy_hit(killed)
+			notify_enemy_hit(killed, e.is_minor_enemy())
 
 	_spawn_fx_ring(impact_pt, Vector3.UP, Color(0.90, 0.84, 0.74), 0.38, 7.8)
 	_trigger_world_impact(1.15, impact_pt)
@@ -4311,7 +4513,7 @@ func _fire_railgun_sniper() -> void:
 			var closest := origin + dir * proj
 			if closest.distance_to(pt) <= 2.0:
 				var killed := e.take_damage(200.0, closest, dir * 26.0)
-				notify_enemy_hit(killed)
+				notify_enemy_hit(killed, e.is_minor_enemy())
 
 	_cam_pitch_kick += 0.095
 	_shake_trauma = clampf(_shake_trauma + 0.44, 0.0, 1.0)
@@ -4723,7 +4925,7 @@ func _check_kick_hit() -> void:
 		var pt := e.get_aim_target_pos()
 		impact_pos = pt
 		var killed := e.take_damage(kick_dmg, pt, enemy_kb)
-		notify_enemy_hit(killed)
+		notify_enemy_hit(killed, e.is_minor_enemy())
 
 	if _active_rail != null:
 		_detach_rail()
