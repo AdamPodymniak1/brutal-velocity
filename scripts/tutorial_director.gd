@@ -8,6 +8,60 @@ const SFX_ALARM_LOOP := "res://assets/audio/tutorial/tutorial_alarm_loop.ogg"
 const SFX_NUMBERS := "res://assets/audio/tutorial/tutorial_numbers_eerie.ogg"
 const SFX_PULSE := "res://assets/audio/tutorial/tutorial_weird_pulse.ogg"
 const SFX_DRONE := "res://assets/audio/tutorial/tutorial_eerie_drone.ogg"
+const SPEED_ARRESTOR_SCRIPT: Script = preload("res://scripts/speed_arrestor.gd")
+const RED_SPRITE_SHADER: Shader = preload("res://shaders/red_sprite_lightning.gdshader")
+const MAT_DARK_CONCRETE: Material = preload("res://materials/dark_concrete.tres")
+const MAT_CONCRETE: Material = preload("res://materials/concrete.tres")
+const MAT_HAZARD: Material = preload("res://materials/slide_hazard.tres")
+const MAT_RUST_STEEL: Material = preload("res://materials/rust_steel.tres")
+
+const PERK_PROMPT_DEFS: Dictionary = {
+	0: {
+		"title": "PERK 1/9: PULL GRAPPLE",
+		"body": "AIM AT THE OVERHEAD ANCHOR AND PRESS [{PERK}] TO ZIP ACROSS THE GAP.",
+		"key": "activate_perk",
+	},
+	1: {
+		"title": "PERK 2/9: SIDE DASH",
+		"body": "PRESS [{PERK}], THEN TAP [{STRAFE_R}] TO DASH RIGHT ONTO THE SIDE PLATFORM.",
+		"key": "activate_perk+move_right",
+	},
+	2: {
+		"title": "PERK 3/9: GREAT STOMP",
+		"body": "JUMP ([{JUMP}]) AND PRESS [{PERK}] MID-AIR TO SLAM AND LAUNCH UP TO THE HIGH DECK.",
+		"key": "jump+activate_perk",
+	},
+	3: {
+		"title": "PERK 4/9: ACCELERATION",
+		"body": "PRESS [{PERK}] BEFORE JUMPING ([{JUMP}]) FOR A +10 M/S SPEED SURGE ACROSS THE GAP.",
+		"key": "activate_perk+jump",
+	},
+	4: {
+		"title": "PERK 5/9: REPULSION BLAST",
+		"body": "JUMP ([{JUMP}]), LOOK DOWN, AND PRESS [{PERK}] TO BLAST YOURSELF UP TO THE LEDGE.",
+		"key": "jump+activate_perk",
+	},
+	5: {
+		"title": "PERK 6/9: VELOCITY CONVERTER",
+		"body": "SLIDE ([{SLIDE}]) DOWN THE RAMP FOR SPEED, THEN PRESS [{PERK}] AT THE PAD TO LAUNCH UP.",
+		"key": "slide+activate_perk",
+	},
+	6: {
+		"title": "PERK 7/9: SPATIAL ECHO",
+		"body": "BUILD SPEED, THEN PRESS [{PERK}] TO REWIND TO YOUR ECHO WITH FULL MOMENTUM.",
+		"key": "activate_perk",
+	},
+	7: {
+		"title": "PERK 8/9: KINETIC RICOCHET",
+		"body": "PRESS [{PERK}] AND SLAM INTO THE ANGLED WALL TO RICOCHET ONTO THE CATCH DECK.",
+		"key": "activate_perk",
+	},
+	8: {
+		"title": "PERK 9/9: CONCRETE CONJURE",
+		"body": "JUMP ([{JUMP}]) OVER THE GAP AND PRESS [{PERK}] MID-AIR TO CONJURE A FLOOR BELOW YOU.",
+		"key": "jump+activate_perk",
+	},
+}
 
 const COL_BONE := Color(0.92, 0.91, 0.87, 1.0)
 const COL_CRIMSON := Color(0.86, 0.24, 0.20, 1.0)
@@ -40,6 +94,11 @@ var _prompt_body: Label
 var _prompt_bar_fill: ColorRect
 var _prompt_time_lbl: Label
 var _prompt_hint_lbl: Label
+var _prompt_click_corner: PanelContainer
+var _prompt_click_lbl: Label
+
+var _perk_prompts_shown: Dictionary = {}
+var _ammo_empty_prompt_shown: bool = false
 
 var _finish_root: Control
 var _finish_title: Label
@@ -75,6 +134,47 @@ var _numbers_cd: float = 7.5
 var _pulse_cd: float = 4.5
 var _dread_level: float = 0.0
 
+# Ambient red-sprite lightning system
+var _sprite_pool: Array[Dictionary] = []
+var _sprite_next_cd: float = 4.5
+var _last_sprite_angle: float = 99.0
+var _sun_light: DirectionalLight3D = null
+var _sun_base_energy: float = 1.24
+var _sun_base_color: Color = Color(1.0, 0.56, 0.42, 1.0)
+var _thunder_player: AudioStreamPlayer = null
+var _crack_player: AudioStreamPlayer = null
+var _psx_crack_wav: AudioStreamWAV = null
+var _psx_thunder_wav: AudioStreamWAV = null
+var _psx_roar_wav: AudioStreamWAV = null
+var _pending_thunders: Array[Dictionary] = []
+
+# Ending cinematic rig & state
+var _end_rig: Node3D = null
+var _end_city_root: Node3D = null
+var _end_city_mats: Array[ShaderMaterial] = []
+var _end_city_reveal: Array[float] = [0.0, 0.0, 0.0]
+var _end_monster_root: Node3D = null
+var _end_monster_mat: StandardMaterial3D = null
+var _end_sprite_mesh: MeshInstance3D = null
+var _end_sprite_mat: ShaderMaterial = null
+var _end_beam: Node3D = null
+var _end_beam_base_pos: Vector3 = Vector3.ZERO
+var _end_beam_vel_y: float = 0.0
+var _end_cable_top: MeshInstance3D = null
+var _end_cable_bot: MeshInstance3D = null
+var _end_pipes: Array[Dictionary] = []
+var _end_roar_rings: Array[Dictionary] = []
+var _end_final_rail: Node3D = null
+var _end_sfx_players: Array[AudioStreamPlayer] = []
+var _end_strike_fired: bool = false
+var _end_roar_fired: bool = false
+var _end_snap_fired: bool = false
+var _end_impact_fired: bool = false
+var _end_fall_t: float = 0.0
+var _end_hold_pos: Vector3 = Vector3.ZERO
+var _end_start_yaw: float = 0.0
+var _end_start_pitch: float = 0.0
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -97,6 +197,12 @@ func _ready() -> void:
 
 	_build_overlay_ui()
 	_setup_eerie_audio()
+	if _player != null:
+		if not _player.perk_collected.is_connected(_on_perk_collected):
+			_player.perk_collected.connect(_on_perk_collected)
+		if not _player.weapon_ammo_depleted.is_connected(_on_weapon_ammo_depleted):
+			_player.weapon_ammo_depleted.connect(_on_weapon_ammo_depleted)
+	call_deferred("_setup_tutorial_enhancements")
 	call_deferred("_begin_sequence")
 
 
@@ -107,10 +213,16 @@ func _exit_tree() -> void:
 		_player.intro_locked = false
 		_player.intro_rail_audio_mix = 1.0
 		_player.tutorial_completed_lock = false
-	for p in [_bahm_player, _drone_player, _alarm_bed]:
+		_player.cutscene_hold_player = false
+	for p in [_bahm_player, _drone_player, _alarm_bed, _thunder_player, _crack_player]:
 		if p != null and is_instance_valid(p):
 			p.stop()
 			p.stream = null
+	for ep in _end_sfx_players:
+		if ep != null and is_instance_valid(ep):
+			ep.stop()
+			ep.stream = null
+	_end_sfx_players.clear()
 	for p3 in [_alarm_3d, _numbers_3d, _pulse_3d]:
 		if p3 != null and is_instance_valid(p3):
 			p3.stop()
@@ -185,6 +297,168 @@ func _setup_eerie_audio() -> void:
 	_pulse_3d.volume_db = -7.0
 	_pulse_3d.stream = _load_audio(SFX_PULSE, false)
 	add_child(_pulse_3d)
+
+	_thunder_player = AudioStreamPlayer.new()
+	_thunder_player.bus = &"Master"
+	_thunder_player.volume_db = -1.5
+	add_child(_thunder_player)
+
+	_crack_player = AudioStreamPlayer.new()
+	_crack_player.bus = &"Master"
+	_crack_player.volume_db = -2.5
+	add_child(_crack_player)
+
+	_psx_crack_wav = _build_psx_crack_wav()
+	_psx_thunder_wav = _build_psx_thunder_wav()
+	_psx_roar_wav = _build_psx_roar_wav()
+
+
+func _build_psx_crack_wav() -> AudioStreamWAV:
+	# Realistic broadband atmospheric lightning bolt crack + ragged electrical discharge (22050 Hz, 16-bit PCM)
+	var rate := 22050
+	var dur := 0.72
+	var samples := int(rate * dur)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 44019
+	var b0 := 0.0
+	var b1 := 0.0
+	var b2 := 0.0
+	var prev := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		# Multi-stroke stepped leader crackle + sharp atmospheric shockwave pop
+		var main_pop := exp(-t * 14.5) * 1.05
+		var s2 := exp(-pow((t - 0.065) * 38.0, 2.0)) * 0.78
+		var s3 := exp(-pow((t - 0.14) * 26.0, 2.0)) * 0.62
+		var s4 := exp(-pow((t - 0.25) * 18.0, 2.0)) * 0.44
+		var tail := exp(-t * 4.8) * 0.36
+		var env := main_pop + s2 + s3 + s4 + tail
+		var w := rng.randf_range(-1.0, 1.0)
+		# Pink-ish natural atmospheric noise (3-pole filter) + crisp high-freq snap transient
+		b0 = 0.996 * b0 + w * 0.055
+		b1 = 0.960 * b1 + w * 0.11
+		b2 = 0.780 * b2 + w * 0.24
+		var pink := (b0 + b1 + b2) * 1.45
+		var hp := (w - prev) * 0.45 * exp(-t * 11.0)
+		prev = w
+		# Natural stochastic crackle spikes along the bolt channel
+		var spike := 1.0 + (1.35 if rng.randf() < 0.014 else 0.0)
+		var s := clampf(tanh((pink + hp) * env * spike * 1.25), -1.0, 1.0)
+		var v := clampi(int(roundf(s * 32767.0)), -32768, 32767)
+		data[i * 2] = v & 0xFF
+		data[i * 2 + 1] = (v >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
+func _build_psx_thunder_wav() -> AudioStreamWAV:
+	# Realistic deep rolling canyon thunder with natural acoustic pressure reflections (22050 Hz, 16-bit PCM)
+	var rate := 22050
+	var dur := 3.1
+	var samples := int(rate * dur)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 88213
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var lp3 := 0.0
+	var mid1 := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		var attack := clampf(t / 0.045, 0.0, 1.0)
+		# Realistic rolling thunder peaks (initial boom + 3 delayed canyon echoes)
+		var boom0 := exp(-t * 1.35) * 0.95
+		var echo1 := exp(-pow((t - 0.34) * 3.8, 2.0)) * 0.72
+		var echo2 := exp(-pow((t - 0.88) * 2.4, 2.0)) * 0.58
+		var echo3 := exp(-pow((t - 1.55) * 1.7, 2.0)) * 0.38
+		var env := attack * (boom0 + echo1 + echo2 + echo3) * clampf((dur - t) / 0.55, 0.0, 1.0)
+		var w := rng.randf_range(-1.0, 1.0)
+		# Deep brownian pressure rumble (20-160 Hz) + distant mid-band roar (160-500 Hz)
+		lp1 = lerpf(lp1, w, 0.022)
+		lp2 = lerpf(lp2, lp1, 0.030)
+		lp3 = lerpf(lp3, lp2, 0.045)
+		mid1 = lerpf(mid1, w, 0.14)
+		var rumble := lp3 * 14.5 + (mid1 - lp1) * 1.35 * exp(-t * 1.9)
+		var s := clampf(tanh(rumble * env * 1.35), -1.0, 1.0)
+		var v := clampi(int(roundf(s * 32767.0)), -32768, 32767)
+		data[i * 2] = v & 0xFF
+		data[i * 2 + 1] = (v >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
+func _build_psx_roar_wav() -> AudioStreamWAV:
+	# Colossal cavernous brutalist eldritch horn-roar (3.4s, 22050 Hz 16-bit PCM):
+	# deep dissonant sub-brass + breathy low-passed guttural roar + rolling canyon reverb echoes
+	var rate := 22050
+	var dur := 3.4
+	var samples := int(rate * dur)
+	var buf: Array[float] = []
+	buf.resize(samples)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 66619
+	var ph1 := 0.0
+	var ph2 := 0.0
+	var ph3 := 0.0
+	var ph_sub := 0.0
+	var lp1 := 0.0
+	var lp2 := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		var p := t / dur
+		var attack := pow(clampf(t / 0.34, 0.0, 1.0), 1.4)
+		var release := clampf((dur - t) / 1.05, 0.0, 1.0)
+		var breath := 0.84 + 0.16 * sin(t * 11.5)
+		var env := attack * release * breath
+		# Menacing downward megastructure-horn pitch glide (74 Hz -> 31 Hz) with organic vocal tremor
+		var f0 := lerpf(74.0, 31.0, pow(p, 0.58)) + sin(t * 15.0) * 2.1 + sin(t * 6.3) * 1.4
+		ph_sub += ((f0 * 0.5) / float(rate)) * TAU
+		ph1 += (f0 / float(rate)) * TAU
+		ph2 += ((f0 * 1.414) / float(rate)) * TAU  # tritone dissonance
+		ph3 += ((f0 * 2.02) / float(rate)) * TAU
+		var brass := sin(ph_sub) * 0.55 + sin(ph1) * 0.50 + sin(ph2) * 0.28 + sin(ph3) * 0.16
+		brass = tanh(brass * 2.1)
+		# Deep cavernous filtered wind/throat roar
+		var n := rng.randf_range(-1.0, 1.0)
+		lp1 = lerpf(lp1, n, 0.055)
+		lp2 = lerpf(lp2, lp1, 0.045)
+		var throat := (lp1 * 0.45 + lp2 * 1.85) * (0.65 + 0.35 * sin(t * 19.0))
+		buf[i] = (brass * 0.62 + throat * 0.58) * env
+	# Multi-tap canyon reverb so the roar sounds genuinely 2 km away echoing between Soviet towers!
+	var delays: Array[int] = [int(0.16 * rate), int(0.37 * rate), int(0.68 * rate)]
+	var gains: Array[float] = [0.34, 0.22, 0.13]
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var prev_out := 0.0
+	for i in range(samples):
+		var s: float = buf[i]
+		for di in range(delays.size()):
+			var idx: int = i - delays[di]
+			if idx >= 0:
+				s += buf[idx] * gains[di]
+		# Gentle warm low-pass rolloff so it blends darkly into the crimson ambience
+		prev_out = lerpf(prev_out, s, 0.42)
+		var clamped := clampf(tanh(prev_out * 1.15) * 0.92, -1.0, 1.0)
+		var iv := int(round(clamped * 32767.0))
+		data[i * 2] = iv & 0xFF
+		data[i * 2 + 1] = (iv >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = false
+	wav.data = data
+	return wav
 
 
 func _build_overlay_ui() -> void:
@@ -332,12 +606,31 @@ func _build_prompt_ui() -> void:
 	foot.add_child(_prompt_time_lbl)
 
 	_prompt_hint_lbl = Label.new()
-	_prompt_hint_lbl.text = "PERFORM ACTION TO RESUME"
-	_prompt_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_prompt_hint_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
-	_prompt_hint_lbl.add_theme_font_size_override(&"font_size", 10)
-	_prompt_hint_lbl.add_theme_color_override(&"font_color", COL_MUTED)
+	_prompt_hint_lbl.text = ""
+	_prompt_hint_lbl.visible = false
 	foot.add_child(_prompt_hint_lbl)
+
+	_prompt_click_corner = PanelContainer.new()
+	_prompt_click_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt_click_corner.anchor_left = 0.0
+	_prompt_click_corner.anchor_right = 0.0
+	_prompt_click_corner.anchor_top = 0.0
+	_prompt_click_corner.anchor_bottom = 0.0
+	_prompt_click_corner.offset_left = 24.0
+	_prompt_click_corner.offset_right = 232.0
+	_prompt_click_corner.offset_top = 20.0
+	_prompt_click_corner.offset_bottom = 60.0
+	_prompt_click_corner.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.06, 0.05, 0.055, 0.94), COL_AMBER, 10))
+	_prompt_root.add_child(_prompt_click_corner)
+
+	_prompt_click_lbl = Label.new()
+	_prompt_click_lbl.text = "CLICK TO SKIP"
+	_prompt_click_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt_click_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_prompt_click_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
+	_prompt_click_lbl.add_theme_font_size_override(&"font_size", 15)
+	_prompt_click_lbl.add_theme_color_override(&"font_color", COL_AMBER)
+	_prompt_click_corner.add_child(_prompt_click_lbl)
 
 
 func _build_finish_ui() -> void:
@@ -410,6 +703,22 @@ func _build_finish_ui() -> void:
 	btn_row.add_child(btn_menu)
 
 
+func cancel_intro_for_teleport() -> void:
+	if not _intro_active:
+		return
+	_intro_active = false
+	if _curtain != null:
+		_curtain.color.a = 0.0
+		_curtain.visible = false
+	if _intro_holder != null:
+		_intro_holder.visible = false
+	if _hud_layer != null:
+		_hud_layer.visible = true
+	if _player != null and is_instance_valid(_player):
+		_player.intro_locked = false
+		_player._detach_rail()
+
+
 func _begin_sequence() -> void:
 	if _player == null:
 		return
@@ -479,6 +788,879 @@ func _format_key_badge(action_spec: String) -> String:
 	return "[%s]" % GameSettings.get_action_bind_label(s)
 
 
+func _resolve_keybinds(text: String) -> String:
+	var out := text
+	var map := {
+		"{SLIDE}": GameSettings.get_action_bind_label("slide"),
+		"{JUMP}": GameSettings.get_action_bind_label("jump"),
+		"{GRAPPLE}": GameSettings.get_action_bind_label("grapple_tether"),
+		"{PERK}": GameSettings.get_action_bind_label("activate_perk"),
+		"{FIRE}": GameSettings.get_action_bind_label("use_perk"),
+		"{THROW}": GameSettings.get_action_bind_label("throw_weapon"),
+		"{STRAFE_R}": GameSettings.get_action_bind_label("move_right"),
+		"{STRAFE_L}": GameSettings.get_action_bind_label("move_left"),
+		"{KICK}": GameSettings.get_action_bind_label("melee_kick"),
+		"{RESTART}": GameSettings.get_action_bind_label("restart"),
+	}
+	for tok in map.keys():
+		if out.contains(tok):
+			out = out.replace(tok, String(map[tok]))
+	return out
+
+
+func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, _slot_index: int) -> void:
+	if _player == null or _intro_active or _finish_active:
+		return
+	var pz := _player.global_position.z
+	if pz > -625.0 or pz < -1265.0:
+		return
+	if _perk_prompts_shown.has(perk_type):
+		return
+	if not PERK_PROMPT_DEFS.has(perk_type):
+		return
+	_perk_prompts_shown[perk_type] = true
+	var d: Dictionary = PERK_PROMPT_DEFS[perk_type]
+	show_slowmo_prompt(
+		"tut_perk_collect_%d" % perk_type,
+		String(d["title"]),
+		String(d["body"]),
+		String(d["key"]),
+		"",
+		14.0,
+		0.08,
+		true
+	)
+
+
+func _on_weapon_ammo_depleted(_perk_type: int) -> void:
+	if _ammo_empty_prompt_shown or _player == null or _intro_active or _finish_active:
+		return
+	if _player.global_position.z > -1280.0:
+		return
+	_ammo_empty_prompt_shown = true
+	show_slowmo_prompt(
+		"tut_ammo_empty",
+		"WEAPON OUT OF AMMO",
+		"YOUR WEAPON IS EMPTY! PRESS [{THROW}] TO THROW AWAY THE EMPTY GUN (OR [{PERK}] TO USE ITS PERK), THEN GRAB THE REARMED WEAPON PEDESTAL IN THE ARENA.",
+		"throw_weapon",
+		"",
+		14.0,
+		0.08,
+		true
+	)
+
+
+func _setup_tutorial_enhancements() -> void:
+	var root := get_tree().current_scene
+	if root == null:
+		return
+	var custom_lvl := root.find_child("CustomLevel", true, false) as Node3D
+	if custom_lvl == null:
+		return
+
+	# Disable old late perk prompt zones since perk prompts now fire immediately on perk pickup
+	for i in range(9):
+		var zp := custom_lvl.get_node_or_null("Prompt_Perk%d" % i) as Area3D
+		if zp != null:
+			zp.monitoring = false
+			zp.set_deferred(&"monitoring", false)
+
+	# Build standardization gates (speed cap + slide-under height limiter), anti-bypass walls, and reachable ledges
+	var container := Node3D.new()
+	container.name = "TutorialPerkStandardizers"
+	custom_lvl.add_child(container)
+
+	# [z_gate, floor_y, deck_width, max_spd] placed with 10-16m clear rundown before each slide-under gate
+	var gate_specs := [
+		[-640.0, -25.0, 22.0, 19.0],  # Before Perk 0 (Pull Grapple)
+		[-722.0, -23.0, 20.0, 19.0],  # Before Perk 1 (Side Dash) - 28m runnable landing after Pull Grapple!
+		[-790.0, -23.0, 20.0, 19.0],  # Before Perk 2 (Great Stomp)
+		[-848.0, -14.5, 22.0, 19.0],  # Before Perk 3 (Acceleration)
+		[-910.0, -16.0, 20.0, 19.0],  # Before Perk 4 (Repulsion Blast)
+		[-966.0, -9.5, 22.0, 19.0],   # Before Perk 5 (Velocity Converter)
+		[-1056.0, -6.0, 22.0, 17.0],  # Before Perk 6 (Spatial Echo) - slide-under wall after early speed stopper
+		[-1126.5, -7.5, 22.0, 19.0],  # Before Perk 7 (Kinetic Ricochet) - 14m after EchoExitSpeedStopper!
+		[-1216.0, -7.5, 22.0, 19.0],  # Before Perk 8 (Concrete Conjure)
+	]
+	for gi in range(gate_specs.size()):
+		var gs: Array = gate_specs[gi]
+		_add_slide_speed_gate(container, "PerkGate_%d" % gi, float(gs[0]), float(gs[1]), float(gs[2]), float(gs[3]))
+
+	# Early standalone SpeedArrestor entering Echo section BEFORE PerkGate_6 (catches high-speed Velocity Converter launches)
+	var echo_early_stop := SPEED_ARRESTOR_SCRIPT.new() as SpeedArrestor
+	echo_early_stop.name = "EchoEarlySpeedStopper"
+	echo_early_stop.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	echo_early_stop.field_size = Vector3(3.0, 22.0, 22.0)
+	echo_early_stop.min_exit_speed = 14.0
+	echo_early_stop.max_exit_speed = 16.5
+	echo_early_stop.field_color = Color(0.92, 0.46, 0.16)
+	echo_early_stop.position = Vector3(0.0, -10.0, -1043.0)
+	container.add_child(echo_early_stop)
+
+	# Early standalone SpeedArrestor EXITING Echo gap right at the front landing lip of Deck_Perk7_Ricochet (z=-1112.5)!
+	# Spatial Echo can launch players at 50-80+ m/s, so catching them 14m BEFORE the PerkGate_7 slide-under wall (z=-1126.5) gives clean reaction time.
+	var echo_exit_stop := SPEED_ARRESTOR_SCRIPT.new() as SpeedArrestor
+	echo_exit_stop.name = "EchoExitSpeedStopper"
+	echo_exit_stop.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	echo_exit_stop.field_size = Vector3(4.2, 26.0, 24.0)
+	echo_exit_stop.min_exit_speed = 14.0
+	echo_exit_stop.max_exit_speed = 17.5
+	echo_exit_stop.field_color = Color(0.92, 0.46, 0.16)
+	echo_exit_stop.position = Vector3(0.0, -9.5, -1112.5)
+	container.add_child(echo_exit_stop)
+
+	# Extended landing apron after Pull Grapple (z=-694..-698) so player has a long 28m runnable approach before PerkGate_1 (z=-722)
+	_add_solid_box(container, "PullGrapple_LandApron", Vector3(0.0, -24.5, -696.0), Vector3(20.0, 3.0, 4.0), MAT_CONCRETE)
+
+	# Anti-bypass walls:
+	# 1. Side Dash blocker: tall & wide wall + left containment so player must Side Dash right
+	_add_solid_box(container, "SideDash_AntiBypassTop", Vector3(-2.0, -5.0, -746.5), Vector3(32.0, 24.0, 3.0), MAT_DARK_CONCRETE)
+	_add_solid_box(container, "SideDash_LeftWall", Vector3(-11.0, -11.0, -720.0), Vector3(1.8, 24.0, 52.0), MAT_DARK_CONCRETE)
+	# 2. Ricochet baffle: tall & wide cap + left containment so player must bounce off angled baffle
+	_add_solid_box(container, "Ricochet_AntiBypassTop", Vector3(-3.0, 9.0, -1171.0), Vector3(28.0, 16.0, 3.0), MAT_DARK_CONCRETE)
+	_add_solid_box(container, "Ricochet_LeftWall", Vector3(-12.0, 4.0, -1150.0), Vector3(1.8, 24.0, 44.0), MAT_DARK_CONCRETE)
+	# 3. Side containment walls on vertical-launch gaps (Great Stomp, Repulsion, Vel Converter) so player cannot go around
+	for sx in [-12.0, 12.0]:
+		_add_solid_box(container, "Stomp_Side_%d" % int(sx), Vector3(sx, -11.0, -824.0), Vector3(1.6, 26.0, 18.0), MAT_DARK_CONCRETE)
+		_add_solid_box(container, "Repulsion_Side_%d" % int(sx), Vector3(sx, -4.0, -944.0), Vector3(1.6, 26.0, 18.0), MAT_DARK_CONCRETE)
+		_add_solid_box(container, "VelConv_Side_%d" % int(sx), Vector3(sx, -2.0, -1038.0), Vector3(1.6, 26.0, 18.0), MAT_DARK_CONCRETE)
+
+	# Reachable landing ledges + smooth step-up ramps for the 3 vertical-climb perks
+	# Perk 2 (Great Stomp): -23.0 -> ledge at -17.0 (+6.0m) -> gentle ramp to -14.5
+	_add_solid_box(container, "Stomp_ReachLedge", Vector3(0.0, -18.5, -826.5), Vector3(22.0, 3.0, 7.0), MAT_CONCRETE)
+	_add_solid_box_rot(container, "Stomp_StepRamp", Vector3(0.0, -16.8, -833.0), Vector3(22.0, 2.0, 9.0), Vector3(16.0, 0.0, 0.0), MAT_CONCRETE)
+	# Perk 4 (Repulsion Blast): -16.0 -> ledge at -11.2 (+4.8m) -> gentle ramp to -9.5
+	_add_solid_box(container, "Repulsion_ReachLedge", Vector3(0.0, -12.7, -946.5), Vector3(22.0, 3.0, 7.0), MAT_CONCRETE)
+	_add_solid_box_rot(container, "Repulsion_StepRamp", Vector3(0.0, -11.4, -952.5), Vector3(22.0, 2.0, 8.0), Vector3(12.5, 0.0, 0.0), MAT_CONCRETE)
+	# Perk 5 (Velocity Converter): -15.5 -> ledge at -9.5 (+6.0m) -> gentle ramp to -6.0
+	_add_solid_box(container, "VelConv_ReachLedge", Vector3(0.0, -11.0, -1040.5), Vector3(22.0, 3.0, 7.0), MAT_CONCRETE)
+	_add_solid_box_rot(container, "VelConv_StepRamp", Vector3(0.0, -8.8, -1047.5), Vector3(22.0, 2.0, 10.5), Vector3(19.0, 0.0, 0.0), MAT_CONCRETE)
+
+	_sun_light = root.find_child("SunLight", true, false) as DirectionalLight3D
+	if _sun_light != null:
+		_sun_base_energy = _sun_light.light_energy
+		_sun_base_color = _sun_light.light_color
+	_end_final_rail = custom_lvl.get_node_or_null("FinalEscapeRail") as Node3D
+	if _player != null and _player.camera != null:
+		_player.camera.far = 5200.0
+
+	# Clear any AutoBackgroundSkyline buildings in front of the ending horizon sightline so nothing blocks the monster/animation!
+	_clear_ending_sightline(root)
+
+	_setup_red_sprite_lightning(root)
+	_setup_ending_setpiece(custom_lvl)
+
+
+func _clear_ending_sightline(parent: Node) -> void:
+	for child in parent.get_children():
+		if child is Node3D:
+			var n3 := child as Node3D
+			var nm := n3.name
+			var is_bg := nm.begins_with("EndlessSkyBlock") or nm.begins_with("EndlessPanelkaWall") or nm.begins_with("ImpossibleStack") or nm.begins_with("VoidCoreMonolith") or nm.begins_with("InvertedPanelkaSpire")
+			if is_bg and n3.global_position.z < -1515.0:
+				n3.visible = false
+				continue
+		if child.get_child_count() > 0:
+			_clear_ending_sightline(child)
+
+
+func _setup_red_sprite_lightning(scene_root: Node) -> void:
+	_sprite_pool.clear()
+	for i in range(3):
+		var mi := MeshInstance3D.new()
+		mi.name = "RedSpriteSky_%d" % i
+		var qm := QuadMesh.new()
+		qm.size = Vector2(145.0, 175.0)
+		mi.mesh = qm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 300.0
+		var sm := ShaderMaterial.new()
+		sm.shader = RED_SPRITE_SHADER
+		sm.set_shader_parameter(&"intensity", 0.0)
+		sm.set_shader_parameter(&"growth", 0.0)
+		sm.set_shader_parameter(&"seed", float(i + 1) * 13.7)
+		mi.material_override = sm
+		mi.visible = false
+		scene_root.add_child(mi)
+		_sprite_pool.append({
+			"mesh": mi,
+			"mat": sm,
+			"active": false,
+			"t": 0.0,
+			"dur": 0.55,
+			"peak": 1.2,
+		})
+
+
+func _setup_ending_setpiece(parent: Node3D) -> void:
+	_end_rig = Node3D.new()
+	_end_rig.name = "EndingCinematicRig"
+	parent.add_child(_end_rig)
+
+	# 1. Colossal red lightning backlight WAY WAY out on the horizon behind the monster (~2.1 km away!)
+	_end_sprite_mesh = MeshInstance3D.new()
+	_end_sprite_mesh.name = "EndingRedSpriteBacklight"
+	var sqm := QuadMesh.new()
+	sqm.size = Vector2(2400.0, 1950.0)
+	_end_sprite_mesh.mesh = sqm
+	_end_sprite_mesh.position = Vector3(0.0, 520.0, -3720.0)
+	_end_sprite_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_end_sprite_mesh.extra_cull_margin = 1800.0
+	_end_sprite_mat = ShaderMaterial.new()
+	_end_sprite_mat.shader = RED_SPRITE_SHADER
+	_end_sprite_mat.render_priority = 3
+	_end_sprite_mat.set_shader_parameter(&"intensity", 0.0)
+	_end_sprite_mat.set_shader_parameter(&"growth", 0.0)
+	_end_sprite_mat.set_shader_parameter(&"seed", 77.7)
+	_end_sprite_mesh.material_override = _end_sprite_mat
+	_end_sprite_mesh.visible = false
+	_end_rig.add_child(_end_sprite_mesh)
+
+	# 2. WAY WAY more distant (~1.9 km!), truly megalophobic fleshy ball monster looming HIGH ABOVE the foreground beam (PURE SILHOUETTE)
+	_end_monster_root = Node3D.new()
+	_end_monster_root.name = "ColossalFungiBallSilhouette"
+	_end_monster_root.position = Vector3(0.0, 445.0, -3550.0)
+	_end_monster_root.visible = false
+	_end_rig.add_child(_end_monster_root)
+
+	_end_monster_mat = StandardMaterial3D.new()
+	_end_monster_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_end_monster_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_end_monster_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_end_monster_mat.render_priority = 5
+	_end_monster_mat.albedo_color = Color(0.02, 0.006, 0.008, 0.0)
+	_end_monster_mat.disable_fog = true
+	_end_monster_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 213709
+
+	# 2b. Full Soviet Brutalist Megastructure Cityscape flanking the monster across BOTH horizons (scrolls infinitely down!)
+	_setup_ending_cityscape(rng)
+
+	# Massive bloated fleshy central orb (118m radius at 1.9 km distance!) + 24 irregular organic growths
+	var core_mi := MeshInstance3D.new()
+	var core_sp := SphereMesh.new()
+	core_sp.radius = 118.0
+	core_sp.height = 220.0
+	core_sp.radial_segments = 18
+	core_sp.rings = 10
+	core_mi.mesh = core_sp
+	core_mi.material_override = _end_monster_mat
+	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_end_monster_root.add_child(core_mi)
+
+	for bi in range(24):
+		var ang := rng.randf_range(0.0, TAU)
+		var elev := rng.randf_range(-0.80, 0.80)
+		var dist := rng.randf_range(82.0, 120.0)
+		var b_pos := Vector3(cos(ang) * cos(elev) * dist, sin(elev) * dist * 0.90, sin(ang) * cos(elev) * dist * 0.35)
+		var bulge := MeshInstance3D.new()
+		var bsp := SphereMesh.new()
+		var br := rng.randf_range(26.0, 54.0)
+		bsp.radius = br
+		bsp.height = br * rng.randf_range(1.4, 2.3)
+		bsp.radial_segments = 10
+		bsp.rings = 6
+		bulge.mesh = bsp
+		bulge.material_override = _end_monster_mat
+		bulge.position = b_pos
+		bulge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_end_monster_root.add_child(bulge)
+
+	# 16 thick sagging fungal mycelium lines spanning all the way across into BOTH distant flanking towers (x = ±580..±690)!
+	for side_s in [-1.0, 1.0]:
+		for li in range(8):
+			var p_start := Vector3(side_s * rng.randf_range(62.0, 112.0), rng.randf_range(-52.0, 96.0), rng.randf_range(-14.0, 14.0))
+			var p_end := Vector3(side_s * rng.randf_range(585.0, 695.0), rng.randf_range(-140.0, 440.0), rng.randf_range(-18.0, 30.0))
+			var sag := rng.randf_range(38.0, 98.0)
+			var prev_p := p_start
+			for seg in range(6):
+				var t1 := float(seg + 1) / 6.0
+				var next_p := p_start.lerp(p_end, t1)
+				next_p.y -= sin(t1 * PI) * sag
+				var diff := next_p - prev_p
+				var seg_len := diff.length()
+				if seg_len > 0.5:
+					var stalk := MeshInstance3D.new()
+					var cyl := CylinderMesh.new()
+					var r_s := rng.randf_range(4.2, 9.2)
+					cyl.top_radius = r_s * 0.85
+					cyl.bottom_radius = r_s
+					cyl.height = seg_len + 2.0
+					cyl.radial_segments = 6
+					stalk.mesh = cyl
+					stalk.material_override = _end_monster_mat
+					stalk.position = (prev_p + next_p) * 0.5
+					var dir_n := diff.normalized()
+					var up_ref := Vector3.UP if absf(dir_n.dot(Vector3.UP)) < 0.95 else Vector3.FORWARD
+					stalk.basis = Basis.looking_at(dir_n, up_ref) * Basis(Vector3.RIGHT, PI * 0.5)
+					stalk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					_end_monster_root.add_child(stalk)
+					if (seg == 2 or seg == 4) and rng.randf() < 0.55:
+						var nod := MeshInstance3D.new()
+						var nsp := SphereMesh.new()
+						nsp.radius = r_s * rng.randf_range(2.0, 3.2)
+						nsp.height = nsp.radius * 1.6
+						nsp.radial_segments = 6
+						nsp.rings = 4
+						nod.mesh = nsp
+						nod.material_override = _end_monster_mat
+						nod.position = next_p
+						nod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						_end_monster_root.add_child(nod)
+				prev_p = next_p
+
+	# Upper fungal stalks rising into the storm ceiling
+	for ui in range(8):
+		var sx := lerpf(-96.0, 96.0, float(ui) / 7.0) + rng.randf_range(-10.0, 10.0)
+		var seg_x := sx
+		var seg_y := 86.0
+		for seg in range(4):
+			var seg_h := rng.randf_range(85.0, 125.0)
+			var tilt := rng.randf_range(-0.18, 0.18)
+			var stalk := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			var r_b := rng.randf_range(3.8, 8.0) * (1.0 - float(seg) * 0.14)
+			cyl.top_radius = r_b * 0.75
+			cyl.bottom_radius = r_b
+			cyl.height = seg_h
+			cyl.radial_segments = 6
+			stalk.mesh = cyl
+			stalk.material_override = _end_monster_mat
+			stalk.position = Vector3(seg_x + sin(tilt) * seg_h * 0.5, seg_y + seg_h * 0.5, rng.randf_range(-12.0, 12.0))
+			stalk.rotation = Vector3(0.0, 0.0, -tilt)
+			stalk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_end_monster_root.add_child(stalk)
+			seg_x += sin(tilt) * seg_h
+			seg_y += seg_h * 0.96
+
+	# Lower drooping fungal hyphae tendrils hanging far down beneath the fleshy ball
+	for di in range(16):
+		var dx := lerpf(-96.0, 96.0, float(di) / 15.0) + rng.randf_range(-8.0, 8.0)
+		var cur_x := dx
+		var cur_y := -86.0
+		var segs := rng.randi_range(3, 5)
+		for seg in range(segs):
+			var sh := rng.randf_range(58.0, 92.0)
+			var tilt := rng.randf_range(-0.22, 0.22)
+			var tend := MeshInstance3D.new()
+			var tcyl := CylinderMesh.new()
+			var r_t := maxf(1.3, (7.4 - float(seg) * 1.45))
+			tcyl.top_radius = r_t
+			tcyl.bottom_radius = r_t * 0.55
+			tcyl.height = sh
+			tcyl.radial_segments = 6
+			tend.mesh = tcyl
+			tend.material_override = _end_monster_mat
+			tend.position = Vector3(cur_x + sin(tilt) * sh * 0.5, cur_y - sh * 0.5, rng.randf_range(-12.0, 12.0))
+			tend.rotation = Vector3(0.0, 0.0, tilt)
+			tend.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_end_monster_root.add_child(tend)
+			cur_x += sin(tilt) * sh
+			cur_y -= sh * 0.95
+
+	# 3. Foreground suspended steel/concrete beam & taut tension line OVER FinalEscapeRail at z = -1644!
+	# (Timed for dramatic 5.8s live grind from z=-1563 at 13.5 m/s!)
+	_end_beam = Node3D.new()
+	_end_beam.name = "EndingSuspendedBeam"
+	_end_beam_base_pos = Vector3(0.0, -5.5, -1644.0)
+	_end_beam.position = _end_beam_base_pos
+	_end_rig.add_child(_end_beam)
+
+	var b_main := MeshInstance3D.new()
+	var b_box := BoxMesh.new()
+	b_box.size = Vector3(16.0, 2.4, 2.8)
+	b_main.mesh = b_box
+	b_main.material_override = MAT_DARK_CONCRETE
+	_end_beam.add_child(b_main)
+
+	var b_flange := MeshInstance3D.new()
+	var bf_box := BoxMesh.new()
+	bf_box.size = Vector3(16.4, 0.50, 3.2)
+	b_flange.mesh = bf_box
+	b_flange.material_override = MAT_RUST_STEEL
+	b_flange.position = Vector3(0.0, -1.25, 0.0)
+	_end_beam.add_child(b_flange)
+
+	var b_haz := MeshInstance3D.new()
+	var bh_box := BoxMesh.new()
+	bh_box.size = Vector3(15.6, 0.60, 2.95)
+	b_haz.mesh = bh_box
+	b_haz.material_override = MAT_HAZARD
+	b_haz.position = Vector3(0.0, 0.0, 0.0)
+	_end_beam.add_child(b_haz)
+
+	var cable_mat := StandardMaterial3D.new()
+	cable_mat.albedo_color = Color(0.14, 0.15, 0.16)
+	cable_mat.roughness = 0.65
+	cable_mat.metallic = 0.55
+
+	_end_cable_top = MeshInstance3D.new()
+	var ct_cyl := CylinderMesh.new()
+	ct_cyl.top_radius = 0.11
+	ct_cyl.bottom_radius = 0.11
+	ct_cyl.height = 55.0
+	ct_cyl.radial_segments = 6
+	_end_cable_top.mesh = ct_cyl
+	_end_cable_top.material_override = cable_mat
+	_end_cable_top.position = Vector3(0.0, 26.5, -1644.0)
+	_end_rig.add_child(_end_cable_top)
+
+	_end_cable_bot = MeshInstance3D.new()
+	var cb_cyl := CylinderMesh.new()
+	cb_cyl.top_radius = 0.11
+	cb_cyl.bottom_radius = 0.11
+	cb_cyl.height = 9.0
+	cb_cyl.radial_segments = 6
+	_end_cable_bot.mesh = cb_cyl
+	_end_cable_bot.material_override = cable_mat
+	_end_cable_bot.position = Vector3(0.0, -0.5, -1644.0)
+	_end_rig.add_child(_end_cable_bot)
+
+	# 4. Shattering pipe debris spawned at the impact zone (z = -1644, y = -17.9) when beam hits FinalEscapeRail
+	_end_pipes.clear()
+	for pi in range(5):
+		var pm := MeshInstance3D.new()
+		var pcyl := CylinderMesh.new()
+		pcyl.top_radius = 0.30
+		pcyl.bottom_radius = 0.30
+		pcyl.height = 5.0
+		pcyl.radial_segments = 10
+		pm.mesh = pcyl
+		pm.material_override = MAT_RUST_STEEL
+		pm.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		var pz := -1636.0 - float(pi) * 4.8
+		pm.position = Vector3(0.0, -17.9, pz)
+		pm.visible = false
+		_end_rig.add_child(pm)
+		_end_pipes.append({
+			"node": pm,
+			"vel": Vector3(rng.randf_range(-5.5, 5.5), rng.randf_range(-3.0, 2.5), rng.randf_range(-4.0, 4.0)),
+			"ang": Vector3(rng.randf_range(-3.5, 3.5), rng.randf_range(-2.8, 2.8), rng.randf_range(-4.2, 4.2)),
+		})
+
+	# 5. Stylized PSX organic acoustic shockwaves radiating from the monster during its roar toward the beam!
+	var roar_sh := _build_roar_wave_shader()
+	_end_roar_rings.clear()
+	for ri in range(4):
+		var rmi := MeshInstance3D.new()
+		rmi.name = "RoarShockwavePulse_%d" % ri
+		var rq := QuadMesh.new()
+		rq.size = Vector2(2.0, 2.0)
+		rmi.mesh = rq
+		rmi.position = Vector3(0.0, 445.0, -3550.0)
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rmi.extra_cull_margin = 1600.0
+		var rmat := ShaderMaterial.new()
+		rmat.shader = roar_sh
+		rmat.render_priority = 6
+		rmat.set_shader_parameter(&"progress", 0.0)
+		rmat.set_shader_parameter(&"intensity", 0.0)
+		rmat.set_shader_parameter(&"seed", float(ri + 1) * 19.3)
+		rmi.material_override = rmat
+		rmi.visible = false
+		_end_rig.add_child(rmi)
+		_end_roar_rings.append({
+			"node": rmi,
+			"mat": rmat,
+			"delay": float(ri) * 0.44,
+		})
+
+
+func _build_roar_wave_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform float progress : hint_range(0.0, 1.0) = 0.0;
+uniform float intensity : hint_range(0.0, 2.0) = 0.0;
+uniform float seed = 1.0;
+
+float hash11(float p) {
+	p = fract(p * 0.1031);
+	p *= p + 33.33;
+	p *= p + p;
+	return fract(p);
+}
+
+float bayer4(vec2 p) {
+	ivec2 ip = ivec2(mod(p, 4.0));
+	int idx = ip.y * 4 + ip.x;
+	const float m[16] = float[16](
+		0.0, 8.0, 2.0, 10.0,
+		12.0, 4.0, 14.0, 6.0,
+		3.0, 11.0, 1.0, 9.0,
+		15.0, 7.0, 13.0, 5.0
+	);
+	return (m[idx] + 0.5) / 16.0;
+}
+
+void vertex() {
+	// Full billboard facing camera so the acoustic pressure front rolls squarely down the canyon
+	vec3 cam_right = INV_VIEW_MATRIX[0].xyz;
+	vec3 cam_up = INV_VIEW_MATRIX[1].xyz;
+	vec3 world_pos = MODEL_MATRIX[3].xyz
+		+ cam_right * VERTEX.x * length(MODEL_MATRIX[0].xyz)
+		+ cam_up * VERTEX.y * length(MODEL_MATRIX[1].xyz);
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world_pos, 1.0);
+}
+
+void fragment() {
+	if (intensity <= 0.005) {
+		discard;
+	}
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	if (r > 0.99 || r < 0.04) {
+		discard;
+	}
+	float ang = atan(p.y, p.x);
+
+	// Very subtle, natural atmospheric air-turbulence (grounded sonic shockfront, not cartoonish wavy lobes)
+	float warp = sin(ang * 4.0 + seed) * 0.008
+		+ sin(ang * 9.0 - progress * 4.5 + seed * 2.1) * 0.005;
+	float rw = r + warp;
+
+	// Natural soft atmospheric condensation / pressure-wave density variation around the ring
+	float mist_var = 0.78 + 0.22 * sin(ang * 3.0 + seed * 1.4) * cos(ang * 5.0 - progress * 2.5);
+
+	// Soft realistic sonic shockfront band + delicate trailing air-compression ripple (bold & crisp crimson)
+	float front_band = exp(-pow((rw - 0.80) / 0.044, 2.0)) * mist_var;
+	float sharp_edge = exp(-pow((rw - 0.812) / 0.015, 2.0)) * 0.85 * mist_var;
+	float trail_wave = exp(-pow((rw - 0.69) / 0.052, 2.0)) * 0.44;
+
+	float edge_fade = (1.0 - smoothstep(0.89, 0.99, r)) * smoothstep(0.15, 0.45, r);
+	float energy = (front_band * 1.35 + sharp_edge + trail_wave) * edge_fade * intensity;
+
+	if (energy < 0.02) {
+		discard;
+	}
+	// Subtle PSX Bayer dithering only at the faint outer edges
+	if (energy < 0.14 && bayer4(FRAGCOORD.xy) > energy * 7.2) {
+		discard;
+	}
+
+	vec3 haze_col = vec3(0.92, 0.16, 0.13);
+	vec3 crest_col = vec3(1.0, 0.46, 0.36);
+	vec3 col = mix(haze_col, crest_col, clamp(sharp_edge * intensity * 0.65, 0.0, 1.0));
+	ALBEDO = col * clamp(energy, 0.0, 1.65);
+	ALPHA = clamp(energy, 0.0, 0.92);
+}
+"""
+	return sh
+
+
+func _add_city_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material, yaw_rad: float = 0.0) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	if absf(yaw_rad) > 0.001:
+		mi.rotation.y = yaw_rad
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 1400.0
+	parent.add_child(mi)
+
+
+func _add_city_impossible_stack(parent: Node3D, base_xz: Vector3, w: float, d: float, top_y: float, mat: Material, rng: RandomNumberGenerator) -> void:
+	# Matches tutorial.tscn ImpossibleStack archetype: infinite central spine + staggered cantilevered slabs & overhanging concrete collars
+	var spine_h := top_y + 3900.0
+	_add_city_box(parent, Vector3(base_xz.x, top_y - spine_h * 0.5, base_xz.z), Vector3(w * 0.62, spine_h, d * 0.62), mat)
+	var tiers := rng.randi_range(6, 8)
+	for ti in range(tiers):
+		var ty := top_y - 120.0 - float(ti) * rng.randf_range(240.0, 310.0)
+		var ox := rng.randf_range(-w * 0.24, w * 0.24)
+		var oz := rng.randf_range(-d * 0.16, d * 0.16)
+		var bw := w * rng.randf_range(0.88, 1.24)
+		var bh := rng.randf_range(145.0, 215.0)
+		var bd := d * rng.randf_range(0.84, 1.15)
+		var yaw := rng.randf_range(-0.14, 0.14) if (ti % 3 == 1) else 0.0
+		_add_city_box(parent, Vector3(base_xz.x + ox, ty, base_xz.z + oz), Vector3(bw, bh, bd), mat, yaw)
+		# Overhanging brutalist floor collar beneath each stacked block
+		_add_city_box(parent, Vector3(base_xz.x + ox, ty - bh * 0.5 - 12.0, base_xz.z + oz), Vector3(bw * 1.12, 24.0, bd * 1.10), mat, yaw)
+	# Rooftop utility crown + thin Soviet broadcast spire
+	_add_city_box(parent, Vector3(base_xz.x + rng.randf_range(-w * 0.15, w * 0.15), top_y + 42.0, base_xz.z), Vector3(w * 0.44, 84.0, d * 0.42), mat)
+	_add_city_box(parent, Vector3(base_xz.x + rng.randf_range(-w * 0.12, w * 0.12), top_y + 150.0, base_xz.z), Vector3(9.0, 175.0, 9.0), mat)
+
+
+func _add_city_panelka_wall(parent: Node3D, base_xz: Vector3, w: float, d: float, top_y: float, mat: Material, rng: RandomNumberGenerator) -> void:
+	# Matches tutorial.tscn EndlessPanelkaWall archetype: colossal slab + protruding vertical elevator shafts + cantilevered wings + roof cornice
+	var slab_h := top_y + 3900.0
+	_add_city_box(parent, Vector3(base_xz.x, top_y - slab_h * 0.5, base_xz.z), Vector3(w, slab_h, d), mat)
+	# Heavy brutalist cornice lip near roof & mid-level
+	_add_city_box(parent, Vector3(base_xz.x, top_y - 18.0, base_xz.z), Vector3(w * 1.10, 36.0, d * 1.12), mat)
+	_add_city_box(parent, Vector3(base_xz.x, top_y - 480.0, base_xz.z), Vector3(w * 1.09, 32.0, d * 1.10), mat)
+	# Vertical elevator/staircase shafts protruding from the front/side
+	for si in range(3):
+		var sx := base_xz.x + lerpf(-w * 0.34, w * 0.34, float(si) / 2.0)
+		_add_city_box(parent, Vector3(sx, top_y - slab_h * 0.5 + 32.0, base_xz.z + d * 0.45), Vector3(w * 0.14, slab_h + 64.0, d * 0.28), mat)
+	# Cantilevered ImpossibleWing side blocks jutting outward
+	for wi in range(3):
+		var side_dir := -1.0 if (wi % 2 == 0) else 1.0
+		var wy := top_y - 190.0 - float(wi) * rng.randf_range(310.0, 420.0)
+		var ww := w * rng.randf_range(0.42, 0.65)
+		var wh := rng.randf_range(135.0, 210.0)
+		_add_city_box(parent, Vector3(base_xz.x + side_dir * (w * 0.5 + ww * 0.35), wy, base_xz.z), Vector3(ww, wh, d * 0.78), mat)
+		_add_city_box(parent, Vector3(base_xz.x + side_dir * (w * 0.5 + ww * 0.35), wy - wh * 0.5 - 10.0, base_xz.z), Vector3(ww * 1.12, 22.0, d * 0.86), mat)
+	# Rooftop penthouse + twin industrial masts
+	_add_city_box(parent, Vector3(base_xz.x - w * 0.18, top_y + 46.0, base_xz.z), Vector3(w * 0.38, 92.0, d * 0.45), mat)
+	_add_city_box(parent, Vector3(base_xz.x + w * 0.24, top_y + 125.0, base_xz.z), Vector3(8.5, 160.0, 8.5), mat)
+
+
+func _add_city_void_monolith(parent: Node3D, base_xz: Vector3, w: float, d: float, top_y: float, mat: Material, rng: RandomNumberGenerator) -> void:
+	# Matches tutorial.tscn VoidCoreMonolith archetype: twin split monolith slabs with a stark void slit bridged by sky-corridors
+	var slab_h := top_y + 3900.0
+	var gap := w * 0.26
+	var half_w := (w - gap) * 0.5
+	for side_s: float in [-1.0, 1.0]:
+		var sx: float = base_xz.x + side_s * (gap * 0.5 + half_w * 0.5)
+		_add_city_box(parent, Vector3(sx, top_y - slab_h * 0.5, base_xz.z), Vector3(half_w, slab_h, d), mat)
+	# Chunky brutalist cross-bridges spanning the void slit
+	for bi in range(6):
+		var by := top_y - 110.0 - float(bi) * rng.randf_range(290.0, 380.0)
+		_add_city_box(parent, Vector3(base_xz.x, by, base_xz.z), Vector3(w * 1.06, rng.randf_range(52.0, 88.0), d * 0.82), mat)
+	# Heavy overhead lintel bridging both monolith crowns
+	_add_city_box(parent, Vector3(base_xz.x, top_y + 24.0, base_xz.z), Vector3(w * 1.12, 56.0, d * 1.04), mat)
+	_add_city_box(parent, Vector3(base_xz.x, top_y + 120.0, base_xz.z), Vector3(10.0, 150.0, 10.0), mat)
+
+
+func _build_ending_skyline_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, depth_draw_never, fog_disabled;
+
+uniform vec3 fog_color : source_color = vec3(0.48, 0.20, 0.17);
+uniform vec3 sky_top_color : source_color = vec3(0.24, 0.10, 0.10);
+uniform vec3 silhouette_color : source_color = vec3(0.014, 0.004, 0.005);
+uniform float reveal : hint_range(0.0, 1.0) = 0.0;
+uniform float mist_softness : hint_range(0.0, 1.0) = 0.25;
+
+float bayer4(vec2 p) {
+	ivec2 ip = ivec2(mod(p, 4.0));
+	int idx = ip.y * 4 + ip.x;
+	const float m[16] = float[16](
+		0.0, 8.0, 2.0, 10.0,
+		12.0, 4.0, 14.0, 6.0,
+		3.0, 11.0, 1.0, 9.0,
+		15.0, 7.0, 13.0, 5.0
+	);
+	return (m[idx] / 16.0) - 0.5;
+}
+
+void fragment() {
+	if (reveal <= 0.002) {
+		discard;
+	}
+	vec4 ray_view = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, 0.5, 1.0);
+	vec3 ray_dir_view = normalize(ray_view.xyz / max(abs(ray_view.w), 0.000001) * sign(ray_view.w));
+	vec3 ray_dir_world = normalize((INV_VIEW_MATRIX * vec4(ray_dir_view, 0.0)).xyz);
+
+	// Match exact vertical crimson sky gradient from psx_camera.gdshader so silhouettes emerge seamlessly from fog!
+	vec3 env_fog = mix(fog_color, sky_top_color, smoothstep(0.08, 0.78, max(ray_dir_world.y, 0.0)));
+	env_fog = clamp((env_fog - 0.5) * 1.03 + 0.5, vec3(0.0), vec3(1.0));
+
+	// Natural atmospheric mist: softens lower abyss & high storm cloud tops, sharper near the backlit canyon
+	float height_mist = smoothstep(-0.55, -0.05, ray_dir_world.y) * (1.0 - smoothstep(0.32, 0.72, ray_dir_world.y) * 0.55);
+	float edge_mist = mix(1.0, 0.72, abs(SCREEN_UV.x - 0.5) * 2.0 * mist_softness);
+	float eff = clamp(reveal * mix(1.0 - mist_softness, 1.0, height_mist) * edge_mist, 0.0, 1.0);
+
+	vec3 col = mix(env_fog, silhouette_color, eff);
+	float d = bayer4(FRAGCOORD.xy);
+	col = clamp(col + vec3(d * 0.015), vec3(0.0), vec3(1.0));
+
+	ALBEDO = col;
+	ALPHA = smoothstep(0.002, 0.04, reveal);
+}
+"""
+	return sh
+
+
+func _setup_ending_cityscape(rng: RandomNumberGenerator) -> void:
+	_end_city_root = Node3D.new()
+	_end_city_root.name = "EndingBrutalistSkyline"
+	_end_city_root.position = Vector3(0.0, 445.0, -3550.0)
+	_end_city_root.visible = false
+	_end_rig.add_child(_end_city_root)
+
+	# 3 sky-matched atmospheric fog-dissolve ShaderMaterials (zero box-overlap seams, natural organic emergence from crimson fog!)
+	# Render priority order: far(1) -> mid(2) -> lightning(3) -> near(4) -> monster(5) -> roar rings(6)
+	var sky_sh := _build_ending_skyline_shader()
+	_end_city_mats.clear()
+	_end_city_reveal = [0.0, 0.0, 0.0]
+	var mat_defs := [
+		[Color(0.012, 0.003, 0.004, 1.0), 4, 0.24],  # Layer 0: nearest canyon anchor towers (in front of lightning!)
+		[Color(0.032, 0.007, 0.008, 1.0), 2, 0.42],  # Layer 1: mid-horizon brutalist skyline
+		[Color(0.072, 0.016, 0.017, 1.0), 1, 0.58],  # Layer 2: far crimson-haze megastructures
+	]
+	for md in mat_defs:
+		var m := ShaderMaterial.new()
+		m.shader = sky_sh
+		m.render_priority = int(md[1])
+		m.set_shader_parameter(&"silhouette_color", md[0])
+		m.set_shader_parameter(&"mist_softness", float(md[2]))
+		m.set_shader_parameter(&"reveal", 0.0)
+		_end_city_mats.append(m)
+
+	var m_near := _end_city_mats[0]
+	var m_mid := _end_city_mats[1]
+	var m_far := _end_city_mats[2]
+
+	# 1. Primary monster-anchoring canyon towers at x = ±650 (where the 16 fungal lines physically latch on!)
+	_add_city_panelka_wall(_end_city_root, Vector3(-650.0, 0.0, 32.0), 235.0, 185.0, 680.0, m_near, rng)
+	_add_city_impossible_stack(_end_city_root, Vector3(650.0, 0.0, 28.0), 245.0, 190.0, 650.0, m_near, rng)
+
+	# 2. Rich flanking Soviet skyline stretching wide across BOTH left and right horizons (central |x| < 520 stays 100% open!)
+	var mid_towers := [
+		# [x, z_off, width, depth, top_y, archetype(0=stack,1=panelka,2=void)]
+		[-960.0, 68.0, 230.0, 175.0, 560.0, 0],
+		[960.0, 62.0, 240.0, 175.0, 595.0, 2],
+		[-1290.0, -45.0, 265.0, 195.0, 745.0, 2],
+		[1300.0, -35.0, 255.0, 190.0, 720.0, 1],
+		[-1640.0, 95.0, 245.0, 180.0, 510.0, 1],
+		[1660.0, 88.0, 250.0, 185.0, 540.0, 0],
+		[-2020.0, -60.0, 280.0, 200.0, 670.0, 0],
+		[2040.0, -50.0, 275.0, 200.0, 690.0, 2],
+		[-2420.0, 40.0, 290.0, 210.0, 610.0, 1],
+		[2440.0, 48.0, 285.0, 205.0, 580.0, 0],
+	]
+	for td in mid_towers:
+		var pos := Vector3(float(td[0]), 0.0, float(td[1]))
+		var arch := int(td[5])
+		if arch == 0:
+			_add_city_impossible_stack(_end_city_root, pos, float(td[2]), float(td[3]), float(td[4]), m_mid, rng)
+		elif arch == 1:
+			_add_city_panelka_wall(_end_city_root, pos, float(td[2]), float(td[3]), float(td[4]), m_mid, rng)
+		else:
+			_add_city_void_monolith(_end_city_root, pos, float(td[2]), float(td[3]), float(td[4]), m_mid, rng)
+
+	# Brutalist high-altitude skybridges linking adjacent side towers (iconic brutalist megastructure vibe)
+	_add_city_box(_end_city_root, Vector3(-805.0, 140.0, 50.0), Vector3(310.0, 46.0, 52.0), m_mid)
+	_add_city_box(_end_city_root, Vector3(-805.0, -340.0, 50.0), Vector3(310.0, 58.0, 58.0), m_mid)
+	_add_city_box(_end_city_root, Vector3(805.0, 210.0, 45.0), Vector3(310.0, 48.0, 52.0), m_mid)
+	_add_city_box(_end_city_root, Vector3(805.0, -290.0, 45.0), Vector3(310.0, 56.0, 58.0), m_mid)
+	_add_city_box(_end_city_root, Vector3(-1465.0, 260.0, 25.0), Vector3(360.0, 52.0, 54.0), m_mid)
+	_add_city_box(_end_city_root, Vector3(1480.0, 195.0, 25.0), Vector3(360.0, 52.0, 54.0), m_mid)
+
+	# 3. Far hazy crimson horizon megastructures behind the mid row so neither side ever looks empty
+	var far_towers := [
+		[-820.0, -290.0, 260.0, 190.0, 820.0, 1],
+		[830.0, -280.0, 270.0, 190.0, 795.0, 0],
+		[-1150.0, -330.0, 290.0, 210.0, 660.0, 0],
+		[1160.0, -320.0, 285.0, 205.0, 685.0, 2],
+		[-1510.0, -310.0, 310.0, 220.0, 840.0, 2],
+		[1520.0, -305.0, 305.0, 220.0, 815.0, 1],
+		[-1890.0, -340.0, 320.0, 220.0, 760.0, 1],
+		[1910.0, -335.0, 315.0, 220.0, 780.0, 0],
+		[-2280.0, -320.0, 330.0, 230.0, 860.0, 0],
+		[2300.0, -325.0, 330.0, 230.0, 835.0, 2],
+	]
+	for ftd in far_towers:
+		var fpos := Vector3(float(ftd[0]), 0.0, float(ftd[1]))
+		var farch := int(ftd[5])
+		if farch == 0:
+			_add_city_impossible_stack(_end_city_root, fpos, float(ftd[2]), float(ftd[3]), float(ftd[4]), m_far, rng)
+		elif farch == 1:
+			_add_city_panelka_wall(_end_city_root, fpos, float(ftd[2]), float(ftd[3]), float(ftd[4]), m_far, rng)
+		else:
+			_add_city_void_monolith(_end_city_root, fpos, float(ftd[2]), float(ftd[3]), float(ftd[4]), m_far, rng)
+
+	# 4. Closer peripheral canyon megastructures (world z ~ -2500..-2820, wide out at |x| >= 840 so they frame the edges with huge parallax!)
+	_add_city_impossible_stack(_end_city_root, Vector3(-940.0, 0.0, 780.0), 210.0, 170.0, 480.0, m_near, rng)
+	_add_city_panelka_wall(_end_city_root, Vector3(950.0, 0.0, 760.0), 215.0, 175.0, 510.0, m_near, rng)
+	_add_city_void_monolith(_end_city_root, Vector3(-1340.0, 0.0, 960.0), 220.0, 180.0, 560.0, m_near, rng)
+	_add_city_impossible_stack(_end_city_root, Vector3(1350.0, 0.0, 940.0), 225.0, 180.0, 540.0, m_near, rng)
+
+
+func _end_sun_city_ready() -> bool:
+	return _end_city_mats.size() >= 3
+
+
+func _play_ending_sfx(path: String, vol_db: float, pitch: float, bus_name: StringName = &"SFX_World") -> void:
+	var st := _load_audio(path, false)
+	if st == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.bus = bus_name
+	p.volume_db = vol_db
+	p.pitch_scale = pitch
+	p.stream = st
+	add_child(p)
+	p.play()
+	_end_sfx_players.append(p)
+
+
+func _add_slide_speed_gate(parent: Node3D, gate_name: String, z_pos: float, floor_y: float, width: float, max_spd: float) -> void:
+	var g := Node3D.new()
+	g.name = gate_name
+	g.position = Vector3(0.0, floor_y, z_pos)
+	parent.add_child(g)
+
+	# Low slide-under wall: bottom clearance 1.55m above floor (forces slide/crouch, caps height naturally), 14m tall so cannot jump over
+	var wall_h := 14.0
+	var clearance := 1.55
+	_add_solid_box(g, "HeaderWall", Vector3(0.0, clearance + wall_h * 0.5, 0.0), Vector3(width + 4.0, wall_h, 1.8), MAT_DARK_CONCRETE)
+	# Hazard stripe along the bottom edge so the slide-under opening is unmistakable
+	_add_solid_box(g, "HazardLip", Vector3(0.0, clearance + 0.35, 0.95), Vector3(width + 2.0, 0.70, 0.25), MAT_HAZARD)
+	# Side pillars framing the gate
+	for sx in [-(width * 0.5 + 1.0), (width * 0.5 + 1.0)]:
+		_add_solid_box(g, "Pillar_%d" % int(sx), Vector3(sx, (clearance + wall_h) * 0.5, 0.0), Vector3(2.0, clearance + wall_h, 2.2), MAT_DARK_CONCRETE)
+
+	# SpeedArrestor rotated 90 deg so its posts sit at the left/right edges (not center!) and caps speed on exit
+	var arr := SPEED_ARRESTOR_SCRIPT.new() as SpeedArrestor
+	arr.name = "SpeedCap"
+	arr.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	arr.field_size = Vector3(2.4, clearance + 0.4, width)
+	arr.min_exit_speed = 15.0
+	arr.max_exit_speed = max_spd
+	arr.field_color = Color(0.88, 0.54, 0.18)
+	arr.position = Vector3(0.0, 0.0, -1.2)
+	g.add_child(arr)
+
+
+func _add_solid_box(parent: Node3D, node_name: String, pos: Vector3, sz: Vector3, mat: Material) -> void:
+	var sb := StaticBody3D.new()
+	sb.name = node_name
+	sb.position = pos
+	sb.collision_mask = 0
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	sb.add_child(mi)
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = sz
+	col.shape = bs
+	sb.add_child(col)
+	parent.add_child(sb)
+
+
+func _add_solid_box_rot(parent: Node3D, node_name: String, pos: Vector3, sz: Vector3, rot_deg: Vector3, mat: Material) -> void:
+	var sb := StaticBody3D.new()
+	sb.name = node_name
+	sb.position = pos
+	sb.rotation_degrees = rot_deg
+	sb.collision_mask = 0
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	sb.add_child(mi)
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = sz
+	col.shape = bs
+	sb.add_child(col)
+	parent.add_child(sb)
+
+
 func show_slowmo_prompt(
 	_prompt_id: String,
 	title: String,
@@ -504,11 +1686,12 @@ func show_slowmo_prompt(
 	_prompt_slowmo_scale = clampf(slowmo_scale, 0.05, 0.22)
 
 	_prompt_title.text = title
-	_prompt_body.text = body
+	_prompt_body.text = _resolve_keybinds(body)
 	var badge := _format_key_badge(key_action)
 	_prompt_key_badge.text = badge
 	_prompt_key_badge.visible = not badge.is_empty()
-	_prompt_hint_lbl.text = "[CLICK] OR [ENTER] TO CONTINUE"
+	if _prompt_click_corner != null:
+		_prompt_click_corner.visible = true
 
 	_prompt_bar_fill.anchor_right = 1.0
 	_prompt_root.visible = true
@@ -570,10 +1753,24 @@ func trigger_finish_sequence(run_time: float, peak_spd: float) -> void:
 	_finish_shown = false
 	_finish_time_sec = run_time
 	_finish_peak_spd = peak_spd
+	_end_strike_fired = false
+	_end_roar_fired = false
+	_end_snap_fired = false
+	_end_impact_fired = false
+	_end_fall_t = 0.0
+	_end_beam_vel_y = 0.0
 
 	if _player != null and is_instance_valid(_player):
 		_player.tutorial_completed_lock = true
+		_player.cutscene_hold_player = false
 		_player.course_active = false
+		# Keep the player LIVE-grinding on FinalEscapeRail (13.5 m/s for dramatic 5.8s approach!)
+		if _player._active_rail == null and _end_final_rail is GrindRail:
+			_player.attach_to_rail_near_current(_end_final_rail as GrindRail, 13.5)
+		else:
+			_player.set_intro_rail_speed(13.5)
+		_end_start_yaw = _player.rotation.y
+		_end_start_pitch = _player._pitch
 	if _hud_layer != null:
 		_hud_layer.visible = false
 
@@ -581,6 +1778,8 @@ func trigger_finish_sequence(run_time: float, peak_spd: float) -> void:
 	_curtain.color.a = 0.0
 	_finish_root.visible = false
 	_finish_root.modulate.a = 0.0
+	if _end_city_root != null:
+		_end_city_root.visible = true
 
 
 func _process(delta: float) -> void:
@@ -590,6 +1789,19 @@ func _process(delta: float) -> void:
 	_elapsed += real_dt
 
 	_update_eerie_soundscape(real_dt)
+	_update_red_sprite_lightning(real_dt)
+
+	if _end_city_root != null and _player != null and is_instance_valid(_player):
+		var show_city := _finish_active or _player.global_position.z < -1350.0
+		_end_city_root.visible = show_city
+		if show_city and not _finish_active and _end_city_mats.size() >= 3:
+			# Subtle, ghostly emergence out of the crimson fog as the player grinds toward the abyss
+			var approach := clampf((-1350.0 - _player.global_position.z) / 220.0, 0.0, 1.0)
+			var ease_app := approach * approach * (3.0 - 2.0 * approach)
+			var targets := [ease_app * 0.24, ease_app * 0.14, ease_app * 0.07]
+			for ci in range(3):
+				_end_city_reveal[ci] = lerpf(_end_city_reveal[ci], targets[ci], clampf(real_dt * 3.5, 0.0, 1.0))
+				_end_city_mats[ci].set_shader_parameter(&"reveal", _end_city_reveal[ci])
 
 	if _intro_active:
 		_update_intro(real_dt)
@@ -685,9 +1897,332 @@ func _update_prompt(real_dt: float) -> void:
 			_player.tutorial_slowmo_active = false
 
 
+func _update_red_sprite_lightning(real_dt: float) -> void:
+	if _finish_active or _player == null or not is_instance_valid(_player):
+		return
+	# Process delayed PSX thunder rolls
+	var ti := _pending_thunders.size() - 1
+	while ti >= 0:
+		var td: Dictionary = _pending_thunders[ti]
+		td["delay"] = float(td["delay"]) - real_dt
+		if float(td["delay"]) <= 0.0:
+			if _thunder_player != null and _psx_thunder_wav != null:
+				_thunder_player.stream = _psx_thunder_wav
+				_thunder_player.pitch_scale = float(td["pitch"])
+				_thunder_player.volume_db = float(td["vol"])
+				_thunder_player.play()
+			_pending_thunders.remove_at(ti)
+		ti -= 1
+
+	var max_flash := 0.0
+	for item in _sprite_pool:
+		if bool(item["active"]):
+			item["t"] = float(item["t"]) + real_dt
+			var t: float = float(item["t"])
+			var dur: float = float(item["dur"])
+			var sm: ShaderMaterial = item["mat"]
+			var mi: MeshInstance3D = item["mesh"]
+			if t >= dur:
+				item["active"] = false
+				mi.visible = false
+				sm.set_shader_parameter(&"intensity", 0.0)
+				sm.set_shader_parameter(&"growth", 0.0)
+			else:
+				var p := t / dur
+				# Crisp fast downward bolt strike over the first 16%, then atmospheric multi-flicker decay
+				var grow_p := clampf(p / 0.16, 0.0, 1.0)
+				var f1 := exp(-pow((p - 0.18) * 5.2, 2.0))
+				var f2 := exp(-pow((p - 0.48) * 4.8, 2.0)) * 0.78
+				var f3 := exp(-pow((p - 0.76) * 5.6, 2.0)) * 0.40
+				var env := clampf(f1 + f2 + f3, 0.0, 1.0) * float(item["peak"])
+				sm.set_shader_parameter(&"growth", grow_p)
+				sm.set_shader_parameter(&"intensity", env)
+				max_flash = maxf(max_flash, env)
+
+	if _sun_light != null and is_instance_valid(_sun_light):
+		if max_flash > 0.01:
+			_sun_light.light_energy = _sun_base_energy + max_flash * 0.90
+			_sun_light.light_color = _sun_base_color.lerp(Color(1.0, 0.22, 0.16, 1.0), clampf(max_flash * 0.58, 0.0, 0.78))
+		else:
+			_sun_light.light_energy = lerpf(_sun_light.light_energy, _sun_base_energy, clampf(real_dt * 12.0, 0.0, 1.0))
+			_sun_light.light_color = _sun_light.light_color.lerp(_sun_base_color, clampf(real_dt * 12.0, 0.0, 1.0))
+
+	if _intro_active or _finish_active:
+		return
+	_sprite_next_cd -= real_dt
+	if _sprite_next_cd <= 0.0:
+		_sprite_next_cd = lerpf(8.5, 4.2, _dread_level) + randf_range(-0.8, 1.8)
+		for item in _sprite_pool:
+			if not bool(item["active"]):
+				item["active"] = true
+				item["t"] = 0.0
+				item["dur"] = randf_range(0.95, 1.35)
+				item["peak"] = randf_range(1.20, 1.85)
+				var mi: MeshInstance3D = item["mesh"]
+				var sm: ShaderMaterial = item["mat"]
+				sm.set_shader_parameter(&"seed", randf_range(1.0, 5000.0))
+				sm.set_shader_parameter(&"growth", 0.0)
+				# Spread strikes across the ENTIRE wide sky horizon (-82°..+82° around player's look direction), never repeating the same spot!
+				var p_pos := _player.global_position
+				var fwd := -_player.global_transform.basis.z
+				var base_yaw := atan2(fwd.x, fwd.z)
+				var rel_ang := randf_range(-1.42, 1.42)
+				for _try_i in range(6):
+					if absf(rel_ang - _last_sprite_angle) >= 0.52:
+						break
+					rel_ang = randf_range(-1.42, 1.42)
+				_last_sprite_angle = rel_ang
+				var world_ang := base_yaw + rel_ang
+				var dist := randf_range(185.0, 520.0)
+				var height_off := randf_range(42.0, 165.0)
+				var sc := randf_range(0.75, 1.55) * (dist / 260.0)
+				mi.global_position = Vector3(
+					p_pos.x + sin(world_ang) * dist,
+					p_pos.y + height_off,
+					p_pos.z + cos(world_ang) * dist
+				)
+				mi.scale = Vector3(sc, sc * randf_range(0.90, 1.25), 1.0)
+				mi.visible = true
+				# Immediate realistic atmospheric lightning crack + delayed deep rolling canyon thunder!
+				if _crack_player != null and _psx_crack_wav != null:
+					_crack_player.stream = _psx_crack_wav
+					_crack_player.pitch_scale = randf_range(0.84, 1.16)
+					_crack_player.volume_db = lerpf(-3.5, 0.5, _dread_level)
+					_crack_player.play()
+				_pending_thunders.append({
+					"delay": randf_range(0.22, 0.52),
+					"pitch": randf_range(0.80, 1.08),
+					"vol": lerpf(-2.0, 2.0, _dread_level),
+				})
+				break
+
+
 func _update_finish(real_dt: float) -> void:
 	_finish_t += real_dt
-	var fade_p := clampf(_finish_t / 2.60, 0.0, 1.0)
+
+	# Keep player live-grinding along FinalEscapeRail at controlled 13.5 m/s while smoothly centering camera!
+	if _player != null and is_instance_valid(_player):
+		if not _end_impact_fired:
+			_player.set_intro_rail_speed(13.5)
+			var aim_t := clampf(_finish_t / 1.05, 0.0, 1.0)
+			var ease_a := aim_t * aim_t * (3.0 - 2.0 * aim_t)
+			_player.rotation.y = lerp_angle(_end_start_yaw, 0.0, ease_a)
+			_player._pitch = lerpf(_end_start_pitch, deg_to_rad(14.5), ease_a)
+		else:
+			# Dynamic, realistic prolonged fall into the crimson abyss!
+			_end_fall_t += real_dt
+			var ft := _end_fall_t
+			# Startled look up at the shattered pipe & falling beam, then dizzying pitch & roll sway as gravity accelerates
+			var target_pitch := lerpf(deg_to_rad(32.0), deg_to_rad(54.0), clampf(ft / 2.6, 0.0, 1.0))
+			_player._pitch = lerpf(_player._pitch, target_pitch, clampf(real_dt * 2.4, 0.0, 1.0))
+			_player.rotation.y += sin(ft * 1.9) * 0.16 * real_dt
+			if _player.camera != null:
+				var fall_roll := sin(ft * 2.6) * deg_to_rad(11.0) * clampf(ft / 0.8, 0.0, 1.0)
+				_player.camera.rotation.z = lerpf(_player.camera.rotation.z, fall_roll, clampf(real_dt * 4.5, 0.0, 1.0))
+				_player.camera.fov = lerpf(_player.camera.fov, 114.0, clampf(real_dt * 1.8, 0.0, 1.0))
+			# Keep wind/speed rumble intense during freefall
+			_player._shake_trauma = maxf(_player._shake_trauma, clampf(0.28 + ft * 0.12, 0.0, 0.58))
+
+	# Phase 1 (1.05s): Dramatic teaser flicker + massive slow-expanding red-sprite lightning revealing the colossal monster & infinite towers!
+	if _finish_t >= 1.05 and not _end_strike_fired:
+		_end_strike_fired = true
+		if _end_monster_root != null:
+			_end_monster_root.visible = true
+		if _end_sprite_mesh != null:
+			_end_sprite_mesh.visible = true
+		if _crack_player != null and _psx_crack_wav != null:
+			_crack_player.stream = _psx_crack_wav
+			_crack_player.pitch_scale = 0.72
+			_crack_player.volume_db = 1.5
+			_crack_player.play()
+		if _thunder_player != null and _psx_thunder_wav != null:
+			_thunder_player.stream = _psx_thunder_wav
+			_thunder_player.pitch_scale = 0.70
+			_thunder_player.volume_db = 2.5
+			_thunder_player.play()
+		_play_ending_sfx(SFX_BAHM_2, 1.0, 0.65, &"Master")
+
+	var lit := 0.0
+	if _finish_t >= 1.05 and _finish_t < 5.6:
+		var lt := _finish_t - 1.05
+		# Fast dramatic bolt strike (0.35s) + teaser flash, then full backlit reveal of monster & skyline!
+		var grow_p := clampf(lt / 0.35, 0.0, 1.0)
+		var teaser := exp(-pow((lt - 0.14) * 7.5, 2.0)) * 1.35
+		var main_reveal := exp(-pow((lt - 1.10) * 1.75, 2.0)) * 2.35
+		var roar_pulse1 := exp(-pow((lt - 2.25) * 1.85, 2.0)) * 2.05
+		var roar_pulse2 := exp(-pow((lt - 3.45) * 2.1, 2.0)) * 1.65
+		lit = clampf(teaser + main_reveal + roar_pulse1 + roar_pulse2, 0.0, 2.4)
+		if _end_sprite_mat != null:
+			_end_sprite_mat.set_shader_parameter(&"growth", grow_p)
+			_end_sprite_mat.set_shader_parameter(&"intensity", lit)
+			if int(lt * 8.0) % 4 == 0:
+				_end_sprite_mat.set_shader_parameter(&"seed", 77.7 + floor(lt * 3.0) * 11.3)
+		if _end_monster_mat != null:
+			# Pure silhouette backlit by the crimson lightning (linger slightly for dread)
+			var sil_a := clampf(lit * 1.45, 0.0, 0.99)
+			_end_monster_mat.albedo_color = Color(0.015, 0.004, 0.006, sil_a)
+		if _end_sun_city_ready():
+			# Skyline blooms smoothly out of the crimson fog in sync with the lightning illumination!
+			var flash_boost := clampf(lit * 0.72, 0.0, 1.0)
+			var t_near := lerpf(0.24, 0.98, flash_boost)
+			var t_mid := lerpf(0.14, 0.76, flash_boost)
+			var t_far := lerpf(0.07, 0.46, flash_boost)
+			var targets := [t_near, t_mid, t_far]
+			for ci in range(3):
+				var spd := 7.5 if targets[ci] > _end_city_reveal[ci] else 2.2
+				_end_city_reveal[ci] = lerpf(_end_city_reveal[ci], targets[ci], clampf(real_dt * spd, 0.0, 1.0))
+				_end_city_mats[ci].set_shader_parameter(&"reveal", _end_city_reveal[ci])
+		if _sun_light != null and is_instance_valid(_sun_light):
+			_sun_light.light_energy = _sun_base_energy + lit * 1.35
+			_sun_light.light_color = _sun_base_color.lerp(Color(1.0, 0.14, 0.12, 1.0), clampf(lit * 0.58, 0.0, 0.88))
+	elif _finish_t >= 5.6:
+		if _end_sprite_mesh != null:
+			_end_sprite_mesh.visible = false
+		if _end_monster_root != null:
+			_end_monster_root.visible = false
+		if _end_sun_city_ready():
+			# Skyline gently recedes back into atmospheric crimson fog as you plummet into the abyss
+			var targets := [0.44, 0.26, 0.14]
+			for ci in range(3):
+				_end_city_reveal[ci] = lerpf(_end_city_reveal[ci], targets[ci], clampf(real_dt * 1.6, 0.0, 1.0))
+				_end_city_mats[ci].set_shader_parameter(&"reveal", _end_city_reveal[ci])
+	elif _end_sun_city_ready():
+		# Before lightning fires (0.0 -> 1.05s): eerie faint silhouettes slowly emerging out of the crimson storm mist
+		var pre_p := clampf(_finish_t / 1.05, 0.0, 1.0)
+		var ease_p := pre_p * pre_p * (3.0 - 2.0 * pre_p)
+		var targets := [lerpf(0.18, 0.34, ease_p), lerpf(0.10, 0.20, ease_p), lerpf(0.05, 0.11, ease_p)]
+		for ci in range(3):
+			_end_city_reveal[ci] = lerpf(_end_city_reveal[ci], targets[ci], clampf(real_dt * 2.8, 0.0, 1.0))
+			_end_city_mats[ci].set_shader_parameter(&"reveal", _end_city_reveal[ci])
+
+	# Phase 2 (2.45s - 5.15s): COLOSSAL ROAR -> acoustic shockwaves slam into the foreground line & beam, shaking them until the cable snaps!
+	if _finish_t >= 2.45 and not _end_roar_fired:
+		_end_roar_fired = true
+		if _psx_roar_wav != null:
+			var rp := AudioStreamPlayer.new()
+			rp.bus = &"Master"
+			rp.volume_db = 4.0
+			rp.pitch_scale = 0.94
+			rp.stream = _psx_roar_wav
+			add_child(rp)
+			rp.play()
+			_end_sfx_players.append(rp)
+		_play_ending_sfx("res://assets/audio/world/struct_screech_01.ogg", 4.0, 0.30, &"Master")
+		_play_ending_sfx("res://assets/audio/world/hit_void_crush.ogg", 3.5, 0.36, &"Master")
+		_play_ending_sfx(SFX_BAHM_1, 2.2, 0.32, &"Master")
+		_play_ending_sfx(SFX_PULSE, 2.4, 0.35, &"Master")
+		_play_ending_sfx("res://assets/audio/world/cable_creak_01.ogg", 3.0, 0.78, &"Master")
+		_play_ending_sfx("res://assets/audio/world/struct_screech_02.ogg", 2.0, 0.65, &"Master")
+		if _thunder_player != null and _psx_thunder_wav != null:
+			_thunder_player.stream = _psx_thunder_wav
+			_thunder_player.pitch_scale = 0.56
+			_thunder_player.volume_db = 2.5
+			_thunder_player.play()
+
+	if _finish_t >= 2.45 and _finish_t < 5.35:
+		var rt_elapsed := _finish_t - 2.45
+		var roar_p := clampf(rt_elapsed / 2.70, 0.0, 1.0)
+		var roar_env := sin(roar_p * PI)
+		if _player != null and is_instance_valid(_player):
+			_player._shake_trauma = maxf(_player._shake_trauma, 0.78 + 0.22 * roar_env)
+			if _player.camera != null:
+				var throb := sin(rt_elapsed * 22.0) * 1.6 * roar_env
+				_player.camera.fov = lerpf(_player.camera.fov, 88.0 + 7.5 * roar_env + throb, clampf(real_dt * 6.0, 0.0, 1.0))
+		if _end_monster_root != null:
+			_end_monster_root.scale = Vector3.ONE * (1.0 + 0.11 * roar_env)
+		if _sun_light != null and is_instance_valid(_sun_light):
+			var roar_pulse_l := (0.5 + 0.5 * sin(rt_elapsed * 18.0)) * roar_env
+			_sun_light.light_energy = maxf(_sun_light.light_energy, _sun_base_energy + roar_pulse_l * 1.15)
+
+		# Animate stylized PSX acoustic shockwave pulses rolling down the canyon from the monster toward the cable & beam!
+		for ring_d in _end_roar_rings:
+			var r_age := rt_elapsed - float(ring_d["delay"])
+			var rmi: MeshInstance3D = ring_d["node"]
+			var rmat: ShaderMaterial = ring_d["mat"]
+			if r_age > 0.0 and r_age < 1.55:
+				var rp_t := r_age / 1.55
+				var ease_r := 1.0 - pow(1.0 - rp_t, 1.6)
+				rmi.visible = true
+				rmi.position = Vector3(0.0, lerpf(445.0, -6.0, ease_r), lerpf(-3550.0, -1615.0, ease_r))
+				var r_sc := lerpf(135.0, 740.0, ease_r)
+				rmi.scale = Vector3(r_sc, r_sc, 1.0)
+				var env_w := sin(rp_t * PI) * (1.0 - rp_t * 0.25)
+				rmat.set_shader_parameter(&"progress", rp_t)
+				rmat.set_shader_parameter(&"intensity", env_w * 1.15)
+			else:
+				rmi.visible = false
+
+		# Once roar wave hits foreground (~0.30s into roar), cable & beam resonate violently until breaking point!
+		if rt_elapsed >= 0.25 and _finish_t < 5.15:
+			var res_p := clampf((rt_elapsed - 0.25) / 2.45, 0.0, 1.0)
+			var vib_amp := lerpf(0.14, 0.68, res_p * res_p)
+			var vib_x := sin(_finish_t * 92.0) * vib_amp
+			var vib_z := cos(_finish_t * 71.0) * vib_amp * 0.50
+			if _end_cable_top != null:
+				_end_cable_top.position.x = vib_x
+				_end_cable_top.rotation.z = vib_x * 0.11
+			if _end_cable_bot != null:
+				_end_cable_bot.position.x = vib_x * 1.25
+				_end_cable_bot.rotation.z = -vib_x * 0.18
+			if _end_beam != null:
+				_end_beam.position = _end_beam_base_pos + Vector3(vib_x * 0.72, sin(_finish_t * 58.0) * vib_amp * 0.45, vib_z)
+				_end_beam.rotation.z = sin(_finish_t * 46.0) * 0.085 * res_p
+	else:
+		for ring_d in _end_roar_rings:
+			(ring_d["node"] as MeshInstance3D).visible = false
+
+	# Phase 3a (5.15s): Suspension line snaps -> beam plummets right in front of the grinding player!
+	if _finish_t >= 5.15 and not _end_snap_fired:
+		_end_snap_fired = true
+		_play_ending_sfx("res://assets/audio/world/hit_projectile_crack.ogg", 3.5, 0.78, &"Master")
+		_play_ending_sfx("res://assets/audio/foley/metal_clank_01.ogg", 2.5, 0.70, &"Master")
+		_end_beam_vel_y = -6.0
+
+	if _end_snap_fired:
+		if _end_cable_top != null:
+			_end_cable_top.position.y += 32.0 * real_dt
+			_end_cable_top.rotation.z += 2.8 * real_dt
+		_end_beam_vel_y -= 48.0 * real_dt
+		if _end_beam != null:
+			_end_beam.position.y += _end_beam_vel_y * real_dt
+			_end_beam.rotation.z += 0.38 * real_dt
+			_end_beam.rotation.x += 0.20 * real_dt
+		if _end_cable_bot != null and _end_beam != null:
+			_end_cable_bot.position = _end_beam.position + Vector3(0.0, 4.6, 0.0)
+			_end_cable_bot.rotation.z += 1.9 * real_dt
+
+	# Phase 3b (5.65s): Beam smashes FinalEscapeRail right ahead -> pipes shatter & player launches/falls into the infinite abyss!
+	if _finish_t >= 5.65 and not _end_impact_fired:
+		_end_impact_fired = true
+		_play_ending_sfx("res://assets/audio/world/explosion_3d.ogg", 3.5, 0.74, &"Master")
+		_play_ending_sfx("res://assets/audio/world/gate_slam_shut.ogg", 3.0, 0.68, &"Master")
+		_play_ending_sfx("res://assets/audio/foley/metal_slam_01.ogg", 2.5, 0.80, &"Master")
+		_play_ending_sfx("res://assets/audio/foley/rubble_scatter_01.ogg", 2.5, 0.88, &"Master")
+		if _end_final_rail != null and is_instance_valid(_end_final_rail):
+			_end_final_rail.visible = false
+		for item in _end_pipes:
+			(item["node"] as MeshInstance3D).visible = true
+		if _player != null and is_instance_valid(_player):
+			_player._shake_trauma = 1.0
+			_player._detach_rail()
+			_player.velocity = Vector3(0.0, -2.5, -13.5)
+			_player._spawn_parkour_particles(Vector3(0.0, -17.9, -1644.0), Vector3.UP, 1.6)
+			_play_ending_sfx("res://assets/audio/world/wind_rush_loop.ogg", -2.0, 0.92, &"Master")
+
+	if _end_impact_fired:
+		for item in _end_pipes:
+			var pn: MeshInstance3D = item["node"]
+			var pv: Vector3 = item["vel"]
+			pv.y -= 32.0 * real_dt
+			item["vel"] = pv
+			pn.position += pv * real_dt
+			var pa: Vector3 = item["ang"]
+			pn.rotation += pa * real_dt
+
+	# Phase 4 (8.85s - 10.95s): Prolonged 3.2s dynamic freefall past the infinite towers, then smooth fadeout -> Level Completed
+	var fade_start := 8.85
+	var fade_dur := 2.10
+	var fade_p := clampf((_finish_t - fade_start) / fade_dur, 0.0, 1.0)
 	var smooth_p := fade_p * fade_p * (3.0 - 2.0 * fade_p)
 	_curtain.color.a = smooth_p
 	if _alarm_3d != null:
@@ -702,7 +2237,7 @@ func _update_finish(real_dt: float) -> void:
 		_finish_root.modulate.a = 0.0
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _finish_shown:
-		var rev := clampf((_finish_t - 2.60) / 0.75, 0.0, 1.0)
+		var rev := clampf((_finish_t - (fade_start + fade_dur)) / 0.75, 0.0, 1.0)
 		_finish_root.modulate.a = rev
 
 

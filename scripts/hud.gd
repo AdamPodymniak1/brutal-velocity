@@ -1235,8 +1235,9 @@ func _draw_minimal_echo_marker() -> void:
 	if _player.camera.is_position_behind(pt):
 		return
 	var sp := _px(_player.camera.unproject_position(pt), 2.0)
-	_draw_px_diamond(sp, 12.0, MIN_OLIVE, 2.0, true)
-	draw_rect(Rect2(sp - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), MIN_OLIVE, true)
+	var echo_col := Color(MIN_OLIVE.r, MIN_OLIVE.g, MIN_OLIVE.b, 0.58)
+	_draw_px_diamond(sp, 8.0, echo_col, 2.0, false)
+	draw_rect(Rect2(sp - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), echo_col, true)
 
 
 func _draw_minimal_reload_ui(center: Vector2) -> void:
@@ -1661,10 +1662,10 @@ func _draw_spatial_echo_marker() -> void:
 	if _player.camera.is_position_behind(pt):
 		return
 	var screen_pt := _player.camera.unproject_position(pt)
-	var col := Color(0.16, 1.0, 0.72, 0.92)
-	draw_arc(screen_pt, 14.0, 0.0, TAU, 20, col, 1.8, true)
+	var col := Color(0.56, 0.68, 0.54, 0.58)
+	draw_arc(screen_pt, 10.0, 0.0, TAU, 16, col, 1.4, true)
 	var dist := int(round(_player.global_position.distance_to(_player.echo_target_pos)))
-	draw_string(_font, screen_pt + Vector2(-46.0, 26.0), "ECHO %dm" % dist, HORIZONTAL_ALIGNMENT_CENTER, 92, 11, col)
+	draw_string(_font, screen_pt + Vector2(-46.0, 22.0), "ECHO %dm" % dist, HORIZONTAL_ALIGNMENT_CENTER, 92, 10, col)
 
 
 func _draw_enemy_target_markers(sz: Vector2, center: Vector2) -> void:

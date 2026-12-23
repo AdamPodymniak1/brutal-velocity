@@ -89,6 +89,7 @@ const REBIND_ACTIONS: Array[Dictionary] = [
 
 const BASE_BUS_DB: Dictionary = {
 	"Master": 0.0,
+	"Music": 0.0,
 	"SFX_Weapons": 3.5,
 	"SFX_Foley": -5.5,
 	"SFX_World": -4.5,
@@ -96,14 +97,25 @@ const BASE_BUS_DB: Dictionary = {
 }
 
 var master_volume: float = 1.0
+var music_volume: float = 1.0
 var weapons_volume: float = 1.0
 var foley_volume: float = 1.0
 var world_volume: float = 1.0
 var ambience_volume: float = 1.0
 
+enum GraphicsMode {
+	ULTRA_PERF = 0,
+	OPTIMIZED = 1,
+	ORIGINAL = 2,
+}
+
 var window_mode: int = 0
 var screen_resolution: Vector2i = Vector2i(1600, 900)
 var mouse_sensitivity: float = 0.0022
+var graphics_mode: int = GraphicsMode.ULTRA_PERF
+var vsync_enabled: bool = true
+var show_perf_overlay: bool = false
+var speed_fx_scale: float = 1.0
 
 var ghost_enabled: bool = false
 var current_map_id: String = "sandbox"
@@ -116,6 +128,26 @@ var _ui_pause_player: AudioStreamPlayer
 var _pixel_font_reg: Font
 var _pixel_font_bold: Font
 
+var _shader_pairs: Array[Array] = []
+var _last_applied_scene: Node = null
+var _perf_layer: CanvasLayer
+var _perf_panel: PanelContainer
+var _perf_label: Label
+var _fps_accum: float = 0.0
+var _fps_frames: int = 0
+var _fps_display: float = 0.0
+var _ms_display: float = 0.0
+
+var _loading_layer: CanvasLayer
+var _loading_label: Label
+var _loading_bar: ProgressBar
+var _loading_scene_path: String = ""
+var _loading_progress: Array = []
+
+var _pso_prewarmed: bool = false
+var _pso_rig: Node3D = null
+var _pso_frames_left: int = 0
+
 signal settings_changed
 signal records_changed
 
@@ -125,11 +157,17 @@ func _ready() -> void:
 	_ensure_extra_actions()
 	_capture_default_keybinds()
 	_setup_ui_audio()
+	_init_graphics_shader_pairs()
+	_setup_perf_overlay()
+	_setup_loading_overlay()
 	load_custom_levels()
 	load_settings()
 	load_records()
 	apply_display_settings()
 	apply_audio_volumes()
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+	call_deferred(&"apply_graphics_settings")
 
 
 func _exit_tree() -> void:
@@ -141,7 +179,451 @@ func _exit_tree() -> void:
 		_ui_pause_player.stream = null
 
 
+func _init_graphics_shader_pairs() -> void:
+	var pair_paths := [
+		["res://shaders/brutalist_grid.gdshader", "res://shaders/legacy/brutalist_grid.gdshader"],
+		["res://shaders/surface_brush_patch.gdshader", "res://shaders/legacy/surface_brush_patch.gdshader"],
+		["res://shaders/wild_grass.gdshader", "res://shaders/legacy/wild_grass.gdshader"],
+		["res://shaders/psx_camera.gdshader", "res://shaders/legacy/psx_camera.gdshader"],
+		["res://shaders/kinetic_post.gdshader", "res://shaders/legacy/kinetic_post.gdshader"],
+	]
+	_shader_pairs.clear()
+	for p in pair_paths:
+		var opt_s := ResourceLoader.load(p[0]) as Shader if ResourceLoader.exists(p[0]) else null
+		var leg_s := ResourceLoader.load(p[1]) as Shader if ResourceLoader.exists(p[1]) else null
+		if opt_s != null and leg_s != null:
+			_shader_pairs.append([opt_s, leg_s])
+
+
+func _setup_perf_overlay() -> void:
+	_perf_layer = CanvasLayer.new()
+	_perf_layer.name = "PerfCompareLayer"
+	_perf_layer.layer = 90
+	add_child(_perf_layer)
+
+	_perf_panel = PanelContainer.new()
+	_perf_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_perf_panel.anchor_left = 1.0
+	_perf_panel.anchor_right = 1.0
+	_perf_panel.anchor_top = 0.0
+	_perf_panel.anchor_bottom = 0.0
+	_perf_panel.offset_left = -178.0
+	_perf_panel.offset_right = -22.0
+	_perf_panel.offset_top = 66.0
+	_perf_panel.offset_bottom = 96.0
+	_perf_panel.add_theme_stylebox_override(&"panel", make_pixel_panel_style(Color(0.06, 0.07, 0.075, 0.78), Color(0.56, 0.58, 0.57, 0.48), 6))
+	_perf_panel.visible = false
+	_perf_layer.add_child(_perf_panel)
+
+	_perf_label = Label.new()
+	_perf_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_perf_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_perf_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_perf_label.add_theme_font_override(&"font", get_pixel_font(true))
+	_perf_label.add_theme_font_size_override(&"font_size", 11)
+	_perf_label.add_theme_color_override(&"font_color", Color(0.86, 0.87, 0.84, 0.94))
+	_perf_panel.add_child(_perf_label)
+
+
+func _setup_loading_overlay() -> void:
+	_loading_layer = CanvasLayer.new()
+	_loading_layer.name = "LoadingOverlayLayer"
+	_loading_layer.layer = 100
+	_loading_layer.visible = false
+	add_child(_loading_layer)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.04, 0.045, 0.05, 0.96)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	_loading_layer.add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_loading_layer.add_child(center)
+
+	var vbox := VBoxContainer.new()
+	vbox.custom_minimum_size = Vector2(360.0, 0.0)
+	vbox.add_theme_constant_override(&"separation", 12)
+	center.add_child(vbox)
+
+	_loading_label = Label.new()
+	_loading_label.text = "LOADING..."
+	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_label.add_theme_font_override(&"font", get_pixel_font(true))
+	_loading_label.add_theme_font_size_override(&"font_size", 18)
+	_loading_label.add_theme_color_override(&"font_color", Color(0.90, 0.91, 0.88, 1.0))
+	vbox.add_child(_loading_label)
+
+	_loading_bar = ProgressBar.new()
+	_loading_bar.min_value = 0.0
+	_loading_bar.max_value = 100.0
+	_loading_bar.value = 0.0
+	_loading_bar.show_percentage = false
+	_loading_bar.custom_minimum_size = Vector2(360.0, 14.0)
+	var bg_sb := StyleBoxFlat.new()
+	bg_sb.bg_color = Color(0.10, 0.11, 0.12, 1.0)
+	bg_sb.border_color = Color(0.56, 0.58, 0.56, 0.8)
+	bg_sb.set_border_width_all(2)
+	bg_sb.anti_aliasing = false
+	var fill_sb := StyleBoxFlat.new()
+	fill_sb.bg_color = Color(0.84, 0.64, 0.28, 1.0)
+	fill_sb.anti_aliasing = false
+	_loading_bar.add_theme_stylebox_override(&"background", bg_sb)
+	_loading_bar.add_theme_stylebox_override(&"fill", fill_sb)
+	vbox.add_child(_loading_bar)
+
+
+func _start_pso_prewarm(cam: Camera3D) -> void:
+	if _pso_prewarmed or cam == null or not is_instance_valid(cam):
+		return
+	if DisplayServer.get_name() == "headless":
+		_pso_prewarmed = true
+		return
+	_pso_prewarmed = true
+
+	# Pre-populate 2.5D sprite & grass texture caches so first spawns never hit disk
+	for et in range(9):
+		Sprite25DAtlas.get_abstract_enemy_textures(et)
+	for pk in ["smg", "sniper", "shotgun", "rocket", "doublebarrel", "gravorb", "needler", "orbital", "railgun", "enemy_bolt", "enemy_heavy", "enemy_seeker"]:
+		Sprite25DAtlas.get_projectile_tex(pk)
+	for wt in range(9):
+		Sprite25DAtlas.get_weapon_textures(wt)
+	BrushGrassPatch._get_shared_mat()
+
+	var rig := Node3D.new()
+	rig.name = "PSOPrewarmRig"
+	rig.position = Vector3(0.0, 0.0, -2.5)
+	rig.scale = Vector3.ONE * 0.001
+	cam.add_child(rig)
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.5, 0.5)
+	var box := BoxMesh.new()
+	box.size = Vector3(0.5, 0.5, 0.5)
+
+	# 1. Warm all gameplay custom shaders
+	var shader_paths := [
+		"res://shaders/enemy_spawn_25d.gdshader",
+		"res://shaders/shield_aura_25d.gdshader",
+		"res://shaders/enemy_disintegrate.gdshader",
+		"res://shaders/proj_25d_billboard.gdshader",
+		"res://shaders/tracer_25d.gdshader",
+		"res://shaders/arena_gate.gdshader",
+		"res://shaders/seethrough_bayer.gdshader",
+		"res://shaders/wild_grass.gdshader",
+		"res://shaders/surface_brush_patch.gdshader",
+		"res://shaders/brutalist_grid.gdshader",
+		"res://shaders/red_sprite_lightning.gdshader",
+	]
+	for sp in shader_paths:
+		if ResourceLoader.exists(sp):
+			var sh := ResourceLoader.load(sp) as Shader
+			if sh != null:
+				var mi := MeshInstance3D.new()
+				mi.mesh = quad
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var sm := ShaderMaterial.new()
+				sm.shader = sh
+				mi.material_override = sm
+				rig.add_child(mi)
+
+	# 2. Warm Conjured Concrete Platform transparent+emissive PBR material
+	var plat_mi := MeshInstance3D.new()
+	plat_mi.mesh = box
+	plat_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var plat_mat := StandardMaterial3D.new()
+	plat_mat.albedo_color = Color(0.24, 0.42, 0.56, 0.92)
+	plat_mat.emission_enabled = true
+	plat_mat.emission = Color(0.36, 0.80, 1.0)
+	plat_mat.roughness = 0.42
+	plat_mat.metallic = 0.25
+	plat_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	plat_mi.material_override = plat_mat
+	rig.add_child(plat_mi)
+
+	# 3. Warm unshaded transparent billboard & double-sided ring & opaque chip FX materials
+	var fx_bill_mi := MeshInstance3D.new()
+	fx_bill_mi.mesh = quad
+	fx_bill_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fx_bill := StandardMaterial3D.new()
+	fx_bill.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fx_bill.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fx_bill.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	fx_bill.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	fx_bill_mi.material_override = fx_bill
+	rig.add_child(fx_bill_mi)
+
+	var fx_ring_mi := MeshInstance3D.new()
+	fx_ring_mi.mesh = quad
+	fx_ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fx_ring := StandardMaterial3D.new()
+	fx_ring.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fx_ring.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fx_ring.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fx_ring.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	fx_ring_mi.material_override = fx_ring
+	rig.add_child(fx_ring_mi)
+
+	var fx_chip_mi := MeshInstance3D.new()
+	fx_chip_mi.mesh = box
+	fx_chip_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fx_chip := StandardMaterial3D.new()
+	fx_chip.roughness = 0.85
+	fx_chip_mi.material_override = fx_chip
+	rig.add_child(fx_chip_mi)
+
+	# 4. Warm Sprite3D PSOs (thrown weapons BILLBOARD_ENABLED + enemies BILLBOARD_FIXED_Y)
+	var sample_tex := Sprite25DAtlas.get_projectile_tex("smg")
+	if sample_tex != null:
+		for bmode in [BaseMaterial3D.BILLBOARD_ENABLED, BaseMaterial3D.BILLBOARD_FIXED_Y]:
+			var s3 := Sprite3D.new()
+			s3.texture = sample_tex
+			s3.billboard = bmode
+			s3.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			s3.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+			s3.shaded = true
+			s3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			rig.add_child(s3)
+
+	# 5. Warm GPUParticles3D + ParticleProcessMaterial PSO
+	var gp := GPUParticles3D.new()
+	gp.amount = 1
+	gp.lifetime = 0.2
+	gp.emitting = true
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gp.process_material = ParticleProcessMaterial.new()
+	var pq := QuadMesh.new()
+	pq.size = Vector2(0.1, 0.1)
+	var pmat := StandardMaterial3D.new()
+	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	pmat.vertex_color_use_as_albedo = true
+	pq.material = pmat
+	gp.draw_pass_1 = pq
+	rig.add_child(gp)
+
+	_pso_rig = rig
+	_pso_frames_left = 4
+
+
+func _on_viewport_size_changed() -> void:
+	apply_graphics_settings()
+
+
+func _process(delta: float) -> void:
+	var tree := get_tree()
+	if not _loading_scene_path.is_empty():
+		var status := ResourceLoader.load_threaded_get_status(_loading_scene_path, _loading_progress)
+		if _loading_bar != null and not _loading_progress.is_empty():
+			_loading_bar.value = clampf(float(_loading_progress[0]) * 100.0, 4.0, 99.0)
+		if status == ResourceLoader.THREAD_LOAD_LOADED:
+			var packed := ResourceLoader.load_threaded_get(_loading_scene_path) as PackedScene
+			_loading_scene_path = ""
+			if _loading_layer != null:
+				_loading_layer.visible = false
+			if packed != null and tree != null:
+				tree.change_scene_to_packed(packed)
+		elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			var fallback_p := _loading_scene_path
+			_loading_scene_path = ""
+			if _loading_layer != null:
+				_loading_layer.visible = false
+			if tree != null:
+				tree.change_scene_to_file(fallback_p)
+
+	if _pso_rig != null:
+		_pso_frames_left -= 1
+		if _pso_frames_left <= 0:
+			if is_instance_valid(_pso_rig):
+				_pso_rig.queue_free()
+			_pso_rig = null
+
+	if tree != null:
+		var cs := tree.current_scene
+		if cs != null and cs != _last_applied_scene:
+			_last_applied_scene = cs
+			apply_graphics_settings()
+			call_deferred(&"apply_graphics_settings")
+			if not _pso_prewarmed and get_viewport() != null:
+				var cam := get_viewport().get_camera_3d()
+				if cam != null:
+					_start_pso_prewarm(cam)
+
+	if _perf_panel != null and _perf_panel.visible:
+		var top_y := 66.0
+		if KineticHUD.instance != null and not KineticHUD.instance.minimal_ui:
+			top_y = 118.0
+		if absf(_perf_panel.offset_top - top_y) > 0.5:
+			_perf_panel.offset_top = top_y
+			_perf_panel.offset_bottom = top_y + 30.0
+		_fps_accum += delta
+		_fps_frames += 1
+		if _fps_accum >= 0.25:
+			_fps_display = float(_fps_frames) / _fps_accum
+			_ms_display = (_fps_accum / float(_fps_frames)) * 1000.0
+			_fps_accum = 0.0
+			_fps_frames = 0
+			_refresh_perf_label()
+
+
+func _update_perf_overlay_visibility() -> void:
+	if _perf_panel == null:
+		return
+	_perf_panel.visible = show_perf_overlay
+	if show_perf_overlay:
+		_refresh_perf_label()
+
+
+func get_graphics_mode_label(mode: int = -1) -> String:
+	var m := graphics_mode if mode < 0 else mode
+	match m:
+		GraphicsMode.ULTRA_PERF:
+			return "ULTRA PERF"
+		GraphicsMode.OPTIMIZED:
+			return "OPTIMIZED"
+		_:
+			return "ORIGINAL (LEGACY)"
+
+
+func _refresh_perf_label() -> void:
+	if _perf_label == null:
+		return
+	var fps_val := _fps_display if _fps_display > 0.1 else float(Engine.get_frames_per_second())
+	var ms_val := _ms_display if _ms_display > 0.01 else (1000.0 / maxf(fps_val, 1.0))
+	_perf_label.text = "%3.0f FPS  %.1fms" % [fps_val, ms_val]
+	var col := Color(0.56, 0.88, 0.68, 0.96) if fps_val >= 55.0 else (Color(0.90, 0.74, 0.36, 0.96) if fps_val >= 35.0 else Color(0.88, 0.36, 0.30, 0.96))
+	_perf_label.add_theme_color_override(&"font_color", col)
+
+
+func set_graphics_mode(mode: Variant, _show_toast: bool = false) -> void:
+	if mode is bool:
+		graphics_mode = GraphicsMode.ULTRA_PERF if (mode as bool) else GraphicsMode.ORIGINAL
+	else:
+		graphics_mode = clampi(int(mode), 0, 2)
+	apply_graphics_settings()
+	save_settings()
+	settings_changed.emit()
+
+
+func apply_graphics_settings() -> void:
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return
+	var vp := get_viewport()
+	if vp != null:
+		var win := get_window()
+		if win != null:
+			win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS if graphics_mode == GraphicsMode.ORIGINAL else Window.CONTENT_SCALE_MODE_VIEWPORT
+		var render_w := maxi(1, int(roundf(vp.get_visible_rect().size.x)))
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		if graphics_mode == GraphicsMode.ULTRA_PERF:
+			vp.scaling_3d_scale = clampf(960.0 / float(render_w), 0.50, 1.0)
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+		elif graphics_mode == GraphicsMode.OPTIMIZED:
+			vp.scaling_3d_scale = clampf(960.0 / float(render_w), 0.75, 1.0)
+			vp.msaa_3d = Viewport.MSAA_2X
+		else:
+			vp.scaling_3d_scale = 1.0
+			vp.msaa_3d = Viewport.MSAA_4X
+
+	if graphics_mode == GraphicsMode.ULTRA_PERF:
+		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, true, 0.5, 1, 50.0, 300.0)
+		RenderingServer.directional_shadow_atlas_set_size(1024, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	elif graphics_mode == GraphicsMode.OPTIMIZED:
+		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_LOW, true, 0.5, 2, 50.0, 300.0)
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	else:
+		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, false, 0.5, 2, 50.0, 300.0)
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+
+	var tree := get_tree()
+	if tree != null and tree.root != null:
+		var visited_mats: Dictionary = {}
+		_apply_graphics_to_subtree(tree.root, visited_mats)
+
+	_update_perf_overlay_visibility()
+
+
+func _swap_shader_material(mat: Material, visited: Dictionary) -> void:
+	if not (mat is ShaderMaterial):
+		return
+	var sm := mat as ShaderMaterial
+	var iid := sm.get_instance_id()
+	if visited.has(iid):
+		return
+	visited[iid] = true
+	var cur := sm.shader
+	if cur == null:
+		return
+	var use_opt := (graphics_mode != GraphicsMode.ORIGINAL)
+	for pair in _shader_pairs:
+		var opt_s := pair[0] as Shader
+		var leg_s := pair[1] as Shader
+		if cur == opt_s or cur == leg_s:
+			var want := opt_s if use_opt else leg_s
+			if cur != want:
+				sm.shader = want
+			return
+
+
+func _apply_graphics_to_subtree(node: Node, visited_mats: Dictionary) -> void:
+	if node is DirectionalLight3D:
+		var dl := node as DirectionalLight3D
+		if graphics_mode == GraphicsMode.ULTRA_PERF:
+			dl.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			dl.directional_shadow_max_distance = 135.0
+			dl.directional_shadow_blend_splits = false
+		elif graphics_mode == GraphicsMode.OPTIMIZED:
+			dl.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			dl.directional_shadow_max_distance = 165.0
+			dl.directional_shadow_blend_splits = false
+		else:
+			dl.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			dl.directional_shadow_max_distance = 240.0
+			dl.directional_shadow_blend_splits = true
+	elif node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.material_override != null:
+			_swap_shader_material(mi.material_override, visited_mats)
+		if mi.mesh != null:
+			var sc := mi.mesh.get_surface_count()
+			for i in range(sc):
+				var ov := mi.get_surface_override_material(i)
+				if ov != null:
+					_swap_shader_material(ov, visited_mats)
+				var sm := mi.mesh.surface_get_material(i)
+				if sm != null:
+					_swap_shader_material(sm, visited_mats)
+	elif node is MultiMeshInstance3D:
+		var mmi := node as MultiMeshInstance3D
+		if mmi.material_override != null:
+			_swap_shader_material(mmi.material_override, visited_mats)
+		if mmi.multimesh != null and mmi.multimesh.mesh != null:
+			var sc2 := mmi.multimesh.mesh.get_surface_count()
+			for i in range(sc2):
+				var sm2 := mmi.multimesh.mesh.surface_get_material(i)
+				if sm2 != null:
+					_swap_shader_material(sm2, visited_mats)
+	elif node is CanvasItem:
+		var ci := node as CanvasItem
+		if ci.material != null:
+			_swap_shader_material(ci.material, visited_mats)
+
+	for child in node.get_children():
+		_apply_graphics_to_subtree(child, visited_mats)
+
+
 func _setup_ui_audio() -> void:
+	if AudioServer.get_bus_index(&"Music") == -1:
+		var m_idx := AudioServer.bus_count
+		AudioServer.add_bus(m_idx)
+		AudioServer.set_bus_name(m_idx, &"Music")
+		AudioServer.set_bus_send(m_idx, &"Master")
+
 	_ui_click_player = AudioStreamPlayer.new()
 	_ui_click_player.bus = &"Master"
 	_ui_click_player.volume_db = -8.0
@@ -303,7 +785,23 @@ func load_map(map_id: String) -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	var scene_path: String = String(info["scene"])
-	get_tree().change_scene_to_file(scene_path)
+	if DisplayServer.get_name() == "headless":
+		get_tree().change_scene_to_file(scene_path)
+		return
+	if _loading_label != null:
+		_loading_label.text = "LOADING %s..." % String(info.get("name", "LEVEL")).to_upper()
+	if _loading_bar != null:
+		_loading_bar.value = 5.0
+	if _loading_layer != null:
+		_loading_layer.visible = true
+	_loading_progress = []
+	var err := ResourceLoader.load_threaded_request(scene_path, "PackedScene", true)
+	if err == OK:
+		_loading_scene_path = scene_path
+	else:
+		if _loading_layer != null:
+			_loading_layer.visible = false
+		get_tree().change_scene_to_file(scene_path)
 
 
 func restart_current_map() -> void:
@@ -344,6 +842,7 @@ func get_safe_windowed_resolution(desired: Vector2i) -> Vector2i:
 func apply_display_settings() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED)
 	var win := get_window()
 	if win == null:
 		return
@@ -394,6 +893,7 @@ func _set_bus_linear(bus_name: String, lin: float) -> void:
 
 func apply_audio_volumes() -> void:
 	_set_bus_linear("Master", master_volume)
+	_set_bus_linear("Music", music_volume)
 	_set_bus_linear("SFX_Weapons", weapons_volume)
 	_set_bus_linear("SFX_Foley", foley_volume)
 	_set_bus_linear("SFX_World", world_volume)
@@ -494,6 +994,7 @@ func _deserialize_event(d: Dictionary) -> InputEvent:
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "master", master_volume)
+	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("audio", "weapons", weapons_volume)
 	cfg.set_value("audio", "foley", foley_volume)
 	cfg.set_value("audio", "world", world_volume)
@@ -502,6 +1003,10 @@ func save_settings() -> void:
 	cfg.set_value("display", "window_mode", window_mode)
 	cfg.set_value("display", "res_w", screen_resolution.x)
 	cfg.set_value("display", "res_h", screen_resolution.y)
+	cfg.set_value("display", "graphics_mode", graphics_mode)
+	cfg.set_value("display", "vsync_enabled", vsync_enabled)
+	cfg.set_value("display", "show_perf_overlay", show_perf_overlay)
+	cfg.set_value("display", "speed_fx_scale", speed_fx_scale)
 
 	cfg.set_value("controls", "mouse_sensitivity", mouse_sensitivity)
 	for entry in REBIND_ACTIONS:
@@ -523,6 +1028,7 @@ func load_settings() -> void:
 		window_mode = 0
 		return
 	master_volume = clampf(float(cfg.get_value("audio", "master", 1.0)), 0.0, 1.5)
+	music_volume = clampf(float(cfg.get_value("audio", "music", 1.0)), 0.0, 1.5)
 	weapons_volume = clampf(float(cfg.get_value("audio", "weapons", 1.0)), 0.0, 1.5)
 	foley_volume = clampf(float(cfg.get_value("audio", "foley", 1.0)), 0.0, 1.5)
 	world_volume = clampf(float(cfg.get_value("audio", "world", 1.0)), 0.0, 1.5)
@@ -532,6 +1038,14 @@ func load_settings() -> void:
 	var rw := clampi(int(cfg.get_value("display", "res_w", 1600)), 800, 7680)
 	var rh := clampi(int(cfg.get_value("display", "res_h", 900)), 600, 4320)
 	screen_resolution = Vector2i(rw, rh)
+	if cfg.has_section_key("display", "graphics_mode"):
+		graphics_mode = clampi(int(cfg.get_value("display", "graphics_mode", GraphicsMode.ULTRA_PERF)), 0, 2)
+	else:
+		var legacy_opt := bool(cfg.get_value("display", "optimized_graphics", true))
+		graphics_mode = GraphicsMode.ULTRA_PERF if legacy_opt else GraphicsMode.ORIGINAL
+	vsync_enabled = bool(cfg.get_value("display", "vsync_enabled", true))
+	show_perf_overlay = bool(cfg.get_value("display", "show_perf_overlay", false))
+	speed_fx_scale = clampf(float(cfg.get_value("display", "speed_fx_scale", 1.0)), 0.0, 1.0)
 
 	mouse_sensitivity = clampf(float(cfg.get_value("controls", "mouse_sensitivity", 0.0022)), 0.0004, 0.008)
 

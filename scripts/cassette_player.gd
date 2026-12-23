@@ -85,7 +85,7 @@ func _exit_tree() -> void:
 
 func _setup_audio() -> void:
 	_music_player = AudioStreamPlayer.new()
-	_music_player.bus = &"Master"
+	_music_player.bus = &"Music"
 	_music_player.volume_db = -7.0
 	_music_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	_music_player.finished.connect(_on_track_finished)

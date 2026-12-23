@@ -50,7 +50,7 @@ vec3 hash33(vec3 p) {
 float noise3d(vec3 p) {
 	vec3 i = floor(p);
 	vec3 f = fract(p);
-	vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	vec3 u = f * f * (3.0 - 2.0 * f);
 
 	float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
 	float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
@@ -68,19 +68,20 @@ float noise3d(vec3 p) {
 	return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
 }
 
-float fbm3d_organic(vec3 p) {
+float fbm3d_organic(vec3 p, bool three_octaves) {
 	mat3 rot = mat3(
 		vec3(0.80, 0.48, -0.36),
 		vec3(-0.36, 0.80, 0.48),
 		vec3(0.48, -0.36, 0.80)
 	);
-	float v = 0.0;
-	float a = 0.54;
-	vec3 q = p;
-	for (int i = 0; i < 3; i++) {
-		v += a * noise3d(q);
+	float v = 0.54 * noise3d(p);
+	vec3 q = rot * p * 2.07 + vec3(11.3, -7.1, 17.9);
+	v += 0.2592 * noise3d(q);
+	if (three_octaves) {
 		q = rot * q * 2.07 + vec3(11.3, -7.1, 17.9);
-		a *= 0.48;
+		v += 0.124416 * noise3d(q);
+	} else {
+		v += 0.062208;
 	}
 	return v;
 }
@@ -88,12 +89,13 @@ float fbm3d_organic(vec3 p) {
 float voronoi_crack_3d(vec3 p) {
 	vec3 ip = floor(p);
 	vec3 fp = fract(p);
+	ivec3 b = ivec3(floor(fp - 0.5));
 	float d1 = 8.0;
 	float d2 = 8.0;
-	for (int z = -1; z <= 1; z++) {
-		for (int y = -1; y <= 1; y++) {
-			for (int x = -1; x <= 1; x++) {
-				vec3 g = vec3(float(x), float(y), float(z));
+	for (int z = 0; z <= 1; z++) {
+		for (int y = 0; y <= 1; y++) {
+			for (int x = 0; x <= 1; x++) {
+				vec3 g = vec3(b + ivec3(x, y, z));
 				vec3 o = hash33(ip + g) * 0.82 + 0.09;
 				vec3 r = g + o - fp;
 				float d = dot(r, r);
@@ -131,6 +133,13 @@ void fragment() {
 	vec3 wp = v_world_pos;
 	float cam_dist = length(wp - CAMERA_POSITION_WORLD);
 
+	if (cam_dist > 170.0 && surface_mode == 0) {
+		ALBEDO = base_color;
+		ROUGHNESS = clamp(roughness_base, 0.38, 1.0);
+		METALLIC = metallic_base;
+		EMISSION = vec3(0.0);
+	} else {
+
 	vec2 uv_tri;
 	if (n.y > n.x && n.y > n.z) {
 		uv_tri = wp.xz;
@@ -143,9 +152,16 @@ void fragment() {
 	float macro_var = noise3d(wp * 0.085);
 	float hi_lod = 1.0 - smoothstep(14.0, 46.0, cam_dist);
 	float lo_lod = 1.0 - smoothstep(32.0, 92.0, cam_dist);
-	float grain_lo = concrete_noise(uv_tri * 2.4);
-	float grain_hi = concrete_noise(uv_tri * 7.5);
-	float fine_grain = mix(0.5, mix(grain_lo, grain_lo * 0.65 + grain_hi * 0.35, hi_lod), lo_lod);
+	float fine_grain = 0.5;
+	if (lo_lod > 0.001) {
+		float grain_lo = concrete_noise(uv_tri * 2.4);
+		if (hi_lod > 0.001) {
+			float grain_hi = concrete_noise(uv_tri * 7.5);
+			fine_grain = mix(0.5, mix(grain_lo, grain_lo * 0.65 + grain_hi * 0.35, hi_lod), lo_lod);
+		} else {
+			fine_grain = mix(0.5, grain_lo, lo_lod);
+		}
+	}
 	float grime_streak = concrete_noise(vec2(uv_tri.x * 0.48, uv_tri.y * 0.06));
 	float vert_weather = (1.0 - n.y) * (0.80 + grime_streak * 0.24) + n.y * (0.88 + macro_var * 0.16);
 
@@ -161,20 +177,23 @@ void fragment() {
 		albedo = mix(albedo, base_color * (0.48 + t_nat * 0.92) * vert_weather, tex_strength);
 		float t_rough = texture(tex_roughness, pbr_uv).r;
 		rough = mix(rough, clamp(t_rough * 0.78 + 0.22, 0.42, 0.98), tex_strength * 0.84);
-		if (cam_dist < 130.0) {
+		if (cam_dist < 65.0) {
 			norm_sample = mix(norm_sample, texture(tex_normal, pbr_uv).rgb, tex_strength);
 		}
 	}
 
-	if (cam_dist < 190.0) {
-		float damp_n = noise3d(wp * 0.14 + vec3(3.1, 7.4, -2.2)) * 0.65 + noise3d(wp * 0.34 - vec3(5.8, -1.9, 6.7)) * 0.35;
+	if (cam_dist < 145.0) {
+		float damp_n = noise3d(wp * 0.14 + vec3(3.1, 7.4, -2.2));
+		if (cam_dist < 55.0) {
+			damp_n = damp_n * 0.65 + noise3d(wp * 0.34 - vec3(5.8, -1.9, 6.7)) * 0.35;
+		}
 		float damp_stain = smoothstep(0.55, 0.84, damp_n);
 		albedo *= mix(1.0, 0.76, damp_stain * 0.48);
 	}
 
-	if ((surface_mode == 0 || surface_mode == 1 || surface_mode == 5) && metallic_base < 0.16 && cam_dist < 92.0) {
-		float crack_lod = smoothstep(92.0, 56.0, cam_dist);
-		float stress_zone = smoothstep(0.44, 0.74, fbm3d_organic(wp * 0.055 + vec3(31.2, -14.8, 9.4))) * crack_lod;
+	if ((surface_mode == 0 || surface_mode == 1 || surface_mode == 5) && metallic_base < 0.16 && cam_dist < 82.0) {
+		float crack_lod = smoothstep(82.0, 50.0, cam_dist);
+		float stress_zone = smoothstep(0.44, 0.74, fbm3d_organic(wp * 0.055 + vec3(31.2, -14.8, 9.4), cam_dist < 42.0)) * crack_lod;
 		if (stress_zone > 0.02) {
 			vec3 c_warp = vec3(
 				noise3d(wp * 0.42 + vec3(5.2, -9.1, 3.7)),
@@ -186,9 +205,9 @@ void fragment() {
 			float crack_core = (1.0 - smoothstep(0.0, main_width, edge_main)) * stress_zone;
 			float crack_lip = (smoothstep(main_width * 0.65, main_width * 2.1, edge_main) * (1.0 - smoothstep(main_width * 2.1, main_width * 4.2, edge_main))) * stress_zone;
 			float hairline = 0.0;
-			if (cam_dist < 42.0 && stress_zone > 0.42) {
+			if (cam_dist < 28.0 && stress_zone > 0.45) {
 				float edge_fine = voronoi_crack_3d(wp * 0.54 + c_warp * 1.15);
-				hairline = (1.0 - smoothstep(0.0, 0.022, edge_fine)) * smoothstep(42.0, 22.0, cam_dist) * smoothstep(0.42, 0.85, stress_zone) * 0.72;
+				hairline = (1.0 - smoothstep(0.0, 0.022, edge_fine)) * smoothstep(28.0, 14.0, cam_dist) * smoothstep(0.45, 0.85, stress_zone) * 0.72;
 			}
 
 			float total_crack = clamp(crack_core + hairline * 0.78, 0.0, 1.0);
@@ -201,28 +220,32 @@ void fragment() {
 		}
 	}
 
-	if (surface_mode == 0 && metallic_base < 0.16 && cam_dist < 165.0) {
-		float moss_lod = smoothstep(165.0, 115.0, cam_dist);
+	if (surface_mode == 0 && metallic_base < 0.16 && cam_dist < 130.0) {
+		float moss_lod = smoothstep(130.0, 90.0, cam_dist);
 		vec3 m_warp = vec3(
 			noise3d(wp * 0.14 + vec3(19.2, 4.7, -8.3)),
 			noise3d(wp * 0.14 + vec3(-6.4, 15.1, 11.8)),
 			noise3d(wp * 0.14 + vec3(7.5, -13.6, 5.2))
 		) - 0.5;
-		float moss_macro = fbm3d_organic(wp * 0.16 + m_warp * 2.6);
-		float moss_detail = noise3d(wp * 0.68 + m_warp * 1.4);
-		float moss_raw = moss_macro * 0.74 + moss_detail * 0.26;
+		float moss_macro = cam_dist < 75.0 ? fbm3d_organic(wp * 0.16 + m_warp * 2.6, cam_dist < 40.0) : (noise3d(wp * 0.16 + m_warp * 2.6) * 0.54 + 0.22);
 		float up_pref = smoothstep(-0.15, 0.85, wn.y);
 		float moss_thresh = mix(0.66, 0.53, up_pref);
-		float moss_mask = smoothstep(moss_thresh, moss_thresh + 0.17, moss_raw) * moss_lod;
-		moss_mask *= smoothstep(0.18, 0.55, moss_detail + 0.22);
-		moss_mask *= (0.42 + 0.58 * up_pref);
-		vec3 moss_dark = vec3(0.13, 0.17, 0.12);
-		vec3 moss_mid = vec3(0.19, 0.24, 0.16);
-		vec3 moss_tip = vec3(0.25, 0.28, 0.19);
-		vec3 moss_col = mix(moss_dark, moss_mid, smoothstep(0.25, 0.75, moss_detail));
-		moss_col = mix(moss_col, moss_tip, smoothstep(0.55, 0.90, fine_grain) * 0.42);
-		albedo = mix(albedo, moss_col, clamp(moss_mask * 0.68, 0.0, 0.74));
-		rough = mix(rough, 0.97, clamp(moss_mask * 0.65, 0.0, 0.70));
+		if (moss_macro * 0.74 + 0.26 > moss_thresh) {
+			float moss_detail = cam_dist < 65.0 ? noise3d(wp * 0.68 + m_warp * 1.4) : 0.5;
+			float moss_raw = moss_macro * 0.74 + moss_detail * 0.26;
+			float moss_mask = smoothstep(moss_thresh, moss_thresh + 0.17, moss_raw) * moss_lod;
+			if (moss_mask > 0.005) {
+				moss_mask *= smoothstep(0.18, 0.55, moss_detail + 0.22);
+				moss_mask *= (0.42 + 0.58 * up_pref);
+				vec3 moss_dark = vec3(0.13, 0.17, 0.12);
+				vec3 moss_mid = vec3(0.19, 0.24, 0.16);
+				vec3 moss_tip = vec3(0.25, 0.28, 0.19);
+				vec3 moss_col = mix(moss_dark, moss_mid, smoothstep(0.25, 0.75, moss_detail));
+				moss_col = mix(moss_col, moss_tip, smoothstep(0.55, 0.90, fine_grain) * 0.42);
+				albedo = mix(albedo, moss_col, clamp(moss_mask * 0.68, 0.0, 0.74));
+				rough = mix(rough, 0.97, clamp(moss_mask * 0.65, 0.0, 0.70));
+			}
+		}
 	}
 
 	vec3 emission = vec3(0.0);
@@ -275,8 +298,9 @@ void fragment() {
 	ROUGHNESS = clamp(rough, 0.38, 1.0);
 	METALLIC = metal;
 	EMISSION = emission;
-	if (tex_strength > 0.01 && cam_dist < 130.0) {
+	if (tex_strength > 0.01 && cam_dist < 65.0) {
 		NORMAL_MAP = norm_sample;
 		NORMAL_MAP_DEPTH = normal_strength;
+	}
 	}
 }

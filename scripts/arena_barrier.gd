@@ -52,7 +52,8 @@ func _ready() -> void:
 	if not Engine.is_editor_hint():
 		add_to_group(&"arena_barriers")
 		_player = get_tree().root.find_child("Player", true, false) as PlayerController
-		_refresh_status(false)
+		# Defer initial status check so sibling KineticEnemy and WaveArena nodes register in their groups first!
+		call_deferred(&"_refresh_status", false)
 
 
 func _rebuild_visuals() -> void:
@@ -363,7 +364,8 @@ func reset_barrier() -> void:
 		_open_beacon.visible = false
 	if _open_arch != null:
 		_open_arch.visible = false
-	_refresh_status(false)
+	# Defer so WaveArena.reset_trigger() and KineticEnemy.reset_enemy() finish before checking!
+	call_deferred(&"_refresh_status", false)
 
 
 func _lock_arena_perks() -> void:
@@ -382,6 +384,13 @@ func _lock_arena_perks() -> void:
 
 
 func _refresh_status(allow_open_feedback: bool) -> void:
+	# If a WaveArena manages this arena_id, never open until ALL waves are completed!
+	for wn in get_tree().get_nodes_in_group(&"wave_arenas"):
+		var wa := wn as WaveArena
+		if wa != null and wa.arena_id == arena_id:
+			if not wa.is_completed():
+				return
+
 	var remaining := 0
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy

@@ -38,6 +38,8 @@ const MAX_BLOBS := 32
 		if is_inside_tree():
 			rebuild()
 
+static var _tex_cache: Dictionary = {}
+
 var _mat: ShaderMaterial
 
 
@@ -123,14 +125,22 @@ func _ensure_material() -> void:
 		tex_base = "concrete_moss"
 		sc = 0.26
 	var p_root := "res://assets/textures/megastructure/" + tex_base
-	if ResourceLoader.exists(p_root + "_diff.jpg"):
-		_mat.set_shader_parameter(&"tex_albedo", ResourceLoader.load(p_root + "_diff.jpg"))
-	if ResourceLoader.exists(p_root + "_nor.jpg"):
-		_mat.set_shader_parameter(&"tex_normal", ResourceLoader.load(p_root + "_nor.jpg"))
-	if ResourceLoader.exists(p_root + "_rough.jpg"):
-		_mat.set_shader_parameter(&"tex_roughness", ResourceLoader.load(p_root + "_rough.jpg"))
+	_mat.set_shader_parameter(&"tex_albedo", _load_cached_tex(p_root + "_diff.jpg"))
+	_mat.set_shader_parameter(&"tex_normal", _load_cached_tex(p_root + "_nor.jpg"))
+	_mat.set_shader_parameter(&"tex_roughness", _load_cached_tex(p_root + "_rough.jpg"))
 	_mat.set_shader_parameter(&"tex_scale", sc)
 	material_override = _mat
+
+
+static func _load_cached_tex(path: String) -> Texture2D:
+	if _tex_cache.has(path):
+		return _tex_cache[path] as Texture2D
+	if ResourceLoader.exists(path):
+		var t := ResourceLoader.load(path) as Texture2D
+		if t != null:
+			_tex_cache[path] = t
+		return t
+	return null
 
 
 func _sync_shader_params() -> void:

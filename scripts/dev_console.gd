@@ -61,6 +61,28 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "c3_finish", "label": "Course 3: Killbox Finish Monument", "pos": Vector3(780.0, -45.7, -2180.0), "yaw": 0.0, "course": true, "cid": 3},
 ]
 
+const TUTORIAL_LOCATIONS: Array[Dictionary] = [
+	{"id": "tut_slide", "label": "Tutorial: 1. Slide & Slopes", "pos": Vector3(0.0, 10.1, -174.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_jump", "label": "Tutorial: 2. Double Jump", "pos": Vector3(0.0, -1.9, -236.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_wallrun", "label": "Tutorial: 3. Wall Running", "pos": Vector3(0.0, -1.9, -276.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_grapple", "label": "Tutorial: 4. Grapple Tether", "pos": Vector3(0.0, -1.9, -342.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_slam", "label": "Tutorial: 5. Ground Slam", "pos": Vector3(0.0, -2.4, -390.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_skill", "label": "Tutorial: Skill Check (CP1)", "pos": Vector3(0.0, -17.9, -472.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk0_grapple", "label": "Tutorial: Perk 1 Pull Grapple", "pos": Vector3(0.0, -24.9, -633.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk1_dash", "label": "Tutorial: Perk 2 Side Dash", "pos": Vector3(0.0, -22.9, -701.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk2_stomp", "label": "Tutorial: Perk 3 Great Stomp", "pos": Vector3(0.0, -22.9, -781.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk3_accel", "label": "Tutorial: Perk 4 Acceleration", "pos": Vector3(0.0, -14.4, -840.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk4_repulsion", "label": "Tutorial: Perk 5 Repulsion", "pos": Vector3(0.0, -15.9, -901.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk5_velconv", "label": "Tutorial: Perk 6 Vel Converter", "pos": Vector3(0.0, -9.4, -957.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk6_echo", "label": "Tutorial: Perk 7 Spatial Echo", "pos": Vector3(0.0, -5.9, -1045.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk7_ricochet", "label": "Tutorial: Perk 8 Ricochet", "pos": Vector3(0.0, -7.4, -1115.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_perk8_conjure", "label": "Tutorial: Perk 9 Conjure", "pos": Vector3(0.0, -7.4, -1207.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arena1", "label": "Tutorial: Combat Arena 1", "pos": Vector3(0.0, -8.4, -1294.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arena2", "label": "Tutorial: Combat Arena 2", "pos": Vector3(0.0, -8.4, -1374.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_escape", "label": "Tutorial: Final Escape Pipe", "pos": Vector3(0.0, -8.4, -1456.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_end", "label": "Tutorial: Ending Cutscene", "pos": Vector3(0.0, -15.2, -1556.0), "yaw": 0.0, "course": false, "cid": 0},
+]
+
 const PERK_ENTRIES: Array[Dictionary] = [
 	{"id": "pull_grapple", "type": 0, "label": "Pull Grapple / Vortex SMG", "desc": "[SHIFT] Zip-Pull | [LMB] 36-rd Auto SMG (3 reloads, 5x ↑↓)"},
 	{"id": "side_dash", "type": 1, "label": "Side Dash / Bolt Sniper", "desc": "[SHIFT] 90° Dash | [LMB] 155 DMG Sniper (4 reloads, ↑→↓←)"},
@@ -286,6 +308,10 @@ func _on_input_changed(new_text: String) -> void:
 
 func _get_available_locations() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if get_tree() != null and not get_tree().get_nodes_in_group(&"tutorial_director").is_empty():
+		for tloc in TUTORIAL_LOCATIONS:
+			result.append(tloc)
+		return result
 	for loc in LOCATIONS:
 		if _map_mode == "all":
 			result.append(loc)
@@ -662,7 +688,18 @@ func _handle_tp(arg: String) -> void:
 	var lbl: String = str(matched["label"])
 	var is_course: bool = bool(matched["course"])
 	var cid: int = int(matched.get("cid", 1))
+	var lid_hit: String = str(matched["id"])
+	if lid_hit.begins_with("tut_"):
+		for td in get_tree().get_nodes_in_group(&"tutorial_director"):
+			if td.has_method(&"cancel_intro_for_teleport"):
+				td.call(&"cancel_intro_for_teleport")
 	_player.teleport_to_location(pos, yaw, lbl.to_upper(), is_course, cid)
+	if lid_hit == "tut_end":
+		_player.tutorial_completed_lock = false
+		_player.course_active = true
+		var final_rail := get_tree().root.find_child("FinalEscapeRail", true, false)
+		if final_rail != null and _player.has_method(&"start_intro_rail_glide"):
+			_player.start_intro_rail_glide(final_rail, 14.0, 92.0)
 	_log_line("[color=#66ff99]Teleported to[/color] %s  (%.1f, %.1f, %.1f)" % [lbl, pos.x, pos.y, pos.z])
 
 

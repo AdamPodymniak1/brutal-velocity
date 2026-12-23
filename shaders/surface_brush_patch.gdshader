@@ -31,7 +31,7 @@ vec3 hash33(vec3 p) {
 float noise3d(vec3 p) {
 	vec3 i = floor(p);
 	vec3 f = fract(p);
-	vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	vec3 u = f * f * (3.0 - 2.0 * f);
 	float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
 	float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
 	float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
@@ -62,13 +62,14 @@ float fbm3d(vec3 p) {
 vec2 voronoi_edge_and_cell(vec3 p) {
 	vec3 ip = floor(p);
 	vec3 fp = fract(p);
+	ivec3 b = ivec3(floor(fp - 0.5));
 	float d1 = 8.0;
 	float d2 = 8.0;
 	float cell_id = 0.5;
-	for (int z = -1; z <= 1; z++) {
-		for (int y = -1; y <= 1; y++) {
-			for (int x = -1; x <= 1; x++) {
-				vec3 g = vec3(float(x), float(y), float(z));
+	for (int z = 0; z <= 1; z++) {
+		for (int y = 0; y <= 1; y++) {
+			for (int x = 0; x <= 1; x++) {
+				vec3 g = vec3(b + ivec3(x, y, z));
 				vec3 cid = ip + g;
 				vec3 o = hash33(cid) * 0.80 + 0.10;
 				vec3 r = g + o - fp;
@@ -118,6 +119,23 @@ void fragment() {
 	}
 
 	float er = clamp(edge_roughness, 0.0, 1.0);
+	int cnt = min(blob_count, 32);
+	float bound_mult = 1.08 + 1.25 * er;
+	bool near_any = false;
+	for (int i = 0; i < cnt; i++) {
+		vec4 b = blobs[i];
+		float r = max(b.w, 0.25) * bound_mult;
+		vec2 d0 = v_local_pos.xz - b.xz;
+		if (dot(d0, d0) <= r * r) {
+			near_any = true;
+			break;
+		}
+	}
+	if (!near_any) {
+		discard;
+	}
+
+	float cam_dist = length(wp - CAMERA_POSITION_WORLD);
 	vec2 warp_lo = vec2(
 		noise3d(wp * 0.34 + vec3(13.7, 2.1, -9.4)),
 		noise3d(wp * 0.34 + vec3(-7.3, 11.8, 5.6))
@@ -126,15 +144,17 @@ void fragment() {
 		noise3d(wp * 1.12 + vec3(-4.2, 8.9, 14.3)),
 		noise3d(wp * 1.12 + vec3(9.6, -6.5, -11.2))
 	) - 0.5;
-	vec2 warp_hi = vec2(
-		noise3d(wp * 3.10 + vec3(17.1, -3.8, 6.4)),
-		noise3d(wp * 3.10 + vec3(-12.4, 5.2, -8.9))
-	) - 0.5;
+	vec2 warp_hi = vec2(0.0);
+	if (cam_dist < 32.0) {
+		warp_hi = vec2(
+			noise3d(wp * 3.10 + vec3(17.1, -3.8, 6.4)),
+			noise3d(wp * 3.10 + vec3(-12.4, 5.2, -8.9))
+		) - 0.5;
+	}
 	vec2 total_warp = (warp_lo * 0.92 + warp_mid * 0.44 + warp_hi * 0.16) * er;
 
 	float field = 0.0;
 	float outer_field = 0.0;
-	int cnt = min(blob_count, 32);
 	for (int i = 0; i < cnt; i++) {
 		vec4 b = blobs[i];
 		float r = max(b.w, 0.25);
@@ -159,7 +179,7 @@ void fragment() {
 	) - 0.5;
 	float n_macro = fbm3d(wp * 0.44 + m_warp * (1.4 + 1.4 * er) + vec3(4.3, -2.1, 7.8));
 	float n_fine = fbm3d(wp * 1.75 + m_warp * (0.6 + 0.6 * er) - vec3(8.2, 5.1, -3.4));
-	float n_micro = noise3d(wp * 5.20 + vec3(-3.7, 9.1, 12.4));
+	float n_micro = cam_dist < 28.0 ? noise3d(wp * 5.20 + vec3(-3.7, 9.1, 12.4)) : 0.5;
 	float n_speck = noise3d(wp * 3.40 + vec3(2.9, -6.1, 8.3)) * noise3d(wp * 7.80 - vec3(5.4, 1.7, -4.8));
 
 	float base_field = field * (0.62 + 0.52 * strength);

@@ -22,6 +22,11 @@ var _sliders: Dictionary = {}
 var _slider_labels: Dictionary = {}
 var _mode_option: OptionButton
 var _res_option: OptionButton
+var _gfx_option: OptionButton
+var _vsync_option: OptionButton
+var _perf_hud_option: OptionButton
+var _speed_fx_slider: HSlider
+var _speed_fx_label: Label
 var _sens_slider: HSlider
 var _sens_label: Label
 
@@ -32,10 +37,17 @@ var _status_label: Label
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
 	_sync_from_settings()
 	_select_tab(0)
+	visibility_changed.connect(_on_visibility_changed)
+
+
+func _on_visibility_changed() -> void:
+	if visible:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_sync_from_settings()
 
 
 func is_capturing_key() -> bool:
@@ -55,7 +67,7 @@ func cancel_capture() -> void:
 
 func _build_ui() -> void:
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	var panel := PanelContainer.new()
@@ -139,6 +151,7 @@ func _build_audio_tab(parent: Control) -> void:
 
 	var defs := [
 		["master", "MASTER VOLUME"],
+		["music", "MUSIC"],
 		["weapons", "WEAPONS"],
 		["foley", "MOVEMENT & FOLEY"],
 		["world", "WORLD & IMPACTS"],
@@ -258,8 +271,99 @@ func _build_display_tab(parent: Control) -> void:
 	_sens_label.add_theme_color_override(&"font_color", COL_AMBER)
 	sens_row.add_child(_sens_label)
 
+	var gfx_row := HBoxContainer.new()
+	gfx_row.add_theme_constant_override(&"separation", 14)
+	_display_box.add_child(gfx_row)
+
+	var g_lbl := Label.new()
+	g_lbl.text = "GRAPHICS MODE"
+	g_lbl.custom_minimum_size = Vector2(220.0, 0.0)
+	g_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
+	g_lbl.add_theme_font_size_override(&"font_size", 13)
+	g_lbl.add_theme_color_override(&"font_color", COL_BONE)
+	gfx_row.add_child(g_lbl)
+
+	_gfx_option = OptionButton.new()
+	_gfx_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gfx_option.add_item("ULTRA PERF (60+ FPS)", 0)
+	_gfx_option.add_item("OPTIMIZED (BALANCED)", 1)
+	_gfx_option.add_item("ORIGINAL (LEGACY)", 2)
+	GameSettings.style_pixel_button(_gfx_option, 13, COL_AMBER)
+	_gfx_option.item_selected.connect(_on_graphics_option_changed)
+	gfx_row.add_child(_gfx_option)
+
+	var vsync_row := HBoxContainer.new()
+	vsync_row.add_theme_constant_override(&"separation", 14)
+	_display_box.add_child(vsync_row)
+
+	var v_lbl := Label.new()
+	v_lbl.text = "VSYNC"
+	v_lbl.custom_minimum_size = Vector2(220.0, 0.0)
+	v_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
+	v_lbl.add_theme_font_size_override(&"font_size", 13)
+	v_lbl.add_theme_color_override(&"font_color", COL_BONE)
+	vsync_row.add_child(v_lbl)
+
+	_vsync_option = OptionButton.new()
+	_vsync_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_vsync_option.add_item("ON (60 HZ CAP)", 0)
+	_vsync_option.add_item("OFF (UNCAPPED FPS)", 1)
+	GameSettings.style_pixel_button(_vsync_option, 13, COL_SLATE)
+	_vsync_option.item_selected.connect(_on_vsync_option_changed)
+	vsync_row.add_child(_vsync_option)
+
+	var perf_row := HBoxContainer.new()
+	perf_row.add_theme_constant_override(&"separation", 14)
+	_display_box.add_child(perf_row)
+
+	var p_lbl := Label.new()
+	p_lbl.text = "FPS COUNTER"
+	p_lbl.custom_minimum_size = Vector2(220.0, 0.0)
+	p_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
+	p_lbl.add_theme_font_size_override(&"font_size", 13)
+	p_lbl.add_theme_color_override(&"font_color", COL_BONE)
+	perf_row.add_child(p_lbl)
+
+	_perf_hud_option = OptionButton.new()
+	_perf_hud_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_perf_hud_option.add_item("OFF", 0)
+	_perf_hud_option.add_item("ON", 1)
+	GameSettings.style_pixel_button(_perf_hud_option, 13, COL_SLATE)
+	_perf_hud_option.item_selected.connect(_on_perf_hud_option_changed)
+	perf_row.add_child(_perf_hud_option)
+
+	var sfx_row := HBoxContainer.new()
+	sfx_row.add_theme_constant_override(&"separation", 14)
+	_display_box.add_child(sfx_row)
+
+	var sfx_lbl := Label.new()
+	sfx_lbl.text = "SPEED EDGE FX"
+	sfx_lbl.custom_minimum_size = Vector2(220.0, 0.0)
+	sfx_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
+	sfx_lbl.add_theme_font_size_override(&"font_size", 13)
+	sfx_lbl.add_theme_color_override(&"font_color", COL_BONE)
+	sfx_row.add_child(sfx_lbl)
+
+	_speed_fx_slider = HSlider.new()
+	_speed_fx_slider.min_value = 0.0
+	_speed_fx_slider.max_value = 1.0
+	_speed_fx_slider.step = 0.1
+	_speed_fx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_speed_fx_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_style_pixel_slider(_speed_fx_slider)
+	_speed_fx_slider.value_changed.connect(_on_speed_fx_changed)
+	sfx_row.add_child(_speed_fx_slider)
+
+	_speed_fx_label = Label.new()
+	_speed_fx_label.custom_minimum_size = Vector2(68.0, 0.0)
+	_speed_fx_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_speed_fx_label.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
+	_speed_fx_label.add_theme_font_size_override(&"font_size", 13)
+	_speed_fx_label.add_theme_color_override(&"font_color", COL_AMBER)
+	sfx_row.add_child(_speed_fx_label)
+
 	var note := Label.new()
-	note.text = "SCREEN SIZE APPLIES IN WINDOWED MODE. FULLSCREEN MATCHES MONITOR."
+	note.text = "SCREEN SIZE APPLIES IN WINDOWED MODE. GRAPHICS & FPS APPLY IMMEDIATELY."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
 	note.add_theme_font_size_override(&"font_size", 11)
@@ -352,6 +456,7 @@ func _select_tab(idx: int) -> void:
 
 func _sync_from_settings() -> void:
 	_set_slider_silent("master", GameSettings.master_volume)
+	_set_slider_silent("music", GameSettings.music_volume)
 	_set_slider_silent("weapons", GameSettings.weapons_volume)
 	_set_slider_silent("foley", GameSettings.foley_volume)
 	_set_slider_silent("world", GameSettings.world_volume)
@@ -365,6 +470,16 @@ func _sync_from_settings() -> void:
 			break
 	_res_option.selected = best_res_idx
 	_res_option.disabled = (GameSettings.window_mode != 2)
+	if _gfx_option != null:
+		_gfx_option.selected = clampi(GameSettings.graphics_mode, 0, 2)
+	if _vsync_option != null:
+		_vsync_option.selected = 0 if GameSettings.vsync_enabled else 1
+	if _perf_hud_option != null:
+		_perf_hud_option.selected = 1 if GameSettings.show_perf_overlay else 0
+	if _speed_fx_slider != null:
+		_speed_fx_slider.set_value_no_signal(GameSettings.speed_fx_scale)
+	if _speed_fx_label != null:
+		_speed_fx_label.text = "%d%%" % int(roundf(GameSettings.speed_fx_scale * 100.0))
 
 	_sens_slider.set_value_no_signal(GameSettings.mouse_sensitivity)
 	_sens_label.text = "%.2f" % (GameSettings.mouse_sensitivity * 1000.0)
@@ -387,6 +502,8 @@ func _on_volume_changed(val: float, key: String) -> void:
 	match key:
 		"master":
 			GameSettings.master_volume = val
+		"music":
+			GameSettings.music_volume = val
 		"weapons":
 			GameSettings.weapons_volume = val
 		"foley":
@@ -427,6 +544,33 @@ func _on_sens_changed(val: float) -> void:
 	GameSettings.apply_player_settings()
 	GameSettings.save_settings()
 	_set_status("SENSITIVITY SAVED", COL_SLATE)
+
+
+func _on_graphics_option_changed(idx: int) -> void:
+	GameSettings.set_graphics_mode(idx, false)
+	_set_status("GRAPHICS: %s" % GameSettings.get_graphics_mode_label(idx), COL_AMBER)
+
+
+func _on_vsync_option_changed(idx: int) -> void:
+	GameSettings.vsync_enabled = (idx == 0)
+	GameSettings.apply_display_settings()
+	GameSettings.save_settings()
+	_set_status("VSYNC: %s" % ("ON" if GameSettings.vsync_enabled else "OFF (UNCAPPED)"), COL_SLATE)
+
+
+func _on_perf_hud_option_changed(idx: int) -> void:
+	GameSettings.show_perf_overlay = (idx == 1)
+	GameSettings.save_settings()
+	GameSettings.apply_graphics_settings()
+	_set_status("FPS COUNTER: %s" % ("ON" if idx == 1 else "OFF"), COL_SLATE)
+
+
+func _on_speed_fx_changed(val: float) -> void:
+	GameSettings.speed_fx_scale = clampf(val, 0.0, 1.0)
+	if _speed_fx_label != null:
+		_speed_fx_label.text = "%d%%" % int(roundf(GameSettings.speed_fx_scale * 100.0))
+	GameSettings.save_settings()
+	_set_status("SPEED EDGE FX: %d%%" % int(roundf(GameSettings.speed_fx_scale * 100.0)), COL_SLATE)
 
 
 func _on_rebind_clicked(act: String) -> void:

@@ -17,6 +17,7 @@ signal perk_collected(perk_type: int, perk_name: String, perk_sub: String, perk_
 signal perk_used(perk_type: int, perk_name: String, perk_color: Color)
 signal perk_switched(active_index: int, perk_type: int)
 signal weapon_sfx_requested(sfx_key: String, vol_db: float, pitch_base: float, sub_thump: float)
+signal weapon_ammo_depleted(perk_type: int)
 signal player_damaged(amount: float, from_pos: Vector3)
 signal player_died(cause_source: String, final_damage: float)
 signal arena_cleared(gate_pos: Vector3)
@@ -69,16 +70,16 @@ enum PerkType {
 @export var overdrive_threshold: float = 18.0
 @export var max_hard_speed: float = 42.0
 @export var perk_max_speed: float = 60.0
-@export var heavy_start_accel: float = 6.8
-@export var flow_ground_accel: float = 19.0
-@export var heavy_ramp_duration: float = 0.78
-@export var heavy_friction: float = 19.0
+@export var heavy_start_accel: float = 18.0
+@export var flow_ground_accel: float = 34.0
+@export var heavy_ramp_duration: float = 0.32
+@export var heavy_friction: float = 36.0
 @export var back_brake_ground: float = 88.0
 @export var back_brake_air: float = 68.0
 @export var flow_momentum_decay: float = 2.6
-@export var air_accel: float = 26.0
+@export var air_accel: float = 28.0
 @export var air_strafe_wish_cap: float = 5.6
-@export var air_redirect_strength: float = 6.8
+@export var air_redirect_strength: float = 10.0
 
 @export_group("Jumping & Kinetic Bounce")
 @export var gravity: float = 25.0
@@ -232,6 +233,7 @@ var intro_locked: bool = false
 var intro_rail_audio_mix: float = 1.0
 var tutorial_slowmo_active: bool = false
 var tutorial_completed_lock: bool = false
+var cutscene_hold_player: bool = false
 var god_mode: bool = false
 var noclip_mode: bool = false
 var _saved_collision_layer: int = 2
@@ -561,33 +563,55 @@ func _setup_perk_visuals() -> void:
 	var ghost_mat := StandardMaterial3D.new()
 	ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ghost_mat.albedo_color = Color(0.16, 1.0, 0.72, 0.42)
-	ghost_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ghost_mat.albedo_color = Color(0.48, 0.58, 0.50, 0.16)
+	ghost_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	ghost_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 
 	var cap_mi := MeshInstance3D.new()
-	var cap_m := CapsuleMesh.new()
-	cap_m.radius = 0.36
-	cap_m.height = 1.75
+	var cap_m := CylinderMesh.new()
+	cap_m.top_radius = 0.22
+	cap_m.bottom_radius = 0.28
+	cap_m.height = 1.62
+	cap_m.radial_segments = 6
+	cap_m.rings = 1
 	cap_mi.mesh = cap_m
 	cap_mi.material_override = ghost_mat
-	cap_mi.position = Vector3(0.0, 0.92, 0.0)
+	cap_mi.position = Vector3(0.0, 0.84, 0.0)
+	cap_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_echo_ghost.add_child(cap_mi)
+
+	var thread_mat := StandardMaterial3D.new()
+	thread_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	thread_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	thread_mat.albedo_color = Color(0.74, 0.78, 0.70, 0.24)
+	thread_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+	var thread_mi := MeshInstance3D.new()
+	var thread_m := BoxMesh.new()
+	thread_m.size = Vector3(0.025, 1.75, 0.025)
+	thread_mi.mesh = thread_m
+	thread_mi.material_override = thread_mat
+	thread_mi.position = Vector3(0.0, 0.88, 0.0)
+	thread_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_echo_ghost.add_child(thread_mi)
 
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(0.42, 1.0, 0.84, 0.85)
+	ring_mat.albedo_color = Color(0.68, 0.74, 0.64, 0.36)
+	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 
 	_echo_ghost_ring = MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.52
-	torus.outer_radius = 0.62
-	torus.rings = 20
-	torus.ring_segments = 8
+	torus.inner_radius = 0.40
+	torus.outer_radius = 0.435
+	torus.rings = 8
+	torus.ring_segments = 4
 	_echo_ghost_ring.mesh = torus
 	_echo_ghost_ring.material_override = ring_mat
-	_echo_ghost_ring.position = Vector3(0.0, 0.95, 0.0)
-	_echo_ghost_ring.rotation_degrees = Vector3(72.0, 0.0, 0.0)
+	_echo_ghost_ring.position = Vector3(0.0, 0.06, 0.0)
+	_echo_ghost_ring.rotation_degrees = Vector3.ZERO
+	_echo_ghost_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_echo_ghost.add_child(_echo_ghost_ring)
 
 
@@ -1381,15 +1405,21 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if intro_locked or tutorial_completed_lock:
+		if cutscene_hold_player:
+			velocity = Vector3.ZERO
+			_update_collider_height(delta)
+			_update_state_enum()
+			_update_telemetry_and_visuals(delta)
+			return
 		if _active_rail != null:
 			_process_rail_grind(move_dt)
-			if _active_rail != null:
+			if _active_rail != null and not tutorial_completed_lock:
 				var rail_fwd := _active_rail.sample_world_tangent(_rail_offset) * _rail_dir
 				var flat_f := Vector3(rail_fwd.x, 0.0, rail_fwd.z)
 				if flat_f.length_squared() > 0.001:
 					var target_yaw := atan2(-flat_f.x, -flat_f.z)
 					rotation.y = lerp_angle(rotation.y, target_yaw, clampf(4.0 * delta, 0.0, 1.0))
-			_pitch = lerpf(_pitch, deg_to_rad(-4.0), clampf(3.0 * delta, 0.0, 1.0))
+				_pitch = lerpf(_pitch, deg_to_rad(-4.0), clampf(3.0 * delta, 0.0, 1.0))
 		else:
 			if tutorial_completed_lock:
 				velocity.x = move_toward(velocity.x, 0.0, 14.0 * delta)
@@ -1685,7 +1715,8 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 			hvel = hvel.move_toward(Vector3.ZERO, brake_rate * delta)
 		elif speed <= base_run_speed + 0.25:
 			var target_vel := wish_dir * base_run_speed
-			hvel = hvel.move_toward(target_vel, effective_accel * delta)
+			var turn_boost := lerpf(1.9, 1.0, clampf(align, 0.0, 1.0))
+			hvel = hvel.move_toward(target_vel, effective_accel * turn_boost * delta)
 		else:
 			var current_dir := hvel.normalized()
 			var steer_speed := lerpf(3.8, 6.6, speed_flow_t)
@@ -1859,7 +1890,7 @@ func _process_air_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) 
 
 	var pressing_back := input_vec.y > 0.35
 
-	if speed > 2.2:
+	if speed > 4.2:
 		var cur_dir := hvel.normalized()
 		var align := cur_dir.dot(wish_dir)
 		if align < -0.22 or (pressing_back and align < 0.0):
@@ -1871,7 +1902,7 @@ func _process_air_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) 
 			var steered_dir := cur_dir.slerp(wish_dir, clampf(redirect_rate * delta, 0.0, 1.0)).normalized()
 			hvel = steered_dir * hvel.length()
 	else:
-		hvel = hvel.move_toward(wish_dir * base_run_speed * 0.88, 28.0 * delta)
+		hvel = hvel.move_toward(wish_dir * base_run_speed * 0.92, 38.0 * delta)
 
 	velocity.x = hvel.x
 	velocity.z = hvel.z
@@ -2389,6 +2420,22 @@ func _process_vault(delta: float) -> void:
 func set_intro_rail_speed(spd: float) -> void:
 	if _active_rail != null:
 		_rail_speed = maxf(spd, 2.0)
+
+
+func attach_to_rail_near_current(rail: GrindRail, speed_val: float) -> void:
+	if rail == null or rail.curve == null:
+		return
+	var local_p := rail.to_local(global_position)
+	var off := rail.curve.get_closest_offset(local_p)
+	_active_rail = rail
+	_rail_offset = clampf(off, 0.0, maxf(rail.get_rail_length() - 2.0, 0.5))
+	_rail_dir = 1.0
+	_rail_speed = maxf(speed_val, 8.0)
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	_end_wallrun()
+	_release_grapple()
 
 
 func start_intro_rail_glide(rail: GrindRail, glide_speed: float = 19.0, start_offset: float = 2.0) -> void:
@@ -3004,7 +3051,7 @@ func notify_checkpoint(
 	elif is_finish:
 		var tut_dirs := get_tree().get_nodes_in_group(&"tutorial_director")
 		if not tut_dirs.is_empty():
-			if course_active:
+			if not tutorial_completed_lock:
 				course_active = false
 				for td in tut_dirs:
 					if td != null and td.has_method(&"trigger_finish_sequence"):
@@ -3895,7 +3942,7 @@ func _update_echo_history(delta: float) -> void:
 		if show_ghost:
 			_echo_ghost.global_position = echo_target_pos
 			if _echo_ghost_ring != null:
-				_echo_ghost_ring.rotation.y += delta * 3.8
+				_echo_ghost_ring.rotation.y += delta * 0.75
 
 
 func _update_conjured_slabs(delta: float) -> void:
@@ -4512,6 +4559,7 @@ func _try_fire_active_weapon() -> void:
 		else:
 			weapon_sfx_requested.emit("cock_down", -3.0, 1.54, 0.0)
 			kinetic_event.emit("EMPTY - [Q] THROW / [SHIFT] PERK", 0.0, 0.32, global_position)
+			weapon_ammo_depleted.emit(p_type)
 
 
 func _muzzle_pos(depth: float = 0.85) -> Vector3:

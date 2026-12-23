@@ -3,6 +3,8 @@ class_name WaveArena
 extends Area3D
 
 
+const PERK_PICKUP_SCRIPT: Script = preload("res://scripts/perk_pickup.gd")
+
 @export var arena_id: String = "wave_arena_1"
 @export var arena_title: String = "WAVE ARENA"
 @export var trigger_size: Vector3 = Vector3(24.0, 18.0, 8.0):
@@ -16,6 +18,8 @@ extends Area3D
 @export var wave_hint_bodies: PackedStringArray = PackedStringArray()
 @export var wave_hint_actions: PackedStringArray = PackedStringArray()
 @export var wave_hint_slowmo_sec: float = 14.0
+@export var use_pickup_pedestal: bool = false
+@export var pickup_pedestal_offset: Vector3 = Vector3(0.0, 2.0, -5.0)
 
 var _active: bool = false
 var _completed: bool = false
@@ -26,6 +30,7 @@ var _waiting_next_wave: bool = false
 var _check_accum: float = 0.0
 var _rearm_timer: float = 0.0
 var _player: PlayerController = null
+var _weapon_pedestal: PerkPickup = null
 
 
 func _ready() -> void:
@@ -51,6 +56,10 @@ func _rebuild_shape() -> void:
 	add_child(col)
 
 
+func is_completed() -> bool:
+	return _completed
+
+
 func reset_trigger() -> void:
 	_active = false
 	_completed = false
@@ -60,6 +69,8 @@ func reset_trigger() -> void:
 	_waiting_next_wave = false
 	_check_accum = 0.0
 	_rearm_timer = 0.0
+	if _weapon_pedestal != null and is_instance_valid(_weapon_pedestal):
+		_weapon_pedestal.set_arena_locked_out(true)
 
 
 func _collect_waves() -> Array[int]:
@@ -92,6 +103,38 @@ func _pop_arena_mites() -> void:
 			e._die_mite_pop()
 
 
+func _ensure_weapon_pedestal() -> PerkPickup:
+	if _weapon_pedestal != null and is_instance_valid(_weapon_pedestal):
+		return _weapon_pedestal
+	var p := PERK_PICKUP_SCRIPT.new() as PerkPickup
+	p.name = "%s_WeaponPedestal" % arena_id
+	p.respawn_time = 9999.0
+	p.replace_existing_perks = true
+	p.pickup_scale = 1.15
+	p.position = pickup_pedestal_offset
+	add_child(p)
+	_weapon_pedestal = p
+	return _weapon_pedestal
+
+
+func _show_pedestal_for_weapon(w_type: int) -> void:
+	var ped := _ensure_weapon_pedestal()
+	if ped.perk_type != w_type:
+		ped.perk_type = w_type
+	ped.reset_pickup()
+
+
+func _player_needs_weapon_rearm() -> bool:
+	if _player == null or not is_instance_valid(_player):
+		return false
+	if _player.perks.is_empty():
+		return true
+	for slot in _player.perks:
+		if int(slot.get("ammo", 0)) > 0 or int(slot.get("reloads_left", 0)) > 0:
+			return false
+	return true
+
+
 func _equip_wave_weapon(pos_idx: int) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
@@ -99,6 +142,17 @@ func _equip_wave_weapon(pos_idx: int) -> void:
 		return
 	var w_type := int(wave_weapon_types[pos_idx])
 	if w_type < 0 or w_type > 8:
+		return
+	if use_pickup_pedestal:
+		if pos_idx == 0:
+			_show_pedestal_for_weapon(w_type)
+		else:
+			_player.equip_arena_weapon(w_type)
+			var ped := _ensure_weapon_pedestal()
+			if ped.perk_type != w_type:
+				ped.perk_type = w_type
+			ped.set_arena_locked_out(true)
+		_rearm_timer = 0.0
 		return
 	_player.equip_arena_weapon(w_type)
 	_rearm_timer = 0.0
@@ -149,7 +203,6 @@ func _on_body_entered(body: Node3D) -> void:
 		get_tree().call_group(&"arena_barriers", &"check_arena_cleared", arena_id)
 		return
 	_spawn_wave_at(0)
-	get_tree().call_group(&"arena_barriers", &"check_arena_cleared", arena_id)
 
 
 func _process(delta: float) -> void:
@@ -163,12 +216,17 @@ func _process(delta: float) -> void:
 		return
 	if _player != null and is_instance_valid(_player) and _current_wave_pos >= 0 and _current_wave_pos < wave_weapon_types.size():
 		var w_type := int(wave_weapon_types[_current_wave_pos])
-		if w_type >= 0 and _player.perks.is_empty():
-			_rearm_timer += delta
-			if _rearm_timer >= 1.5:
-				_equip_wave_weapon(_current_wave_pos)
-		else:
-			_rearm_timer = 0.0
+		if w_type >= 0:
+			if use_pickup_pedestal:
+				if _player_needs_weapon_rearm():
+					if _weapon_pedestal == null or not is_instance_valid(_weapon_pedestal) or not _weapon_pedestal._available:
+						_show_pedestal_for_weapon(w_type)
+			elif _player.perks.is_empty():
+				_rearm_timer += delta
+				if _rearm_timer >= 1.5:
+					_equip_wave_weapon(_current_wave_pos)
+			else:
+				_rearm_timer = 0.0
 	_check_accum += delta
 	if _check_accum < 0.18:
 		return
@@ -188,4 +246,6 @@ func _process(delta: float) -> void:
 	else:
 		_completed = true
 		_active = false
+		if _weapon_pedestal != null and is_instance_valid(_weapon_pedestal):
+			_weapon_pedestal.set_arena_locked_out(true)
 		get_tree().call_group(&"arena_barriers", &"check_arena_cleared", arena_id)

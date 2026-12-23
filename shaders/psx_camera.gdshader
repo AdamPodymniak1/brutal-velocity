@@ -34,14 +34,8 @@ void vertex() {
 void fragment() {
 	vec2 pix_coord = floor(SCREEN_UV * psx_resolution);
 	vec2 uv = (pix_coord + 0.5) / psx_resolution;
-	vec2 sub = vec2(0.25) / psx_resolution;
 
-	vec3 col = (
-		texture(screen_texture, uv + vec2(-sub.x, -sub.y)).rgb +
-		texture(screen_texture, uv + vec2(sub.x, -sub.y)).rgb +
-		texture(screen_texture, uv + vec2(-sub.x, sub.y)).rgb +
-		texture(screen_texture, uv + vec2(sub.x, sub.y)).rgb
-	) * 0.25;
+	vec3 col = texture(screen_texture, uv).rgb;
 	float depth_raw = texture(depth_texture, uv).r;
 
 	vec4 ray_view = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, 0.5, 1.0);

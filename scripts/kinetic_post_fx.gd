@@ -66,6 +66,34 @@ func _process(delta: float) -> void:
 	)
 	_motion_bias = _motion_bias.lerp(target_bias, clampf(10.0 * delta, 0.0, 1.0))
 
+	var target_low_hp := smoothstep(68.0, 12.0, _player.player_hp)
+	_low_hp_smooth = lerpf(_low_hp_smooth, target_low_hp, clampf(8.5 * delta, 0.0, 1.0))
+
+	var sfx_scale := GameSettings.speed_fx_scale
+	if GameSettings.graphics_mode == GameSettings.GraphicsMode.ULTRA_PERF:
+		var any_fx := (
+			(sfx_scale > 0.01 and (
+				_player.speed_norm > 0.27
+				or _player.slide_factor > 0.02
+				or _player.slam_factor > 0.02
+				or _player.accel_burst > 0.01
+			))
+			or _player.heavy_factor > 0.02
+			or absf(_player.wall_side) > 0.05
+			or _aberration_spike > 0.005
+			or _player.damage_flash > 0.005
+			or _player.heal_flash > 0.005
+			or _low_hp_smooth > 0.005
+			or _death_burst > 0.005
+		)
+		fx_rect.visible = any_fx
+		if not any_fx:
+			return
+	else:
+		fx_rect.visible = true
+
+	_mat.set_shader_parameter(&"speed_fx_scale", sfx_scale)
+
 	_mat.set_shader_parameter(&"speed_norm", _player.speed_norm)
 	_mat.set_shader_parameter(&"heavy_factor", _player.heavy_factor)
 	_mat.set_shader_parameter(&"flow_factor", _player.flow_factor)
@@ -74,9 +102,6 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter(&"wall_side", _player.wall_side)
 	_mat.set_shader_parameter(&"wall_cap_drag", _player.wall_cap_drag)
 	_mat.set_shader_parameter(&"motion_bias", _motion_bias)
-	var target_low_hp := smoothstep(68.0, 12.0, _player.player_hp)
-	_low_hp_smooth = lerpf(_low_hp_smooth, target_low_hp, clampf(8.5 * delta, 0.0, 1.0))
-
 	_mat.set_shader_parameter(&"shockwave_progress", _shock_progress)
 	_mat.set_shader_parameter(&"shockwave_strength", _shock_strength)
 	_mat.set_shader_parameter(&"aberration_spike", _aberration_spike)

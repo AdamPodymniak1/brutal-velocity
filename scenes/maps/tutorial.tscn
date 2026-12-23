@@ -2143,11 +2143,11 @@ anim_fps = 0.0
 world_height = 1.45
 
 [node name="Prompt01_Slide" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=380539346]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, -193.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, -178)
 script = ExtResource("5_s57wy")
 prompt_id = "tut_slide"
 title = "SLIDE & SLOPES"
-body = "HOLD SLIDE DOWNHILL TO GAIN SPEED."
+body = "HOLD [{SLIDE}] WHILE MOVING DOWNHILL TO SLIDE AND BUILD SPEED."
 key_action = "slide"
 trigger_size = Vector3(36, 32, 3)
 slowmo_duration = 14.0
@@ -2176,11 +2176,11 @@ mesh = SubResource("BoxMesh_wh2om")
 shape = SubResource("BoxShape3D_ri0g2")
 
 [node name="Prompt02_DoubleJump" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=284721044]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, -256.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, -240)
 script = ExtResource("5_s57wy")
 prompt_id = "tut_djump"
 title = "DOUBLE JUMP"
-body = "JUMP AT THE EDGE. TAP JUMP AGAIN MID-AIR."
+body = "KEEP SPEED UP FOR WIDE GAPS. PRESS [{JUMP}] AT THE EDGE, THEN [{JUMP}] AGAIN MID-AIR."
 key_action = "jump"
 trigger_size = Vector3(36, 32, 3)
 slowmo_duration = 14.0
@@ -2198,11 +2198,11 @@ mesh = SubResource("BoxMesh_d14bi")
 shape = SubResource("BoxShape3D_hhswp")
 
 [node name="Prompt03_WallRun" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=264268075]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, -295)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, -279)
 script = ExtResource("5_s57wy")
 prompt_id = "tut_wallrun"
 title = "WALL RUNNING"
-body = "JUMP ONTO AMBER WALLS. KICK OFF TO CHAIN."
+body = "PRESS [{JUMP}] ONTO THE AMBER WALLS TO WALL-RUN. PRESS [{JUMP}] AGAIN TO KICK OFF AND CHAIN."
 key_action = "jump"
 trigger_size = Vector3(36, 32, 3)
 slowmo_duration = 14.0
@@ -2248,11 +2248,11 @@ mesh = SubResource("BoxMesh_kben4")
 shape = SubResource("BoxShape3D_4hvqk")
 
 [node name="Prompt04_Grapple" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=320378941]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, -362.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, -345)
 script = ExtResource("5_s57wy")
 prompt_id = "tut_grapple"
 title = "GRAPPLE TETHER"
-body = "AIM AT ANCHOR + HOLD GRAPPLE TO SWING."
+body = "AIM AT THE OVERHEAD ANCHOR AND HOLD [{GRAPPLE}] TO SWING ACROSS THE GAP."
 key_action = "grapple_tether"
 trigger_size = Vector3(36, 32, 3)
 slowmo_duration = 14.0
@@ -2274,11 +2274,11 @@ mesh = SubResource("BoxMesh_f0hfd")
 shape = SubResource("BoxShape3D_upgx0")
 
 [node name="Prompt05_GroundSlam" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=929782663]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -8, -413)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -8, -393)
 script = ExtResource("5_s57wy")
 prompt_id = "tut_slam"
 title = "GROUND SLAM"
-body = "STEP OFF + HOLD SLIDE MID-AIR TO SLAM ONTO THE SLOPE."
+body = "STEP OFF THE LEDGE AND HOLD [{SLIDE}] MID-AIR TO GROUND SLAM ONTO THE SLOPE BELOW."
 key_action = "slide"
 trigger_size = Vector3(36, 32, 3)
 slowmo_duration = 14.0
@@ -2305,6 +2305,17 @@ mesh = SubResource("BoxMesh_4s28i")
 
 [node name="@CollisionShape3D@23" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Deck06_PreSkillCheck" unique_id=38970295]
 shape = SubResource("BoxShape3D_ysjnp")
+
+[node name="Prompt06_Restart" type="Area3D" parent="BrutalistWorld/CustomLevel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -18, -474)
+script = ExtResource("5_s57wy")
+prompt_id = "tut_restart"
+title = "RESTART CHECKPOINT"
+body = "PRESS [{RESTART}] ANYTIME TO INSTANTLY RESPAWN AT YOUR LAST CHECKPOINT."
+key_action = "restart"
+trigger_size = Vector3(36, 32, 3)
+slowmo_duration = 14.0
+slowmo_scale = 0.08
 
 [node name="Checkpoint01_PreSkill" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=946043646]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -18, -479)
@@ -2456,7 +2467,7 @@ text = "PERK TRAINING // 9 PROTOCOLS"
 font_size = 34
 
 [node name="Perk00_PullGrapple" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=1832692230]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -25, -656)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -25, -650)
 script = ExtResource("13_pomig")
 respawn_time = 2.0
 grab_width = 22.0
@@ -2489,7 +2500,7 @@ mesh = SubResource("BoxMesh_srx2p")
 shape = SubResource("BoxShape3D_gcd16")
 
 [node name="Perk01_SideDash" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=125206542]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -23, -711)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -23, -727.5)
 script = ExtResource("13_pomig")
 perk_type = 1
 respawn_time = 2.0
@@ -2558,7 +2569,7 @@ mesh = SubResource("BoxMesh_dlv68")
 shape = SubResource("BoxShape3D_akeg2")
 
 [node name="Perk02_GreatStomp" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=1507512269]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -23, -792)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -23, -796)
 script = ExtResource("13_pomig")
 perk_type = 2
 respawn_time = 2.0
@@ -2618,7 +2629,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.25, 0)
 shape = SubResource("BoxShape3D_1afle")
 
 [node name="Perk03_Acceleration" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=967482611]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -14.5, -856)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -14.5, -854)
 script = ExtResource("13_pomig")
 perk_type = 3
 respawn_time = 2.0
@@ -2648,7 +2659,7 @@ mesh = SubResource("BoxMesh_xnbxw")
 shape = SubResource("BoxShape3D_bn3l5")
 
 [node name="Perk04_Repulsion" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=1688664801]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -16, -912)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -16, -916)
 script = ExtResource("13_pomig")
 perk_type = 4
 respawn_time = 2.0
@@ -2678,7 +2689,7 @@ mesh = SubResource("BoxMesh_tgosu")
 shape = SubResource("BoxShape3D_86cwx")
 
 [node name="Perk05_VelConverter" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=1710937937]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -9.5, -964)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -9.5, -972)
 script = ExtResource("13_pomig")
 perk_type = 5
 respawn_time = 2.0
@@ -2760,7 +2771,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.25, 0)
 shape = SubResource("BoxShape3D_yca2b")
 
 [node name="Perk06_SpatialEcho" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=1635459518]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -6, -1070)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -6, -1062)
 script = ExtResource("13_pomig")
 perk_type = 6
 respawn_time = 2.0
@@ -2790,7 +2801,7 @@ mesh = SubResource("BoxMesh_o06ph")
 shape = SubResource("BoxShape3D_db0vn")
 
 [node name="Perk07_Ricochet" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=37027856]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -7.5, -1128)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -7.5, -1130)
 script = ExtResource("13_pomig")
 perk_type = 7
 respawn_time = 2.0
@@ -2853,7 +2864,7 @@ mesh = SubResource("BoxMesh_xpolh")
 shape = SubResource("BoxShape3D_i7n27")
 
 [node name="Perk08_Concrete" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=925759036]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -7.5, -1220)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -7.5, -1222)
 script = ExtResource("13_pomig")
 perk_type = 8
 respawn_time = 2.0
@@ -3045,8 +3056,10 @@ trigger_size = Vector3(46, 26, 10)
 wave_delay = 1.45
 wave_weapon_types = PackedInt32Array(0, 2, 4, 6)
 wave_hint_titles = PackedStringArray("GUN 1/9: VORTEX SMG", "GUN 2/9: KINETIC SHOTGUN", "GUN 3/9: DOUBLE-BARREL", "GUN 4/9: RICOCHET NEEDLER")
-wave_hint_bodies = PackedStringArray("RAPID SMG. SHREDS HIVE MITES. TRACE MOUSE GESTURE TO RELOAD.", "WEAPON SWITCHED! HEAVY CLOSE-RANGE BLAST. AIM DOWN TO JUMP.", "WEAPON SWITCHED! TWO MASSIVE SHELLS. DEVASTATING UP CLOSE.", "WEAPON SWITCHED! FAST TRACKING NEEDLES FOR MOBILE FOES.")
+wave_hint_bodies = PackedStringArray("GRAB THE WEAPON PEDESTAL AHEAD! PRESS [{FIRE}] TO DRAW & ARM YOUR GUN, THEN [{FIRE}] TO FIRE. TRACE THE MOUSE GESTURE TO RELOAD.", "WEAPON SWITCHED! HEAVY CLOSE-RANGE BLAST ([{FIRE}] TO DRAW & FIRE). AIM DOWN TO JUMP.", "WEAPON SWITCHED! TWO MASSIVE SHELLS ([{FIRE}] TO DRAW & FIRE). DEVASTATING UP CLOSE.", "WEAPON SWITCHED! FAST TRACKING NEEDLES ([{FIRE}] TO DRAW & FIRE) FOR MOBILE FOES.")
 wave_hint_actions = PackedStringArray("use_perk", "use_perk", "use_perk", "use_perk")
+use_pickup_pedestal = true
+pickup_pedestal_offset = Vector3(0, 2, -5)
 
 [node name="ArenaBarrier01" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1014701852]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -8.5, -1354)
@@ -3298,9 +3311,11 @@ arena_title = "SECTOR 02"
 trigger_size = Vector3(50, 26, 10)
 wave_delay = 1.45
 wave_weapon_types = PackedInt32Array(1, 3, 5, 7, 8)
-wave_hint_titles = PackedStringArray("GUN 5/9: BOLT SNIPER", "GUN 6/9: GRAPPLE ROCKET", "GUN 7/9: GRAV-ORB LAUNCHER", "GUN 8/9: ORBITAL CANNON", "GUN 9/9: RAILGUN SNIPER")
-wave_hint_bodies = PackedStringArray("PRECISION SNIPER. KILL THE SHIELD PYLON FIRST. DODGE LASERS.", "WEAPON SWITCHED! EXPLOSIVE ROCKETS. BLAST SEEKER BOMBS EARLY.", "WEAPON SWITCHED! HEAVY ENERGY ORBS WITH BIG SPLASH.", "WEAPON SWITCHED! MASSIVE BLAST RADIUS. WIPES HIVES FAST.", "FINAL GUN! PIERCING RAIL BEAM. USE KICK TO HEAL + THROW EMPTY GUNS.")
+wave_hint_titles = PackedStringArray("SHIELD PYLON", "GUN 6/9: GRAPPLE ROCKET", "GUN 7/9: GRAV-ORB LAUNCHER", "GUN 8/9: ORBITAL CANNON", "GUN 9/9: RAILGUN SNIPER")
+wave_hint_bodies = PackedStringArray("DESTROY THE SHIELD PYLON FIRST. IT PROTECTS NEARBY ENEMIES FROM DAMAGE.", "WEAPON SWITCHED! EXPLOSIVE ROCKETS ([{FIRE}] TO DRAW & FIRE). BLAST SEEKER BOMBS EARLY.", "WEAPON SWITCHED! HEAVY ENERGY ORBS ([{FIRE}] TO DRAW & FIRE) WITH BIG SPLASH.", "WEAPON SWITCHED! MASSIVE BLAST RADIUS ([{FIRE}] TO DRAW & FIRE). WIPES HIVES FAST.", "FINAL GUN EQUIPPED! PIERCING RAIL BEAM ([{FIRE}] TO DRAW & FIRE). KICK ([{KICK}]) TO HEAL + PRESS [{THROW}] TO DISCARD EMPTY GUNS.")
 wave_hint_actions = PackedStringArray("use_perk", "use_perk", "use_perk", "use_perk", "melee_kick+throw_weapon")
+use_pickup_pedestal = true
+pickup_pedestal_offset = Vector3(0, 2, -7)
 
 [node name="ArenaBarrier02" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1862567075]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -8.5, -1440)

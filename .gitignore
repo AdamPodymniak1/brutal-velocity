@@ -31,3 +31,6 @@ desktop.ini
 *.tmp
 .vscode/
 .idea/
+
+# Local tools (e.g. downloaded Godot binary)
+.tools/

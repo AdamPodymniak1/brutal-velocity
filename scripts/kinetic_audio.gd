@@ -5,6 +5,7 @@ extends Node
 @export var player_path: NodePath
 
 static var instance: KineticAudio = null
+static var _shared_streams: Dictionary = {}
 
 const BUS_AMBIENCE := &"Ambience"
 const BUS_FOLEY := &"SFX_Foley"
@@ -220,6 +221,9 @@ func _setup_audio_buses() -> void:
 
 
 func _load_audio_library() -> void:
+	if not _shared_streams.is_empty():
+		_streams = _shared_streams
+		return
 	var paths := {
 		"smg": "res://assets/audio/guns/smg.wav",
 		"rifle": "res://assets/audio/guns/rifle.wav",
@@ -328,7 +332,8 @@ func _load_audio_library() -> void:
 			if st != null:
 				if loop_keys.has(k) and st is AudioStreamOggVorbis:
 					(st as AudioStreamOggVorbis).loop = true
-				_streams[k] = st
+				_shared_streams[k] = st
+	_streams = _shared_streams
 
 
 func _setup_pools() -> void:
