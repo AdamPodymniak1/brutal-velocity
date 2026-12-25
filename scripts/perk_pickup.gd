@@ -17,6 +17,7 @@ extends Area3D
 		if is_inside_tree():
 			_rebuild_visuals()
 @export var replace_existing_perks: bool = false
+@export var draw_on_pickup: bool = false
 @export var pickup_scale: float = 1.0:
 	set(v):
 		pickup_scale = maxf(0.4, v)
@@ -33,6 +34,7 @@ var _locked_out: bool = false
 var _respawn_timer: float = 0.0
 var _spin_t: float = 0.0
 var _player_ref: Node3D
+var _granted_perk: Dictionary = {}
 
 
 func _ready() -> void:
@@ -49,13 +51,26 @@ func _ready() -> void:
 			body_entered.connect(_on_body_entered)
 
 
-func reset_pickup() -> void:
+func reset_pickup(force: bool = true) -> void:
 	_locked_out = false
+	if not force and _is_granted_perk_held():
+		return
+	_granted_perk = {}
 	_available = true
 	_respawn_timer = 0.0
 	if _visual_root != null:
 		_visual_root.visible = true
 	set_deferred(&"monitoring", true)
+
+
+func _is_granted_perk_held() -> bool:
+	if _granted_perk.is_empty():
+		return false
+	var player := _player_ref as PlayerController if is_instance_valid(_player_ref) else null
+	if player != null and player.holds_perk(_granted_perk):
+		return true
+	_granted_perk = {}
+	return false
 
 
 func set_arena_locked_out(locked: bool) -> void:
@@ -255,7 +270,7 @@ func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
 
-	if not _available and not _locked_out and respawn_time > 0.0:
+	if not _available and not _locked_out and respawn_time > 0.0 and not _is_granted_perk_held():
 		if _respawn_timer > 0.0:
 			_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
@@ -282,7 +297,12 @@ func _on_body_entered(body: Node3D) -> void:
 	_player_ref = player
 	if replace_existing_perks and not player.perks.is_empty():
 		player.clear_perks()
+	if draw_on_pickup:
+		player.drop_empty_guns()
 	player.collect_perk(perk_type)
+	_granted_perk = player.perks.back()
+	if draw_on_pickup:
+		player.draw_collected_weapon()
 	if respawn_time <= 0.0:
 		queue_free()
 		return

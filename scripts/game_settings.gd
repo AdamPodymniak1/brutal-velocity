@@ -4,7 +4,18 @@ extends Node
 const SETTINGS_PATH := "user://settings.cfg"
 const RECORDS_PATH := "user://records.cfg"
 const GHOST_PATH_FMT := "user://ghost_course_%d.bin"
+const TUTORIAL_STORY_ID := 90001
+const TUTORIAL_SPEEDRUN_ID := 90002
 const CUSTOM_LEVELS_PATH := "res://levels/custom_levels.json"
+
+const UPGRADES_PATH := "user://brutal_velocity_unlocks.cfg"
+const UPGRADE_DOUBLE_JUMP := "double_jump"
+const UPGRADE_GRAPPLE := "grapple"
+const UPGRADE_NAMES: Dictionary = {
+	UPGRADE_DOUBLE_JUMP: "DOUBLE JUMP",
+	UPGRADE_GRAPPLE: "GRAPPLING HOOK",
+}
+const UPGRADES_OWNED_BY_DEFAULT := true
 
 const MAP_LIST: Array[Dictionary] = [
 	{
@@ -12,10 +23,11 @@ const MAP_LIST: Array[Dictionary] = [
 		"course_id": -1,
 		"name": "TUTORIAL",
 		"location_title": "RESIDENTIAL AREA",
-		"sector_tag": "2137 KM FROM THE CORE",
+		"sector_tag": "2137 KM FROM THE MINISTRY",
 		"subtitle": "TRAINING",
 		"scene": "res://scenes/maps/tutorial.tscn",
 		"is_course": false,
+		"upgrades": [],
 	},
 	{
 		"id": "course1",
@@ -26,6 +38,7 @@ const MAP_LIST: Array[Dictionary] = [
 		"subtitle": "",
 		"scene": "res://scenes/maps/course_1.tscn",
 		"is_course": true,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
 	},
 	{
 		"id": "course2",
@@ -36,6 +49,7 @@ const MAP_LIST: Array[Dictionary] = [
 		"subtitle": "",
 		"scene": "res://scenes/maps/course_2.tscn",
 		"is_course": true,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
 	},
 	{
 		"id": "course3",
@@ -46,6 +60,7 @@ const MAP_LIST: Array[Dictionary] = [
 		"subtitle": "",
 		"scene": "res://scenes/maps/course_3.tscn",
 		"is_course": true,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
 	},
 	{
 		"id": "sandbox",
@@ -56,6 +71,7 @@ const MAP_LIST: Array[Dictionary] = [
 		"subtitle": "",
 		"scene": "res://scenes/maps/sandbox.tscn",
 		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
 	},
 ]
 
@@ -118,6 +134,10 @@ var show_perf_overlay: bool = false
 var speed_fx_scale: float = 1.0
 
 var ghost_enabled: bool = false
+var speedrun_mode: bool = false
+var limit_upgrades: bool = true
+var owned_upgrades: Dictionary = {}
+var tutorial_beaten: bool = false
 var current_map_id: String = "sandbox"
 var best_times: Dictionary = {1: -1.0, 2: -1.0, 3: -1.0}
 var custom_maps: Array[Dictionary] = []
@@ -162,6 +182,7 @@ func _ready() -> void:
 	_setup_loading_overlay()
 	load_custom_levels()
 	load_settings()
+	load_upgrades()
 	load_records()
 	apply_display_settings()
 	apply_audio_volumes()
@@ -757,6 +778,87 @@ func get_all_course_ids() -> Array[int]:
 	return out
 
 
+func get_all_record_ids() -> Array[int]:
+	var out := get_all_course_ids()
+	out.append(TUTORIAL_STORY_ID)
+	out.append(TUTORIAL_SPEEDRUN_ID)
+	return out
+
+
+func is_tutorial_speedrun() -> bool:
+	return speedrun_mode and tutorial_beaten
+
+
+func start_tutorial_speedrun() -> void:
+	speedrun_mode = true
+	save_settings()
+	load_map("tutorial")
+
+
+func load_next_map(map_id: String) -> void:
+	for i in range(MAP_LIST.size() - 1):
+		if String(MAP_LIST[i]["id"]) == map_id:
+			load_map(String(MAP_LIST[i + 1]["id"]))
+			return
+
+
+func mark_tutorial_beaten() -> bool:
+	if tutorial_beaten:
+		return false
+	tutorial_beaten = true
+	save_records()
+	records_changed.emit()
+	return true
+
+
+func has_tutorial_record() -> bool:
+	return get_best_time(TUTORIAL_SPEEDRUN_ID) >= 0.0 or has_ghost_run(TUTORIAL_SPEEDRUN_ID)
+
+
+func clear_tutorial_records() -> void:
+	for cid: int in [TUTORIAL_STORY_ID, TUTORIAL_SPEEDRUN_ID]:
+		best_times[cid] = -1.0
+		_delete_ghost_file(cid)
+	save_records()
+	records_changed.emit()
+
+
+func load_upgrades() -> void:
+	var cfg := ConfigFile.new()
+	var loaded := cfg.load(UPGRADES_PATH) == OK
+	for id: String in UPGRADE_NAMES:
+		owned_upgrades[id] = bool(cfg.get_value("unlocks", id, UPGRADES_OWNED_BY_DEFAULT)) if loaded else UPGRADES_OWNED_BY_DEFAULT
+
+
+func owns_upgrade(id: String) -> bool:
+	return bool(owned_upgrades.get(id, UPGRADES_OWNED_BY_DEFAULT))
+
+
+func set_upgrade_owned(id: String, owned: bool) -> void:
+	if not UPGRADE_NAMES.has(id):
+		return
+	owned_upgrades[id] = owned
+	var cfg := ConfigFile.new()
+	for uid: String in UPGRADE_NAMES:
+		cfg.set_value("unlocks", uid, owns_upgrade(uid))
+	cfg.save(UPGRADES_PATH)
+
+
+func get_level_upgrades(info: Dictionary) -> Array:
+	return info.get("upgrades", UPGRADE_NAMES.keys())
+
+
+func get_map_info_by_scene(scene_path: String) -> Dictionary:
+	for m in get_all_maps():
+		if String(m.get("scene", "")) == scene_path:
+			return m
+	return {}
+
+
+func is_upgrade_limited(id: String, scene_path: String) -> bool:
+	return limit_upgrades and not get_level_upgrades(get_map_info_by_scene(scene_path)).has(id)
+
+
 func get_next_custom_course_id() -> int:
 	load_custom_levels()
 	var mx := 3
@@ -1008,6 +1110,9 @@ func save_settings() -> void:
 	cfg.set_value("display", "show_perf_overlay", show_perf_overlay)
 	cfg.set_value("display", "speed_fx_scale", speed_fx_scale)
 
+	cfg.set_value("gameplay", "speedrun_mode", speedrun_mode)
+	cfg.set_value("gameplay", "limit_upgrades", limit_upgrades)
+
 	cfg.set_value("controls", "mouse_sensitivity", mouse_sensitivity)
 	for entry in REBIND_ACTIONS:
 		var act: String = entry["action"]
@@ -1047,6 +1152,9 @@ func load_settings() -> void:
 	show_perf_overlay = bool(cfg.get_value("display", "show_perf_overlay", false))
 	speed_fx_scale = clampf(float(cfg.get_value("display", "speed_fx_scale", 1.0)), 0.0, 1.0)
 
+	speedrun_mode = bool(cfg.get_value("gameplay", "speedrun_mode", false))
+	limit_upgrades = bool(cfg.get_value("gameplay", "limit_upgrades", true))
+
 	mouse_sensitivity = clampf(float(cfg.get_value("controls", "mouse_sensitivity", 0.0022)), 0.0004, 0.008)
 
 	if cfg.has_section("keybinds"):
@@ -1065,18 +1173,21 @@ func load_settings() -> void:
 
 func load_records() -> void:
 	best_times = {}
-	for cid in get_all_course_ids():
+	tutorial_beaten = false
+	for cid in get_all_record_ids():
 		best_times[cid] = -1.0
 	var cfg := ConfigFile.new()
 	if cfg.load(RECORDS_PATH) != OK:
 		return
-	for cid in get_all_course_ids():
+	tutorial_beaten = bool(cfg.get_value("progress", "tutorial_beaten", false))
+	for cid in get_all_record_ids():
 		best_times[cid] = float(cfg.get_value("best_times", "course_%d" % cid, -1.0))
 
 
 func save_records() -> void:
 	var cfg := ConfigFile.new()
-	for cid in get_all_course_ids():
+	cfg.set_value("progress", "tutorial_beaten", tutorial_beaten)
+	for cid in get_all_record_ids():
 		cfg.set_value("best_times", "course_%d" % cid, float(best_times.get(cid, -1.0)))
 	cfg.save(RECORDS_PATH)
 
@@ -1140,13 +1251,13 @@ func clear_course_record(course_id: int) -> void:
 	best_times[course_id] = -1.0
 	_delete_ghost_file(course_id)
 	save_records()
-	if not has_any_course_record():
+	if not has_any_course_record() and not has_tutorial_record():
 		ghost_enabled = false
 	records_changed.emit()
 
 
 func clear_all_course_records() -> void:
-	for cid in get_all_course_ids():
+	for cid in get_all_record_ids():
 		best_times[cid] = -1.0
 		_delete_ghost_file(cid)
 	ghost_enabled = false

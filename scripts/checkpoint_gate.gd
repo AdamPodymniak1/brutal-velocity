@@ -46,6 +46,8 @@ func _ready() -> void:
 	if _shutter_node != null:
 		_shutter_node.position.y = shutter_open_y
 	if not Engine.is_editor_hint():
+		if is_start_gate:
+			add_to_group(&"start_gates")
 		if not body_entered.is_connected(_on_body_entered):
 			body_entered.connect(_on_body_entered)
 		if not body_exited.is_connected(_on_body_exited):
@@ -73,6 +75,13 @@ func _physics_process(delta: float) -> void:
 		if _shutter_t >= 1.0:
 			_shutter_slamming = false
 			_shutter_node.position.y = shutter_closed_y
+
+
+func is_point_in_start_room(world_pos: Vector3) -> bool:
+	if not is_start_gate or _start_triggered:
+		return false
+	var lp := to_local(world_pos)
+	return lp.z > -0.85 and lp.z < 20.0 and absf(lp.x) < 9.0 and lp.y > -3.0 and lp.y < 9.0
 
 
 func _trigger_start_gate(player: PlayerController) -> void:

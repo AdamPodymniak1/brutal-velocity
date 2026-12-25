@@ -598,6 +598,8 @@ func _build_spawn_tab() -> void:
 	_add_btn(gp, "Quick Arena Kit", _spawn_arena_kit)
 	_add_btn(gp, "Wave Arena Kit", _spawn_wave_arena_kit)
 	_add_btn(gp, "3D Sign", _spawn_sign)
+	_add_btn(gp, "Unlock Double Jump", _spawn_upgrade_unlock.bind("double_jump"))
+	_add_btn(gp, "Unlock Grapple Hook", _spawn_upgrade_unlock.bind("grapple"))
 
 	_add_section_hdr(vb, "ENEMIES (ALL 9 ARCHETYPES)")
 	var erow := HBoxContainer.new()
@@ -2187,6 +2189,13 @@ func _spawn_perk(perk_type: int) -> void:
 	pickup.perk_type = perk_type
 	pickup.respawn_time = 4.0
 	_commit_spawn(pickup, "Spawn Perk Pickup")
+
+
+func _spawn_upgrade_unlock(upgrade_id: String) -> void:
+	var unlock := UpgradeUnlock.new()
+	unlock.name = "UpgradeUnlock_" + upgrade_id
+	unlock.upgrade_id = upgrade_id
+	_commit_spawn(unlock, "Spawn Permanent Upgrade")
 
 
 func _spawn_enemy(enemy_type: int) -> void:

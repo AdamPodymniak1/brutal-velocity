@@ -18,7 +18,7 @@ var blast_radius: float = 9.5
 var life: float = 5.5
 var bounces_left: int = 0
 var assist_cone_deg: float = 24.0
-var assist_max_range: float = 78.0
+var assist_max_range: float = 50.0
 
 var _owner_player: PlayerController
 var _visual_root: Node3D
@@ -48,7 +48,7 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 			blast_radius = 12.5
 			life = 7.5
 			assist_cone_deg = 28.0
-			assist_max_range = 84.0
+			assist_max_range = 54.0
 			add_to_group(&"grapple_anchors")
 		ProjKind.DISC:
 			damage = 38.0

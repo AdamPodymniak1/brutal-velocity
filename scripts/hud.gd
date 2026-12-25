@@ -292,6 +292,7 @@ func _draw() -> void:
 	_draw_crosshair_hp_indicator(center)
 	_draw_wall_cap_meter(center)
 	_draw_grapple_timer_meter(center)
+	_draw_rail_lean(center)
 	_draw_grapple_assist_lock(center)
 	_draw_enemy_target_markers(sz, center)
 	_draw_gun_lock_reticle()
@@ -460,6 +461,7 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	_draw_minimal_crosshair_hp(center)
 	_draw_minimal_wall_cap(center)
 	_draw_minimal_grapple_timer(center)
+	_draw_rail_lean(center)
 	_draw_minimal_grapple_lock(center)
 	_draw_minimal_enemy_markers(sz, center)
 	_draw_minimal_gun_lock_reticle()
@@ -673,6 +675,34 @@ func _draw_minimal_grapple_timer(center: Vector2) -> void:
 		var frac := (float(i) + 0.5) / float(segs)
 		var sy := bar_pos.y + bar_size.y - float(i + 1) * 6.0 - 4.0
 		draw_rect(Rect2(bar_pos.x + 2.0, sy, 4.0, 4.0), col if frac <= rem else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12 * bg_a), true)
+
+
+func _draw_rail_lean(center: Vector2) -> void:
+	if _player.state != PlayerController.MoveState.RAIL_GRIND or _player.intro_locked:
+		return
+	var c := _px(center + Vector2(0.0, 74.0), 2.0)
+	var half_w := 40.0
+	var turn := _player.rail_turn_hint
+	var lean := _player.rail_lean
+	var drive := turn * lean
+
+	_draw_px_box(Rect2(c.x - half_w - 2.0, c.y - 4.0, half_w * 2.0 + 4.0, 8.0), MIN_BG, MIN_BORDER)
+	if absf(turn) > 0.05:
+		var tw := roundf(half_w * absf(turn) / 2.0) * 2.0
+		draw_rect(Rect2(c.x - tw if turn > 0.0 else c.x, c.y - 2.0, tw, 4.0), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.40), true)
+
+	var col := MIN_BONE
+	if drive > 0.03:
+		col = MIN_OLIVE
+	elif drive < -0.03:
+		col = MIN_RUST
+	draw_rect(Rect2(_px(Vector2(c.x - lean * (half_w - 3.0) - 3.0, c.y - 6.0), 2.0), Vector2(6.0, 12.0)), col, true)
+
+	var dim := Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.28)
+	var l_key := "< " + GameSettings.get_action_bind_label("move_left")
+	var r_key := GameSettings.get_action_bind_label("move_right") + " >"
+	_draw_px_text(_font_mono, Vector2(c.x - half_w - 88.0, c.y + 5.0), l_key, HORIZONTAL_ALIGNMENT_RIGHT, 80.0, 14, MIN_AMBER if turn > 0.05 else dim)
+	_draw_px_text(_font_mono, Vector2(c.x + half_w + 8.0, c.y + 5.0), r_key, HORIZONTAL_ALIGNMENT_LEFT, 80.0, 14, MIN_AMBER if turn < -0.05 else dim)
 
 
 func _draw_minimal_grapple_lock(center: Vector2) -> void:
@@ -1300,6 +1330,8 @@ func _draw_minimal_reload_ui(center: Vector2) -> void:
 
 
 func _draw_minimal_timer(sz: Vector2) -> void:
+	if _player.run_untimed:
+		return
 	var w := 156.0
 	var h := 38.0
 	var x := roundf((sz.x - w - 22.0) / 2.0) * 2.0
@@ -2257,7 +2289,7 @@ func _draw_top_right_course(sz: Vector2) -> void:
 	draw_rect(panel, COL_BG, true)
 	draw_line(Vector2(x + w, 18), Vector2(x + w, 110), COL_OVERDRIVE if _player.course_active else COL_MUTED, 3.0)
 
-	var time_str := _format_time(_player.course_timer) if _player.course_active else "--:--.--"
+	var time_str := _format_time(_player.course_timer) if _player.course_active and not _player.run_untimed else "--:--.--"
 	draw_string(_font, Vector2(x + 14, 42), "COURSE TIME:  " + time_str, HORIZONTAL_ALIGNMENT_LEFT, w - 24, 15, COL_OVERDRIVE if _player.course_active else COL_TEXT)
 
 	var cp_str := "[2] C1   [3] C2   [4] C3 COMBAT"

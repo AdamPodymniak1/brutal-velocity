@@ -489,7 +489,7 @@ func _on_track_finished() -> void:
 
 func show_locked_notice() -> void:
 	_lock_toast_timer = 2.4
-	if _player != null and _player.active_course_id >= 1:
+	if _player != null and _player.active_course_id >= 1 and _player.active_course_id <= 3:
 		_lock_toast_label.text = "CASSETTE LOCKED — BEAT COURSE %d FIRST" % _player.active_course_id
 	else:
 		_lock_toast_label.text = "CASSETTE LOCKED — BEAT ANY COURSE FIRST"

@@ -4,7 +4,7 @@ extends StaticBody3D
 
 
 @export var assist_cone_deg: float = 16.5
-@export var assist_max_range: float = 60.0
+@export var assist_max_range: float = 42.0
 @export var anchor_scale: float = 1.0:
 	set(value):
 		anchor_scale = value

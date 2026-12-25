@@ -11,12 +11,17 @@ const COL_AMBER := Color(0.84, 0.64, 0.28, 1.0)
 const COL_SLATE := Color(0.42, 0.66, 0.66, 1.0)
 const COL_RUST := Color(0.80, 0.28, 0.24, 1.0)
 
+const NO_PENDING_CLEAR := -99
+const TUTORIAL_CID := -1
+
 var _cam: Camera3D
 var _cam_time: float = 0.0
 var _main_view: Control
 var _courses_view: Control
 var _settings_panel: SettingsPanel
 var _ghost_check: CheckBox
+var _speedrun_check: CheckBox
+var _limit_check: CheckBox
 var _ghost_hint: Label
 var _best_labels: Dictionary = {}
 var _launch_buttons: Dictionary = {}
@@ -28,7 +33,7 @@ var _clear_popup: Control
 var _clear_popup_title: Label
 var _clear_popup_body: Label
 var _clear_confirm_btn: Button
-var _pending_clear_cid: int = -1
+var _pending_clear_cid: int = NO_PENDING_CLEAR
 var _amb_player: AudioStreamPlayer
 
 
@@ -333,12 +338,12 @@ func _build_courses_view(parent: Node) -> void:
 		best_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		best_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
 		best_lbl.add_theme_font_size_override(&"font_size", 13)
-		if is_c:
+		if is_c or is_tut:
 			best_lbl.add_theme_color_override(&"font_color", COL_AMBER)
 			_best_labels[cid] = best_lbl
 		else:
-			best_lbl.text = "TRAINING" if is_tut else "FREE ROAM"
-			best_lbl.add_theme_color_override(&"font_color", COL_RUST if is_tut else COL_MUTED)
+			best_lbl.text = "FREE ROAM"
+			best_lbl.add_theme_color_override(&"font_color", COL_MUTED)
 		row.add_child(best_lbl)
 
 		var play_btn := Button.new()
@@ -349,6 +354,7 @@ func _build_courses_view(parent: Node) -> void:
 		row.add_child(play_btn)
 		if is_c:
 			_launch_buttons[cid] = play_btn
+		if is_c or is_tut:
 			var clr_btn := Button.new()
 			clr_btn.text = "CLEAR"
 			clr_btn.custom_minimum_size = Vector2(82.0, 40.0)
@@ -366,24 +372,27 @@ func _build_courses_view(parent: Node) -> void:
 	ghost_row.add_theme_constant_override(&"separation", 12)
 	vbox.add_child(ghost_row)
 
-	_ghost_check = CheckBox.new()
-	_ghost_check.text = "GHOST PLAYER (BEST ATTEMPT)"
-	_ghost_check.button_pressed = GameSettings.ghost_enabled
-	_ghost_check.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	_ghost_check.add_theme_font_size_override(&"font_size", 13)
-	_ghost_check.add_theme_color_override(&"font_color", COL_BONE)
-	_ghost_check.add_theme_color_override(&"font_hover_color", COL_AMBER)
-	_ghost_check.add_theme_color_override(&"font_pressed_color", COL_AMBER)
+	_ghost_check = _make_option_check("GHOST PLAYER")
 	_ghost_check.toggled.connect(_on_ghost_toggled)
 	ghost_row.add_child(_ghost_check)
 
+	_speedrun_check = _make_option_check("SPEEDRUN MODE")
+	_speedrun_check.toggled.connect(_on_speedrun_toggled)
+	ghost_row.add_child(_speedrun_check)
+
+	_limit_check = _make_option_check("LEVEL UPGRADES ONLY")
+	_limit_check.toggled.connect(_on_limit_upgrades_toggled)
+	ghost_row.add_child(_limit_check)
+
+	var row_spacer := Control.new()
+	row_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ghost_row.add_child(row_spacer)
+
 	_ghost_hint = Label.new()
-	_ghost_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ghost_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_ghost_hint.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
 	_ghost_hint.add_theme_font_size_override(&"font_size", 10)
 	_ghost_hint.add_theme_color_override(&"font_color", COL_MUTED)
-	ghost_row.add_child(_ghost_hint)
+	vbox.add_child(_ghost_hint)
 
 	_clear_all_btn = Button.new()
 	_clear_all_btn.text = "CLEAR ALL"
@@ -393,6 +402,35 @@ func _build_courses_view(parent: Node) -> void:
 	ghost_row.add_child(_clear_all_btn)
 
 	_refresh_course_records()
+
+
+func _make_check_icon(border: Color, fill: Color) -> ImageTexture:
+	var img := Image.create(22, 22, false, Image.FORMAT_RGBA8)
+	img.fill(border)
+	img.fill_rect(Rect2i(2, 2, 18, 18), Color(0.03, 0.035, 0.04, 1.0))
+	if fill.a > 0.0:
+		img.fill_rect(Rect2i(6, 6, 10, 10), fill)
+	return ImageTexture.create_from_image(img)
+
+
+func _make_option_check(label: String) -> CheckBox:
+	var cb := CheckBox.new()
+	cb.text = label
+	cb.custom_minimum_size = Vector2(0.0, 34.0)
+	cb.add_theme_constant_override(&"h_separation", 10)
+	cb.add_theme_icon_override(&"checked", _make_check_icon(COL_AMBER, COL_AMBER))
+	cb.add_theme_icon_override(&"unchecked", _make_check_icon(COL_BONE, Color.TRANSPARENT))
+	var dim := Color(0.40, 0.42, 0.42, 1.0)
+	cb.add_theme_icon_override(&"checked_disabled", _make_check_icon(dim, dim))
+	cb.add_theme_icon_override(&"unchecked_disabled", _make_check_icon(dim, Color.TRANSPARENT))
+	cb.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
+	cb.add_theme_font_size_override(&"font_size", 13)
+	cb.add_theme_color_override(&"font_color", COL_BONE)
+	cb.add_theme_color_override(&"font_hover_color", COL_AMBER)
+	cb.add_theme_color_override(&"font_pressed_color", COL_AMBER)
+	cb.add_theme_color_override(&"font_hover_pressed_color", COL_AMBER)
+	cb.add_theme_color_override(&"font_disabled_color", dim)
+	return cb
 
 
 func _build_ghost_popup(parent: Node) -> void:
@@ -540,7 +578,7 @@ func _build_clear_popup(parent: Node) -> void:
 	cancel_btn.custom_minimum_size = Vector2(148.0, 42.0)
 	GameSettings.style_pixel_button(cancel_btn, 13, COL_SLATE)
 	cancel_btn.pressed.connect(func() -> void:
-		_pending_clear_cid = -1
+		_pending_clear_cid = NO_PENDING_CLEAR
 		_clear_popup.visible = false
 	)
 	btn_row.add_child(cancel_btn)
@@ -555,6 +593,13 @@ func _build_clear_popup(parent: Node) -> void:
 
 func _on_clear_course_pressed(course_id: int) -> void:
 	_pending_clear_cid = course_id
+	if course_id == TUTORIAL_CID:
+		var t_speed := GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID))
+		_clear_popup_title.text = "CLEAR TUTORIAL RECORDS?"
+		_clear_popup_body.text = "DELETE SAVED SPEEDRUN TIME (%s) AND GHOST PLAYER FOR THE TUTORIAL?\nTHIS CANNOT BE UNDONE." % t_speed
+		_clear_confirm_btn.text = "DELETE RECORD"
+		_clear_popup.visible = true
+		return
 	var best_str := GameSettings.format_time(GameSettings.get_best_time(course_id))
 	_clear_popup_title.text = "CLEAR COURSE %d RECORD?" % course_id
 	_clear_popup_body.text = "DELETE SAVED BEST TIME (%s) AND GHOST PLAYER FOR COURSE %d?\nTHIS CANNOT BE UNDONE." % [best_str, course_id]
@@ -565,7 +610,7 @@ func _on_clear_course_pressed(course_id: int) -> void:
 func _on_clear_all_pressed() -> void:
 	_pending_clear_cid = 0
 	_clear_popup_title.text = "CLEAR ALL RECORDS?"
-	_clear_popup_body.text = "DELETE ALL SAVED BEST TIMES AND GHOST PLAYERS FOR COURSES 1, 2, AND 3?\nTHIS CANNOT BE UNDONE."
+	_clear_popup_body.text = "DELETE ALL SAVED BEST TIMES AND GHOST PLAYERS FOR THE TUTORIAL AND ALL COURSES?\nTHIS CANNOT BE UNDONE."
 	_clear_confirm_btn.text = "DELETE ALL"
 	_clear_popup.visible = true
 
@@ -573,9 +618,11 @@ func _on_clear_all_pressed() -> void:
 func _on_confirm_clear_pressed() -> void:
 	if _pending_clear_cid == 0:
 		GameSettings.clear_all_course_records()
+	elif _pending_clear_cid == TUTORIAL_CID:
+		GameSettings.clear_tutorial_records()
 	elif _pending_clear_cid >= 1 and _pending_clear_cid <= 3:
 		GameSettings.clear_course_record(_pending_clear_cid)
-	_pending_clear_cid = -1
+	_pending_clear_cid = NO_PENDING_CLEAR
 	_clear_popup.visible = false
 	_refresh_course_records()
 
@@ -603,18 +650,45 @@ func _refresh_course_records() -> void:
 			var cbtn := _clear_buttons[cid] as Button
 			cbtn.disabled = not has_data
 			cbtn.modulate = Color.WHITE if has_data else Color(0.55, 0.55, 0.55, 0.50)
+	if _best_labels.has(TUTORIAL_CID):
+		var tut_best := GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID))
+		(_best_labels[TUTORIAL_CID] as Label).text = "SPEEDRUN " + tut_best
+	if _clear_buttons.has(TUTORIAL_CID):
+		var tut_has := GameSettings.has_tutorial_record()
+		var tbtn := _clear_buttons[TUTORIAL_CID] as Button
+		tbtn.disabled = not tut_has
+		tbtn.modulate = Color.WHITE if tut_has else Color(0.55, 0.55, 0.55, 0.50)
 	if _clear_all_btn != null:
-		var any_rec := GameSettings.has_any_course_record()
+		var any_rec := GameSettings.has_any_course_record() or GameSettings.has_tutorial_record()
 		_clear_all_btn.disabled = not any_rec
 		_clear_all_btn.modulate = Color.WHITE if any_rec else Color(0.55, 0.55, 0.55, 0.50)
 	_ghost_check.set_pressed_no_signal(GameSettings.ghost_enabled)
-	_ghost_hint.text = "REQUIRES FINISHED COURSE" if GameSettings.ghost_enabled else "DISABLED BY DEFAULT"
+	_speedrun_check.disabled = not GameSettings.tutorial_beaten
+	_speedrun_check.set_pressed_no_signal(GameSettings.is_tutorial_speedrun())
+	var ghost_txt := "GHOST: RACE YOUR BEST ATTEMPT (REQUIRES A FINISHED COURSE)."
+	var speed_txt := "SPEEDRUN: SKIPS THE TUTORIAL STORY AND PROMPTS." if GameSettings.tutorial_beaten else "SPEEDRUN: BEAT THE TUTORIAL ONCE TO UNLOCK."
+	_limit_check.set_pressed_no_signal(GameSettings.limit_upgrades)
+	var limit_txt := "LEVEL UPGRADES ONLY: NO DOUBLE JUMP OR HOOK WHERE THE LEVEL IS NOT BUILT FOR THEM."
+	_ghost_hint.text = ghost_txt + "  " + speed_txt + "\n" + limit_txt
 
 
 func _on_ghost_toggled(enabled: bool) -> void:
 	GameSettings.ghost_enabled = enabled
 	GameSettings.play_ui_click(1.08 if enabled else 0.90)
 	_refresh_course_records()
+
+
+func _on_speedrun_toggled(enabled: bool) -> void:
+	GameSettings.speedrun_mode = enabled
+	GameSettings.save_settings()
+	GameSettings.play_ui_click(1.08 if enabled else 0.90)
+	_refresh_course_records()
+
+
+func _on_limit_upgrades_toggled(enabled: bool) -> void:
+	GameSettings.limit_upgrades = enabled
+	GameSettings.save_settings()
+	GameSettings.play_ui_click(1.08 if enabled else 0.90)
 
 
 func _show_main_view() -> void:
@@ -641,7 +715,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo and ke.keycode == KEY_ESCAPE:
 			if _clear_popup != null and _clear_popup.visible:
-				_pending_clear_cid = -1
+				_pending_clear_cid = NO_PENDING_CLEAR
 				_clear_popup.visible = false
 				get_viewport().set_input_as_handled()
 			elif _ghost_popup != null and _ghost_popup.visible:

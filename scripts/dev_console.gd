@@ -62,25 +62,33 @@ const LOCATIONS: Array[Dictionary] = [
 ]
 
 const TUTORIAL_LOCATIONS: Array[Dictionary] = [
-	{"id": "tut_slide", "label": "Tutorial: 1. Slide & Slopes", "pos": Vector3(0.0, 10.1, -174.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_jump", "label": "Tutorial: 2. Double Jump", "pos": Vector3(0.0, -1.9, -236.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_wallrun", "label": "Tutorial: 3. Wall Running", "pos": Vector3(0.0, -1.9, -276.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_grapple", "label": "Tutorial: 4. Grapple Tether", "pos": Vector3(0.0, -1.9, -342.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_slam", "label": "Tutorial: 5. Ground Slam", "pos": Vector3(0.0, -2.4, -390.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_skill", "label": "Tutorial: Skill Check (CP1)", "pos": Vector3(0.0, -17.9, -472.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk0_grapple", "label": "Tutorial: Perk 1 Pull Grapple", "pos": Vector3(0.0, -24.9, -633.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk1_dash", "label": "Tutorial: Perk 2 Side Dash", "pos": Vector3(0.0, -22.9, -701.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk2_stomp", "label": "Tutorial: Perk 3 Great Stomp", "pos": Vector3(0.0, -22.9, -781.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk3_accel", "label": "Tutorial: Perk 4 Acceleration", "pos": Vector3(0.0, -14.4, -840.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk4_repulsion", "label": "Tutorial: Perk 5 Repulsion", "pos": Vector3(0.0, -15.9, -901.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk5_velconv", "label": "Tutorial: Perk 6 Vel Converter", "pos": Vector3(0.0, -9.4, -957.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk6_echo", "label": "Tutorial: Perk 7 Spatial Echo", "pos": Vector3(0.0, -5.9, -1045.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk7_ricochet", "label": "Tutorial: Perk 8 Ricochet", "pos": Vector3(0.0, -7.4, -1115.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_perk8_conjure", "label": "Tutorial: Perk 9 Conjure", "pos": Vector3(0.0, -7.4, -1207.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_arena1", "label": "Tutorial: Combat Arena 1", "pos": Vector3(0.0, -8.4, -1294.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_arena2", "label": "Tutorial: Combat Arena 2", "pos": Vector3(0.0, -8.4, -1374.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_escape", "label": "Tutorial: Final Escape Pipe", "pos": Vector3(0.0, -8.4, -1456.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "tut_end", "label": "Tutorial: Ending Cutscene", "pos": Vector3(0.0, -15.2, -1556.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_street", "label": "Tutorial: 1. The Galleries", "pos": Vector3(0.0, 10.1, -174.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arch", "label": "Tutorial: 2. The Archway", "pos": Vector3(0.0, 10.1, -238.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_canyon", "label": "Tutorial: 3. The Courtyard Gap (CP1)", "pos": Vector3(0.0, -0.9, -329.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_zigzag", "label": "Tutorial: 4. Wall Zigzag", "pos": Vector3(0.0, -0.9, -380.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_drop", "label": "Tutorial: 5. The Spillway (CP2)", "pos": Vector3(0.0, 0.1, -477.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arena1", "label": "Tutorial: Arena 1: Courtyard (Kick / SMG)", "pos": Vector3(0.0, -33.9, -589.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_zip1", "label": "Tutorial: Pull Grapple 1: Anchor (CP4)", "pos": Vector3(0.0, -33.9, -675.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_zip2", "label": "Tutorial: Pull Grapple 2: Giant Wall (CP5)", "pos": Vector3(0.0, -23.9, -771.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_lifts", "label": "Tutorial: Double Zip: The Lift Shafts (CP6)", "pos": Vector3(-4.0, -30.9, -918.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_rail", "label": "Tutorial: Rail Shootout (CP7)", "pos": Vector3(5.0, -30.9, -1083.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arena2", "label": "Tutorial: Arena 2: Boiler Hall (Shotgun)", "pos": Vector3(0.0, -42.9, -1318.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_shaft", "label": "Tutorial: Great Stomp 1: The Stairwell (CP9)", "pos": Vector3(0.0, -42.9, -1431.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_dive", "label": "Tutorial: Great Stomp 2: The Dive (CP10)", "pos": Vector3(0.0, -18.9, -1487.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_flue", "label": "Tutorial: Stomp + Zip: The Flue (CP11)", "pos": Vector3(0.0, -34.4, -1549.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_alley", "label": "Tutorial: The Garden Alley", "pos": Vector3(0.0, -34.4, -1700.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arena3", "label": "Tutorial: Arena 3: Post Hall (Two Guns)", "pos": Vector3(0.0, -39.9, -1843.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_conjure", "label": "Tutorial: Concrete Conjure (CP13)", "pos": Vector3(0.0, -39.9, -1949.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_step", "label": "Tutorial: Conjure + Stomp: The Step (CP14)", "pos": Vector3(0.0, -40.9, -2075.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_climb", "label": "Tutorial: Stomp + Conjure + Stomp: The Dam (CP15)", "pos": Vector3(0.0, -33.9, -2143.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_switch", "label": "Tutorial: Rail Switch (CP16)", "pos": Vector3(0.0, -15.9, -2213.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arena4", "label": "Tutorial: Arena 4: Cistern (Two Guns)", "pos": Vector3(0.0, -29.9, -2383.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_triple", "label": "Tutorial: Zip + Conjure + Stomp (CP18)", "pos": Vector3(0.0, -29.9, -2485.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_exam2", "label": "Tutorial: The Tower: Zip to the Wall (CP19)", "pos": Vector3(0.0, -9.9, -2617.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_exam3", "label": "Tutorial: Conjure and Slide (CP20)", "pos": Vector3(4.0, -16.9, -2785.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_arena5", "label": "Tutorial: Arena 5: Forum (Three Guns)", "pos": Vector3(0.0, -40.9, -2906.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_escape", "label": "Tutorial: Final Escape Pipe", "pos": Vector3(0.0, -40.9, -3007.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "tut_end", "label": "Tutorial: Ending Cutscene", "pos": Vector3(0.0, -47.7, -3105.0), "yaw": 0.0, "course": false, "cid": 0},
 ]
 
 const PERK_ENTRIES: Array[Dictionary] = [
@@ -427,8 +435,8 @@ func _refresh_chips(text: String) -> void:
 		return
 
 	if lower.begins_with("unlock") or lower.begins_with("lock"):
-		var g_on := _player.grapple_unlocked if _player != null else true
-		var dj_on := _player.double_jump_unlocked if _player != null else true
+		var g_on := GameSettings.owns_upgrade(GameSettings.UPGRADE_GRAPPLE)
+		var dj_on := GameSettings.owns_upgrade(GameSettings.UPGRADE_DOUBLE_JUMP)
 		_add_chip("UNLOCK GRAPPLE" + (" [ON]" if g_on else ""), "unlock grapple", Color(0.24, 1.0, 0.65))
 		_add_chip("LOCK GRAPPLE" + (" [OFF]" if not g_on else ""), "lock grapple", Color(1.0, 0.36, 0.28))
 		_add_chip("UNLOCK DOUBLE JUMP" + (" [ON]" if dj_on else ""), "unlock double_jump", Color(0.24, 0.94, 1.0))
@@ -562,12 +570,18 @@ func _handle_clear_times(arg: String) -> void:
 			var bt := GameSettings.get_best_time(cid)
 			var g_tag := " [GHOST]" if GameSettings.has_ghost_run(cid) else ""
 			_log_line("  Course %d: [color=#ffd152]%s[/color]%s" % [cid, GameSettings.format_time(bt), g_tag])
-		_log_line("  Use [color=#ffd152]clear_times 1|2|3|all[/color] or click a button below.")
+		_log_line("  Tutorial speedrun: [color=#ffd152]%s[/color]" % GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID)))
+		_log_line("  Use [color=#ffd152]clear_times 1|2|3|tutorial|all[/color] or click a button below.")
 		_refresh_chips("clear_times")
 		return
 	if arg == "all":
 		GameSettings.clear_all_course_records()
 		_log_line("[color=#66ff99]Cleared all best course times and ghost players.[/color]")
+		_refresh_chips("clear_times")
+		return
+	if arg == "tutorial":
+		GameSettings.clear_tutorial_records()
+		_log_line("[color=#66ff99]Cleared tutorial times and ghost player.[/color]")
 		_refresh_chips("clear_times")
 		return
 	if arg.is_valid_int():
@@ -607,12 +621,20 @@ func _handle_ui_mode(arg: String) -> void:
 	_refresh_chips("ui")
 
 
+func _get_upgrade_status(id: String, usable: bool) -> String:
+	if usable:
+		return "[color=#66ff99]UNLOCKED[/color]"
+	if GameSettings.owns_upgrade(id):
+		return "[color=#ffd152]UNLOCKED, BUT OFF IN THIS LEVEL (LEVEL UPGRADES ONLY)[/color]"
+	return "[color=#ff5a36]LOCKED[/color]"
+
+
 func _handle_unlock_status() -> void:
 	if _player == null:
 		_log_line("[color=#ff5a36]Player not found.[/color]")
 		return
-	var g_str := "[color=#66ff99]UNLOCKED[/color]" if _player.grapple_unlocked else "[color=#ff5a36]LOCKED[/color]"
-	var dj_str := "[color=#66ff99]UNLOCKED[/color]" if _player.double_jump_unlocked else "[color=#ff5a36]LOCKED[/color]"
+	var g_str := _get_upgrade_status(GameSettings.UPGRADE_GRAPPLE, _player.grapple_unlocked)
+	var dj_str := _get_upgrade_status(GameSettings.UPGRADE_DOUBLE_JUMP, _player.double_jump_unlocked)
 	_log_line("[color=#3cd8ff]Permanent Unlocks (saved across sessions):[/color]")
 	_log_line("  1. [color=#ffd152]grapple[/color]      — Infinite Tether Grapple [RMB]:  " + g_str)
 	_log_line("  2. [color=#ffd152]double_jump[/color]  — Rechargeable Double Jump [SPACE]:  " + dj_str)
@@ -642,6 +664,8 @@ func _handle_unlock_toggle(arg: String, state: bool) -> void:
 	else:
 		_log_line("[color=#ff5a36]Unknown ability:[/color] '%s'. Use [color=#ffd152]grapple[/color], [color=#ffd152]double_jump[/color], or [color=#ffd152]all[/color]." % arg)
 		return
+	if state and not (_player.grapple_unlocked and _player.double_jump_unlocked):
+		_handle_unlock_status()
 	_refresh_chips("unlocks")
 
 

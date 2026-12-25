@@ -14,6 +14,12 @@ uniform float fog_steps = 28.0;
 uniform float color_levels = 42.0;
 uniform float dither_strength : hint_range(0.0, 0.10) = 0.018;
 uniform float scanline_strength : hint_range(0.0, 0.12) = 0.012;
+uniform float flash : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 flash_dir = vec3(0.0, 0.0, -1.0);
+uniform vec3 flash_color : source_color = vec3(1.0, 0.42, 0.34);
+uniform float ghost : hint_range(0.0, 1.0) = 0.0;
+uniform float ghost_end = 760.0;
+uniform vec3 ghost_color : source_color = vec3(0.10, 0.03, 0.035);
 
 float bayer4(vec2 p) {
 	ivec2 ip = ivec2(mod(p, 4.0));
@@ -43,6 +49,9 @@ void fragment() {
 	vec3 ray_dir_world = normalize((INV_VIEW_MATRIX * vec4(ray_dir_view, 0.0)).xyz);
 	vec3 env_fog = mix(fog_color, sky_top_color, smoothstep(0.08, 0.78, max(ray_dir_world.y, 0.0)));
 
+	float flash_lobe = pow(max(dot(ray_dir_world, flash_dir), 0.0), 3.0);
+	env_fog += flash_color * flash * (0.10 + 0.55 * flash_lobe);
+
 	bool is_sky = (depth_raw <= 0.00001);
 	if (is_sky) {
 		col = env_fog;
@@ -59,6 +68,13 @@ void fragment() {
 		float fog_mix = mix(fog_t, fog_stepped, 0.28) * fog_max_density;
 		if (radial_dist >= fog_end) {
 			fog_mix = 1.0;
+		}
+		if (ghost + flash > 0.001) {
+			float top_fade = 1.0 - 0.75 * smoothstep(0.22, 0.80, ray_dir_world.y);
+			float seen = ghost * (1.0 - smoothstep(fog_end, ghost_end, radial_dist));
+			seen += flash * (0.25 + 0.55 * flash_lobe) * (1.0 - smoothstep(fog_end, ghost_end * 1.8, radial_dist));
+			col = mix(col, ghost_color, 0.72 * smoothstep(fog_start, fog_end, radial_dist));
+			fog_mix = min(fog_mix, 1.0 - clamp(seen * top_fade, 0.0, 0.9));
 		}
 		col = mix(col, env_fog, fog_mix);
 	}

@@ -3,7 +3,6 @@ extends CharacterBody3D
 
 
 const THROWN_WEAPON_SCRIPT := preload("res://scripts/thrown_weapon.gd")
-const UNLOCKS_CONFIG_PATH: String = "user://brutal_velocity_unlocks.cfg"
 
 
 signal kinetic_event(label: String, speed_bonus: float, intensity: float, world_pos: Vector3)
@@ -138,6 +137,9 @@ enum PerkType {
 @export var wall_kick_soft_cap: float = 28.0
 @export var wall_regrab_cooldown: float = 0.16
 
+@export_group("Start Room")
+@export var start_room_speed: float = 5.0
+
 @export_group("Grind Rails")
 @export var rail_min_speed: float = 13.5
 @export var rail_entry_boost: float = 1.4
@@ -147,9 +149,16 @@ enum PerkType {
 @export var rail_down_accel: float = 13.5
 @export var rail_jump_bonus: float = 1.15
 @export var rail_regrab_cooldown: float = 0.34
+@export var rail_lean_accel: float = 3.2
+@export var rail_lean_penalty: float = 4.6
+@export var rail_lean_max_gain: float = 3.5
+@export var rail_lean_max_loss: float = 5.0
+@export var rail_lean_soft_cap: float = 34.0
 
 @export_group("Grappling Hook")
-@export var grapple_max_range: float = 54.0
+@export var grapple_max_range: float = 42.0
+@export var grapple_falling_range_bonus: float = 4.0
+@export var pull_grapple_max_range: float = 60.0
 @export var grapple_ideal_rope_len: float = 9.8
 @export var grapple_reel_speed: float = 14.0
 @export var grapple_swing_target_speed: float = 15.0
@@ -176,6 +185,9 @@ enum PerkType {
 
 var state: MoveState = MoveState.IDLE
 var horiz_speed: float = 0.0
+var rail_turn_hint: float = 0.0
+var rail_lean: float = 0.0
+var finished_run_valid: bool = false
 var speed_norm: float = 0.0
 var heavy_factor: float = 0.0
 var flow_factor: float = 0.0
@@ -214,6 +226,7 @@ var current_zone: String = "PROVING GROUNDS"
 var active_course_id: int = 1
 var course_active: bool = false
 var course_timer: float = 0.0
+var run_untimed: bool = false
 var course_best_time: float = -1.0
 var course_best_times: Dictionary = {1: -1.0, 2: -1.0, 3: -1.0}
 var last_finish_unlocked_cassette: bool = false
@@ -413,6 +426,10 @@ var _cam_speed_smooth: float = 0.0
 var _cam_lean_x: float = 0.0
 var _cam_wind_phase: float = 0.0
 var _prev_horiz_speed: float = 0.0
+var _speed_display_blend: float = 0.0
+var _rail_lean_net: float = 0.0
+var _rail_lean_rail: GrindRail = null
+var _rail_lean_detach_ms: int = 0
 var _prev_abs_vy: float = 0.0
 var crosshair_bloom: float = 0.0
 var arena_clear_banner_timer: float = 0.0
@@ -448,7 +465,7 @@ func _ready() -> void:
 	_setup_weapon_rig()
 	_setup_kinetic_particles()
 	_setup_psx_camera_pass()
-	_load_permanent_unlocks()
+	refresh_upgrades()
 	mouse_sensitivity = GameSettings.mouse_sensitivity
 	if not GameSettings.records_changed.is_connected(sync_course_records):
 		GameSettings.records_changed.connect(sync_course_records)
@@ -506,39 +523,26 @@ func set_grounded_spawn() -> void:
 	_was_on_floor = is_on_floor()
 
 
-func _load_permanent_unlocks() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load(UNLOCKS_CONFIG_PATH) == OK:
-		grapple_unlocked = bool(cfg.get_value("unlocks", "grapple", true))
-		double_jump_unlocked = bool(cfg.get_value("unlocks", "double_jump", true))
+func refresh_upgrades() -> void:
+	var scene_path := owner.scene_file_path if owner != null else ""
+	grapple_unlocked = GameSettings.owns_upgrade(GameSettings.UPGRADE_GRAPPLE) and not GameSettings.is_upgrade_limited(GameSettings.UPGRADE_GRAPPLE, scene_path)
+	double_jump_unlocked = GameSettings.owns_upgrade(GameSettings.UPGRADE_DOUBLE_JUMP) and not GameSettings.is_upgrade_limited(GameSettings.UPGRADE_DOUBLE_JUMP, scene_path)
+	if not grapple_unlocked:
+		if grapple_mode == GrappleMode.TETHER:
+			_release_grapple(false, false)
+		if _locked_anchor != null and is_instance_valid(_locked_anchor) and _locked_anchor.has_method(&"set_targeted"):
+			_locked_anchor.call(&"set_targeted", false)
+		_locked_anchor = null
+		grapple_using_assist = false
+		grapple_target_in_range = false
 	_recharge_air_jump()
 
 
-func _save_permanent_unlocks() -> void:
-	var cfg := ConfigFile.new()
-	cfg.set_value("unlocks", "grapple", grapple_unlocked)
-	cfg.set_value("unlocks", "double_jump", double_jump_unlocked)
-	cfg.save(UNLOCKS_CONFIG_PATH)
-
-
 func set_ability_unlocked(ability_id: String, unlocked: bool) -> void:
-	match ability_id:
-		"grapple":
-			grapple_unlocked = unlocked
-			if not grapple_unlocked:
-				if grapple_mode == GrappleMode.TETHER:
-					_release_grapple(false, false)
-				if _locked_anchor != null and is_instance_valid(_locked_anchor) and _locked_anchor.has_method(&"set_targeted"):
-					_locked_anchor.call(&"set_targeted", false)
-				_locked_anchor = null
-				grapple_using_assist = false
-				grapple_target_in_range = false
-			kinetic_event.emit("GRAPPLE UNLOCKED" if unlocked else "GRAPPLE LOCKED", 0.0, 0.55, global_position)
-		"double_jump":
-			double_jump_unlocked = unlocked
-			_recharge_air_jump()
-			kinetic_event.emit("DOUBLE JUMP UNLOCKED" if unlocked else "DOUBLE JUMP LOCKED", 0.0, 0.55, global_position)
-	_save_permanent_unlocks()
+	GameSettings.set_upgrade_owned(ability_id, unlocked)
+	refresh_upgrades()
+	var title := String(GameSettings.UPGRADE_NAMES.get(ability_id, ability_id))
+	kinetic_event.emit(title + (" UNLOCKED" if unlocked else " LOCKED"), 0.0, 0.55, global_position)
 
 
 func _exit_tree() -> void:
@@ -1386,7 +1390,7 @@ func _physics_process(delta: float) -> void:
 
 	_update_gun_aim_assist()
 
-	if course_active and not is_dead and not get_tree().paused:
+	if course_active and not run_untimed and not is_dead and not get_tree().paused:
 		course_timer += delta
 		_ghost_sample_accum += delta
 		if _ghost_sample_accum >= 0.04:
@@ -1472,6 +1476,13 @@ func _physics_process(delta: float) -> void:
 
 	if Input.is_action_just_pressed("jump"):
 		_jump_buffer_timer = jump_buffer_time
+
+	if is_in_start_room():
+		_process_start_room_movement(move_dt)
+		_update_collider_height(delta)
+		_update_state_enum()
+		_update_telemetry_and_visuals(delta)
+		return
 
 	_update_grapple_targeting_and_input()
 
@@ -1587,6 +1598,60 @@ func _physics_process(delta: float) -> void:
 	_update_collider_height(delta)
 	_update_state_enum()
 	_update_telemetry_and_visuals(delta)
+
+
+func is_in_start_room() -> bool:
+	if quick_test_active or noclip_mode:
+		return false
+	for g in get_tree().get_nodes_in_group(&"start_gates"):
+		var gate := g as CheckpointGate
+		if gate != null and gate.is_point_in_start_room(global_position):
+			return true
+	return false
+
+
+func _process_start_room_movement(delta: float) -> void:
+	_jump_buffer_timer = 0.0
+	_slam_locked_until_release = Input.is_action_pressed("slide")
+	_is_sliding = false
+	_is_slamming = false
+	_is_vaulting = false
+	_accel_ramp = 0.0
+	_air_time = 0.0
+	_end_wallrun()
+	if grapple_mode != GrappleMode.NONE:
+		_release_grapple()
+
+	var input_vec := _get_input_vector()
+	var wish := global_basis * Vector3(input_vec.x, 0.0, input_vec.y)
+	wish.y = 0.0
+	wish = wish.limit_length(1.0)
+	var hvel := Vector3(velocity.x, 0.0, velocity.z).move_toward(wish * start_room_speed, 45.0 * delta)
+	velocity = Vector3(hvel.x, velocity.y - gravity * delta, hvel.z)
+
+	var move_scale := clampf(movement_time_scale, 0.35, 1.0)
+	floor_snap_length = 0.35
+	velocity *= move_scale
+	move_and_slide()
+	velocity /= move_scale
+	_was_on_floor = is_on_floor()
+
+
+func _normalize_start_speed(gate_forward: Vector3) -> void:
+	var dir := Vector3(velocity.x, 0.0, velocity.z)
+	if dir.length() < 0.5:
+		dir = Vector3(gate_forward.x, 0.0, gate_forward.z)
+	dir = dir.normalized()
+	velocity = Vector3(dir.x * start_room_speed, minf(velocity.y, 0.0), dir.z * start_room_speed)
+	horiz_speed = start_room_speed
+	_speed_display_blend = 0.0
+	_recent_horiz_vel = Vector3(velocity.x, 0.0, velocity.z)
+	_recent_horiz_timer = 0.0
+	_pre_land_horiz_vel = _recent_horiz_vel
+	_accel_ramp = 0.0
+	_jump_buffer_timer = 0.0
+	speed_cap_override = max_hard_speed
+	bounce_chain = 0
 
 
 func _get_input_vector() -> Vector2:
@@ -2025,6 +2090,10 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 	_accel_ramp = 1.0
 
 
+func _is_no_wallrun(body: Object) -> bool:
+	return body is Node and (body as Node).is_in_group(&"no_wallrun")
+
+
 func _detect_wall_candidate() -> Dictionary:
 	var result := {"found": false, "normal": Vector3.ZERO, "side": 0}
 	var best_dist := 999.0
@@ -2059,7 +2128,7 @@ func _detect_wall_candidate() -> Dictionary:
 	]
 	for rc in ray_checks:
 		var ray := rc[0] as RayCast3D
-		if ray != null and ray.is_colliding():
+		if ray != null and ray.is_colliding() and not _is_no_wallrun(ray.get_collider()):
 			var hn := ray.get_collision_normal()
 			if absf(hn.y) < 0.30:
 				var d := ray.global_position.distance_to(ray.get_collision_point())
@@ -2090,7 +2159,7 @@ func _detect_wall_candidate() -> Dictionary:
 			q.collide_with_areas = false
 			q.collide_with_bodies = true
 			var hit := space.intersect_ray(q)
-			if not hit.is_empty():
+			if not hit.is_empty() and not _is_no_wallrun(hit["collider"]):
 				var hn: Vector3 = hit["normal"]
 				if absf(hn.y) < 0.30:
 					var d: float = orig.distance_to(hit["position"] as Vector3)
@@ -2180,7 +2249,7 @@ func _catch_wall_from_collision(pre_vel: Vector3, wish_dir: Vector3) -> bool:
 	for i in range(get_slide_collision_count()):
 		var col := get_slide_collision(i)
 		var wn := col.get_normal()
-		if absf(wn.y) >= 0.30:
+		if absf(wn.y) >= 0.30 or _is_no_wallrun(col.get_collider()):
 			continue
 		wn = Vector3(wn.x, 0.0, wn.z).normalized()
 		if _wall_regrab_timer > 0.0 and wn.dot(_last_wall_normal) > 0.78:
@@ -2462,6 +2531,45 @@ func start_intro_rail_glide(rail: GrindRail, glide_speed: float = 19.0, start_of
 	_pitch = deg_to_rad(-4.0)
 
 
+func _get_rail_curvature() -> float:
+	var total_len := _active_rail.get_rail_length()
+	var o_back := clampf(_rail_offset - _rail_dir * 2.0, 0.0, total_len)
+	var o_ahead := clampf(_rail_offset + _rail_dir * 3.0, 0.0, total_len)
+	var span := absf(o_ahead - o_back)
+	if span < 0.5:
+		return 0.0
+	var a := _active_rail.sample_world_tangent(o_back) * _rail_dir
+	var b := _active_rail.sample_world_tangent(o_ahead) * _rail_dir
+	a.y = 0.0
+	b.y = 0.0
+	return atan2(a.cross(b).y, a.dot(b)) / span
+
+
+func _process_rail_lean(delta: float) -> void:
+	var curvature := _get_rail_curvature()
+	rail_turn_hint = signf(curvature) * smoothstep(0.004, 0.024, absf(curvature))
+
+	var lean_input := 0.0
+	if not intro_locked and not tutorial_completed_lock:
+		lean_input = -_get_input_vector().x
+	rail_lean = move_toward(rail_lean, lean_input, 7.0 * delta)
+
+	var drive := rail_lean * rail_turn_hint
+	if drive > 0.01:
+		var taper := 1.0 - smoothstep(rail_lean_soft_cap - 8.0, rail_lean_soft_cap, _rail_speed)
+		var gain := minf(drive * rail_lean_accel * taper * delta, rail_lean_max_gain - _rail_lean_net)
+		gain = minf(gain, _effective_speed_cap() - _rail_speed)
+		if gain > 0.0:
+			_rail_speed += gain
+			_rail_lean_net += gain
+	elif drive < -0.01:
+		var loss := minf(-drive * rail_lean_penalty * delta, rail_lean_max_loss + _rail_lean_net)
+		loss = minf(loss, _rail_speed - rail_min_speed)
+		if loss > 0.0:
+			_rail_speed -= loss
+			_rail_lean_net -= loss
+
+
 func try_attach_rail(rail: GrindRail) -> void:
 	if _active_rail != null or _rail_cooldown > 0.0 or rail == null:
 		return
@@ -2477,6 +2585,12 @@ func try_attach_rail(rail: GrindRail) -> void:
 	_is_vaulting = false
 
 	_active_rail = rail
+	rail_lean = 0.0
+	rail_turn_hint = 0.0
+	var now_ms := Time.get_ticks_msec()
+	if rail != _rail_lean_rail or now_ms - _rail_lean_detach_ms > 4000:
+		_rail_lean_net = 0.0
+	_rail_lean_rail = rail
 	_recharge_air_jump()
 	_rail_offset = rail.get_closest_offset_world(global_position + collider.position)
 
@@ -2507,6 +2621,7 @@ func _process_rail_grind(delta: float) -> void:
 		_rail_speed = minf(_effective_speed_cap(), _rail_speed + absf(t_now.y) * rail_down_accel * delta)
 	elif t_now.y < 0.14 and _rail_speed < rail_flat_soft_cap:
 		_rail_speed = minf(rail_flat_soft_cap, _rail_speed + rail_flat_accel * delta)
+	_process_rail_lean(delta)
 
 	if not intro_locked and not tutorial_completed_lock:
 		if _jump_buffer_timer > 0.0:
@@ -2552,9 +2667,12 @@ func _detach_rail() -> void:
 	_active_rail = null
 	_rail_cooldown = rail_regrab_cooldown
 	_rail_bank_roll = 0.0
+	_rail_lean_detach_ms = Time.get_ticks_msec()
+	rail_lean = 0.0
+	rail_turn_hint = 0.0
 
 
-func _find_aim_assist_anchor() -> Node3D:
+func _find_aim_assist_anchor(range_override: float = -1.0) -> Node3D:
 	var anchors := get_tree().get_nodes_in_group(&"grapple_anchors")
 	if anchors.is_empty():
 		return null
@@ -2575,7 +2693,9 @@ func _find_aim_assist_anchor() -> Node3D:
 		var pt: Vector3 = anchor.call(&"get_anchor_point")
 		var to_pt := pt - origin
 		var dist := to_pt.length()
-		var max_r: float = float(anchor.get(&"assist_max_range")) + (12.0 if falling_assist else 0.0)
+		var max_r: float = float(anchor.get(&"assist_max_range")) + (grapple_falling_range_bonus if falling_assist else 0.0)
+		if range_override > 0.0:
+			max_r = range_override
 		if dist < 2.2 or dist > max_r:
 			continue
 
@@ -2630,8 +2750,11 @@ func _update_grapple_targeting_and_input() -> void:
 		grapple_target_in_range = false
 		grapple_target_dist = 0.0
 
-	var perk_has_anchor := raw_anchor != null
-	var perk_anchor_pos: Vector3 = raw_anchor.call(&"get_anchor_point") if perk_has_anchor else Vector3.ZERO
+	var perk_anchor := raw_anchor
+	if perk_anchor == null and Input.is_action_just_pressed("activate_perk"):
+		perk_anchor = _find_aim_assist_anchor(pull_grapple_max_range)
+	var perk_has_anchor := perk_anchor != null
+	var perk_anchor_pos: Vector3 = perk_anchor.call(&"get_anchor_point") if perk_has_anchor else Vector3.ZERO
 
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		if grapple_mode != GrappleMode.NONE:
@@ -2664,13 +2787,18 @@ func _update_grapple_targeting_and_input() -> void:
 
 	if _mouse_capture_cooldown <= 0.0 and Input.is_action_just_pressed("grapple_tether"):
 		if not grapple_unlocked:
-			kinetic_event.emit("GRAPPLE LOCKED", 0.0, 0.25, global_position)
+			kinetic_event.emit("NO GRAPPLE IN THIS LEVEL" if GameSettings.owns_upgrade(GameSettings.UPGRADE_GRAPPLE) else "GRAPPLE LOCKED", 0.0, 0.25, global_position)
 		elif grapple_stamina_depleted or grapple_stamina < 0.06:
 			pass
 		elif dash_slowmo_active:
 			_cancel_side_dash_slowmo()
 		elif has_target:
 			_start_grapple(resolved_pos, assist_anchor)
+		else:
+			var far_anchor := _find_aim_assist_anchor(90.0)
+			if far_anchor != null:
+				var far_dist := camera.global_position.distance_to(far_anchor.call(&"get_anchor_point"))
+				kinetic_event.emit("ANCHOR OUT OF RANGE  %dm" % int(round(far_dist)), 0.0, 0.25, global_position)
 
 
 func _start_grapple(hit_pos: Vector3, anchor_node: Node3D = null) -> void:
@@ -2689,7 +2817,7 @@ func _start_grapple(hit_pos: Vector3, anchor_node: Node3D = null) -> void:
 	_grapple_time = 0.0
 	var center_pos := global_position + Vector3(0.0, 1.0, 0.0)
 	var dist := center_pos.distance_to(hit_pos)
-	_grapple_rope_len = clampf(dist, 3.5, maxf(grapple_max_range, 78.0))
+	_grapple_rope_len = maxf(dist, 3.5)
 	floor_snap_length = 0.0
 
 	var entry_spd := maxf(velocity.length(), _recent_horiz_vel.length())
@@ -2724,7 +2852,7 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 	var dist := to_anchor.length()
 
 	if grapple_mode == GrappleMode.PULL:
-		if dist < 2.6 or _grapple_time > 1.65 or dist > grapple_max_range + 22.0:
+		if dist < 2.6 or _grapple_time > 1.65 or dist > pull_grapple_max_range + 16.0:
 			velocity.y = maxf(velocity.y, 8.2)
 			_release_grapple(false, false)
 			return
@@ -2734,7 +2862,7 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 		velocity = pull_dir * _pull_grapple_speed + Vector3(0.0, 1.4, 0.0)
 		return
 
-	if dist < 0.05 or dist > grapple_max_range + 26.0:
+	if dist < 0.05 or dist > grapple_max_range + 18.0:
 		_release_grapple(false, false)
 		return
 
@@ -2793,6 +2921,17 @@ func _perform_grapple_release_jump() -> void:
 	_release_grapple(true, true)
 
 
+func _grapple_carry_speed(entry_speed: float) -> float:
+	var hspd := _surf_vel(velocity).length()
+	var min_keep := minf(entry_speed * 0.90, maxf(velocity.length() * 0.94, entry_speed * 0.84))
+	if hspd < min_keep:
+		hspd = lerpf(hspd, min_keep, 0.78)
+	var release_cap := maxf(grapple_swing_max_speed, entry_speed + 0.6)
+	if hspd > release_cap:
+		hspd = lerpf(hspd, release_cap, 0.65)
+	return hspd
+
+
 func _release_grapple(with_jump_boost: bool = false, shape_arc: bool = false) -> void:
 	var was_active := (grapple_mode != GrappleMode.NONE)
 	var held_time := _grapple_time
@@ -2811,16 +2950,7 @@ func _release_grapple(with_jump_boost: bool = false, shape_arc: bool = false) ->
 	var hspd := hvel.length()
 	var hdir := hvel.normalized() if hspd > 0.5 else _look_surf_fwd()
 	var up_spd := _up_speed(velocity)
-	var total_3d := velocity.length()
-
-	var min_keep := minf(stored_entry * 0.90, maxf(total_3d * 0.94, stored_entry * 0.84))
-	if hspd < min_keep:
-		hspd = lerpf(hspd, min_keep, 0.78)
-		hvel = hdir * hspd
-
-	var release_cap := maxf(grapple_swing_max_speed, stored_entry + 0.6)
-	if hspd > release_cap:
-		hvel = hdir * lerpf(hspd, release_cap, 0.65)
+	hvel = hdir * _grapple_carry_speed(stored_entry)
 
 	if with_jump_boost:
 		up_spd = clampf(maxf(up_spd + 3.0, 8.5), 7.2, 11.4)
@@ -2861,7 +2991,7 @@ func _check_grapple_wall_ricochet(pre_vel: Vector3) -> void:
 				velocity = new_vel
 
 				var center_pos := global_position + Vector3(0.0, 1.0, 0.0)
-				_grapple_rope_len = clampf(center_pos.distance_to(grapple_point) + 1.5, 3.0, maxf(grapple_max_range, 62.0))
+				_grapple_rope_len = maxf(center_pos.distance_to(grapple_point) + 1.5, 3.0)
 
 				_grapple_ricochet_cd = 0.24
 				bounce_chain += 1
@@ -3007,7 +3137,7 @@ func notify_checkpoint(
 	if is_start:
 		clear_perks()
 		player_hp = player_max_hp
-		get_tree().call_group(&"perk_pickups", &"reset_pickup")
+		get_tree().call_group(&"perk_pickups", &"reset_pickup", false)
 		get_tree().call_group(&"kinetic_enemies", &"reset_enemy")
 		get_tree().call_group(&"arena_barriers", &"reset_barrier")
 		get_tree().call_group(&"arena_triggers", &"reset_trigger")
@@ -3030,6 +3160,8 @@ func notify_checkpoint(
 		_ghost_samples.append(global_position.z)
 		_ghost_samples.append(rotation.y)
 		current_checkpoint = 0
+		if not quick_test_active and not noclip_mode:
+			_normalize_start_speed(-spawn_xform.basis.z)
 		peak_speed = horiz_speed
 		max_bounce_chain = bounce_chain
 		course_peak_speed = horiz_speed
@@ -3052,6 +3184,8 @@ func notify_checkpoint(
 		var tut_dirs := get_tree().get_nodes_in_group(&"tutorial_director")
 		if not tut_dirs.is_empty():
 			if not tutorial_completed_lock:
+				finished_run_valid = course_active and active_course_id == course_id and not quick_test_active
+				_append_ghost_sample()
 				course_active = false
 				for td in tut_dirs:
 					if td != null and td.has_method(&"trigger_finish_sequence"):
@@ -3062,11 +3196,7 @@ func notify_checkpoint(
 			course_active = false
 			var was_unbeaten := (course_id >= 1 and course_id <= 3 and GameSettings.get_best_time(course_id) < 0.0)
 			last_finish_unlocked_cassette = was_unbeaten
-			_ghost_samples.append(course_timer)
-			_ghost_samples.append(global_position.x)
-			_ghost_samples.append(global_position.y)
-			_ghost_samples.append(global_position.z)
-			_ghost_samples.append(rotation.y)
+			_append_ghost_sample()
 			GameSettings.submit_course_time(course_id, course_timer, _ghost_samples)
 			course_best_times[course_id] = GameSettings.get_best_time(course_id)
 			course_best_time = course_best_times[course_id]
@@ -3080,6 +3210,18 @@ func notify_checkpoint(
 				clear_perks()
 			course_checkpoint.emit(cp_index, cp_total, course_timer, horiz_speed)
 			_trigger_kinetic_feedback("CHECKPOINT %d/%d" % [cp_index, cp_total], 0.0, 0.45)
+
+
+func _append_ghost_sample() -> void:
+	_ghost_samples.append(course_timer)
+	_ghost_samples.append(global_position.x)
+	_ghost_samples.append(global_position.y)
+	_ghost_samples.append(global_position.z)
+	_ghost_samples.append(rotation.y)
+
+
+func get_run_ghost_samples() -> PackedFloat32Array:
+	return PackedFloat32Array(_ghost_samples)
 
 
 func respawn_at_active() -> void:
@@ -3168,7 +3310,7 @@ func respawn_at_active() -> void:
 		course_max_chain = 0
 	if course_active or current_zone.begins_with("COURSE"):
 		clear_perks()
-	get_tree().call_group(&"perk_pickups", &"reset_pickup")
+	get_tree().call_group(&"perk_pickups", &"reset_pickup", false)
 	get_tree().call_group(&"kinetic_enemies", &"reset_enemy")
 	get_tree().call_group(&"arena_barriers", &"reset_barrier")
 	get_tree().call_group(&"arena_triggers", &"reset_trigger")
@@ -3451,6 +3593,13 @@ func collect_perk(perk_type: int) -> void:
 	kinetic_event.emit("PERK: " + p_name, 0.0, 0.48, global_position)
 
 
+func holds_perk(entry: Dictionary) -> bool:
+	for held in perks:
+		if is_same(held, entry):
+			return true
+	return false
+
+
 func equip_arena_weapon(perk_type: int) -> void:
 	clear_perks()
 	collect_perk(perk_type)
@@ -3460,6 +3609,20 @@ func equip_arena_weapon(perk_type: int) -> void:
 		active_perk_index = 0
 		_wpn_equip_dip = 0.24
 		weapon_sfx_requested.emit("weapon_switch", 0.0, 1.04, 0.12)
+
+
+func drop_empty_guns() -> void:
+	for i in range(perks.size() - 1, -1, -1):
+		if int(perks[i]["ammo"]) <= 0 and int(perks[i].get("reloads_left", 0)) <= 0:
+			perks.remove_at(i)
+	active_perk_index = clampi(active_perk_index, 0, maxi(perks.size() - 1, 0))
+
+
+func draw_collected_weapon() -> void:
+	if perks.is_empty():
+		return
+	active_perk_index = perks.size() - 1
+	_draw_active_weapon(perks[active_perk_index])
 
 
 func notify_prompt_dismissed() -> void:
@@ -3531,7 +3694,7 @@ func _find_pull_grapple_point(has_anchor: bool, anchor_pos: Vector3) -> Dictiona
 		return {"hit": true, "pos": anchor_pos}
 	var origin := camera.global_position
 	var fwd := (-camera.global_basis.z).normalized()
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * (grapple_max_range + 6.0), 1)
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * pull_grapple_max_range, 1)
 	query.collide_with_areas = false
 	query.collide_with_bodies = true
 	var res := get_world_3d().direct_space_state.intersect_ray(query)
@@ -5138,8 +5301,24 @@ func _update_state_enum() -> void:
 		state = MoveState.FLOW_RUN
 
 
+func _update_displayed_speed(delta: float) -> void:
+	var raw := minf(Vector2(velocity.x, velocity.z).length(), _effective_speed_cap())
+	if grapple_mode == GrappleMode.TETHER:
+		_speed_display_blend = 0.35
+		var carry := minf(_grapple_carry_speed(_grapple_entry_speed), _effective_speed_cap())
+		horiz_speed = move_toward(horiz_speed, carry, 42.0 * delta)
+	elif _speed_display_blend > 0.0:
+		_speed_display_blend = maxf(0.0, _speed_display_blend - delta)
+		horiz_speed = move_toward(horiz_speed, raw, 60.0 * delta)
+		if _speed_display_blend <= 0.0 or absf(horiz_speed - raw) < 0.05:
+			_speed_display_blend = 0.0
+			horiz_speed = raw
+	else:
+		horiz_speed = raw
+
+
 func _update_telemetry_and_visuals(delta: float) -> void:
-	horiz_speed = minf(Vector2(velocity.x, velocity.z).length(), _effective_speed_cap())
+	_update_displayed_speed(delta)
 	var sustained_speed := minf(horiz_speed, minf(_speed_window_a, _speed_window_b))
 	_speed_window_b = _speed_window_a
 	_speed_window_a = horiz_speed
@@ -5234,7 +5413,7 @@ func _throw_active_weapon() -> void:
 
 
 func _trigger_melee_kick() -> void:
-	if _kick_cd > 0.0 or camera == null:
+	if _kick_cd > 0.0 or camera == null or is_in_start_room():
 		return
 	if dash_slowmo_active:
 		_cancel_side_dash_slowmo()
@@ -5543,7 +5722,7 @@ func _update_camera_rig(delta: float) -> void:
 	var target_roll := strafe_roll + bob_roll
 
 	if _active_rail != null:
-		target_roll = _rail_bank_roll * 1.18
+		target_roll = _rail_bank_roll * 1.18 + rail_lean * deg_to_rad(8.0)
 	elif _is_wallrunning:
 		target_roll = -float(_wall_side_int) * deg_to_rad(15.5)
 	elif _is_sliding:

@@ -4253,6 +4253,24 @@ func _add_bounce_pad(
 		area.add_child(col)
 
 
+func build_runtime_start_room(origin: Vector3, record_id: int, cp_total: int, title: String) -> void:
+	if _unit_box_mesh == null:
+		_unit_box_mesh = BoxMesh.new()
+		_unit_box_mesh.size = Vector3.ONE
+	var holder := Node3D.new()
+	holder.name = "RuntimeStartRoom"
+	holder.position = origin
+	add_child(holder)
+	var prev_parent := _current_parent
+	_current_parent = holder
+	_cable_transforms.clear()
+	_build_course_starting_room(0.0, 1)
+	_add_checkpoint_arch(Vector3(0.0, 0.0, -116.0), 9.0, 5.4, 0, cp_total, true, false, _mat_slide_hazard, 0.0, record_id, title)
+	_flush_cable_multimesh(holder)
+	_cable_transforms.clear()
+	_current_parent = prev_parent
+
+
 func _build_course_starting_room(x0: float, course_id: int) -> void:
 	var room := Node3D.new()
 	room.name = "StartingRoom_%d" % course_id

@@ -8,58 +8,31 @@ const SFX_ALARM_LOOP := "res://assets/audio/tutorial/tutorial_alarm_loop.ogg"
 const SFX_NUMBERS := "res://assets/audio/tutorial/tutorial_numbers_eerie.ogg"
 const SFX_PULSE := "res://assets/audio/tutorial/tutorial_weird_pulse.ogg"
 const SFX_DRONE := "res://assets/audio/tutorial/tutorial_eerie_drone.ogg"
-const SPEED_ARRESTOR_SCRIPT: Script = preload("res://scripts/speed_arrestor.gd")
 const RED_SPRITE_SHADER: Shader = preload("res://shaders/red_sprite_lightning.gdshader")
 const MAT_DARK_CONCRETE: Material = preload("res://materials/dark_concrete.tres")
-const MAT_CONCRETE: Material = preload("res://materials/concrete.tres")
 const MAT_HAZARD: Material = preload("res://materials/slide_hazard.tres")
 const MAT_RUST_STEEL: Material = preload("res://materials/rust_steel.tres")
 
+const GHOST_SCRIPT: Script = preload("res://scripts/ghost_player.gd")
+
+const SPEEDRUN_ROOM_ORIGIN := Vector3(0.0, 10.0, -50.0)
+const SPEEDRUN_SPAWN := Vector3(0.0, 10.0, -156.0)
+
 const PERK_PROMPT_DEFS: Dictionary = {
 	0: {
-		"title": "PERK 1/9: PULL GRAPPLE",
-		"body": "AIM AT THE OVERHEAD ANCHOR AND PRESS [{PERK}] TO ZIP ACROSS THE GAP.",
+		"title": "PULL GRAPPLE",
+		"body": "AIM AT THE ANCHOR AND HOLD [{PERK}] TO FLY THERE.",
 		"key": "activate_perk",
-	},
-	1: {
-		"title": "PERK 2/9: SIDE DASH",
-		"body": "PRESS [{PERK}], THEN TAP [{STRAFE_R}] TO DASH RIGHT ONTO THE SIDE PLATFORM.",
-		"key": "activate_perk+move_right",
 	},
 	2: {
-		"title": "PERK 3/9: GREAT STOMP",
-		"body": "JUMP ([{JUMP}]) AND PRESS [{PERK}] MID-AIR TO SLAM AND LAUNCH UP TO THE HIGH DECK.",
-		"key": "jump+activate_perk",
-	},
-	3: {
-		"title": "PERK 4/9: ACCELERATION",
-		"body": "PRESS [{PERK}] BEFORE JUMPING ([{JUMP}]) FOR A +10 M/S SPEED SURGE ACROSS THE GAP.",
-		"key": "activate_perk+jump",
-	},
-	4: {
-		"title": "PERK 5/9: REPULSION BLAST",
-		"body": "JUMP ([{JUMP}]), LOOK DOWN, AND PRESS [{PERK}] TO BLAST YOURSELF UP TO THE LEDGE.",
-		"key": "jump+activate_perk",
-	},
-	5: {
-		"title": "PERK 6/9: VELOCITY CONVERTER",
-		"body": "SLIDE ([{SLIDE}]) DOWN THE RAMP FOR SPEED, THEN PRESS [{PERK}] AT THE PAD TO LAUNCH UP.",
-		"key": "slide+activate_perk",
-	},
-	6: {
-		"title": "PERK 7/9: SPATIAL ECHO",
-		"body": "BUILD SPEED, THEN PRESS [{PERK}] TO REWIND TO YOUR ECHO WITH FULL MOMENTUM.",
-		"key": "activate_perk",
-	},
-	7: {
-		"title": "PERK 8/9: KINETIC RICOCHET",
-		"body": "PRESS [{PERK}] AND SLAM INTO THE ANGLED WALL TO RICOCHET ONTO THE CATCH DECK.",
+		"title": "GREAT STOMP",
+		"body": "PRESS [{PERK}] TO LAUNCH UP.",
 		"key": "activate_perk",
 	},
 	8: {
-		"title": "PERK 9/9: CONCRETE CONJURE",
-		"body": "JUMP ([{JUMP}]) OVER THE GAP AND PRESS [{PERK}] MID-AIR TO CONJURE A FLOOR BELOW YOU.",
-		"key": "jump+activate_perk",
+		"title": "CONCRETE CONJURE",
+		"body": "JUMP, THEN PRESS [{PERK}] TO MAKE A FLOOR UNDER YOU.",
+		"key": "activate_perk",
 	},
 }
 
@@ -74,6 +47,11 @@ const COL_MUTED := Color(0.68, 0.66, 0.64, 0.92)
 @export var intro_glide_speed: float = 19.0
 @export var total_course_length_z: float = 1120.0
 @export var skip_intro_for_quick_test: bool = false
+@export var ending_shift: Vector3 = Vector3.ZERO
+@export var void_profile: PackedVector2Array = PackedVector2Array()
+@export var haze_z: PackedFloat32Array = PackedFloat32Array()
+@export var haze_colors: PackedColorArray = PackedColorArray()
+@export var haze_ranges: PackedVector2Array = PackedVector2Array()
 
 var _player: PlayerController
 var _intro_rail: GrindRail
@@ -98,12 +76,28 @@ var _prompt_click_corner: PanelContainer
 var _prompt_click_lbl: Label
 
 var _perk_prompts_shown: Dictionary = {}
-var _ammo_empty_prompt_shown: bool = false
+var _fire_prompt_shown: bool = false
+var _reload_prompt_shown: bool = false
+var _switch_prompt_shown: bool = false
+var _draw_prompt_shown: bool = false
+
+var _haze_mat: ShaderMaterial = null
+var _haze_base := Color(0.48, 0.20, 0.17)
+var _haze_top := Color(0.24, 0.10, 0.10)
+var _haze_base_range := Vector2(42.0, 165.0)
+var _haze_now := Color(0.48, 0.20, 0.17)
+var _haze_range := Vector2(42.0, 165.0)
+var _flash_now: float = 0.0
+var _flash_dir := Vector3(0.0, 0.0, -1.0)
 
 var _finish_root: Control
 var _finish_title: Label
 var _finish_sub: Label
 var _finish_stats: Label
+var _finish_speedrun_btn: Button
+
+var _speedrun: bool = false
+var _result_line: String = ""
 
 var _intro_phase: int = 0
 var _intro_t: float = 0.0
@@ -200,8 +194,6 @@ func _ready() -> void:
 	if _player != null:
 		if not _player.perk_collected.is_connected(_on_perk_collected):
 			_player.perk_collected.connect(_on_perk_collected)
-		if not _player.weapon_ammo_depleted.is_connected(_on_weapon_ammo_depleted):
-			_player.weapon_ammo_depleted.connect(_on_weapon_ammo_depleted)
 	call_deferred("_setup_tutorial_enhancements")
 	call_deferred("_begin_sequence")
 
@@ -506,7 +498,7 @@ func _build_overlay_ui() -> void:
 	intro_vb.add_child(_intro_rule)
 
 	_intro_sub = Label.new()
-	_intro_sub.text = "2137 KM FROM THE CORE"
+	_intro_sub.text = "2137 KM FROM THE MINISTRY"
 	_intro_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_intro_sub.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
 	_intro_sub.add_theme_font_size_override(&"font_size", 34)
@@ -664,7 +656,7 @@ func _build_finish_ui() -> void:
 	vb.add_child(rule)
 
 	_finish_sub = Label.new()
-	_finish_sub.text = "RESIDENTIAL AREA  //  2137 KM FROM THE CORE"
+	_finish_sub.text = "RESIDENTIAL AREA  //  2137 KM FROM THE MINISTRY"
 	_finish_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_finish_sub.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
 	_finish_sub.add_theme_font_size_override(&"font_size", 14)
@@ -688,12 +680,19 @@ func _build_finish_ui() -> void:
 	btn_row.add_theme_constant_override(&"separation", 16)
 	vb.add_child(btn_row)
 
-	var btn_replay := Button.new()
-	btn_replay.text = "REPLAY"
-	btn_replay.custom_minimum_size = Vector2(180.0, 44.0)
-	GameSettings.style_pixel_button(btn_replay, 15, COL_AMBER)
-	btn_replay.pressed.connect(func() -> void: GameSettings.restart_current_map())
-	btn_row.add_child(btn_replay)
+	_finish_speedrun_btn = Button.new()
+	_finish_speedrun_btn.text = "SPEEDRUN"
+	_finish_speedrun_btn.custom_minimum_size = Vector2(190.0, 44.0)
+	GameSettings.style_pixel_button(_finish_speedrun_btn, 15, COL_AMBER)
+	_finish_speedrun_btn.pressed.connect(func() -> void: GameSettings.start_tutorial_speedrun())
+	btn_row.add_child(_finish_speedrun_btn)
+
+	var btn_next := Button.new()
+	btn_next.text = "NEXT LEVEL"
+	btn_next.custom_minimum_size = Vector2(200.0, 44.0)
+	GameSettings.style_pixel_button(btn_next, 15, COL_BONE)
+	btn_next.pressed.connect(func() -> void: GameSettings.load_next_map("tutorial"))
+	btn_row.add_child(btn_next)
 
 	var btn_menu := Button.new()
 	btn_menu.text = "MAIN MENU"
@@ -719,6 +718,49 @@ func cancel_intro_for_teleport() -> void:
 		_player._detach_rail()
 
 
+func _assign_record_id(record_id: int) -> void:
+	_player.active_course_id = record_id
+	_player.course_best_time = GameSettings.get_best_time(record_id)
+	for n in get_tree().current_scene.find_children("*", "Area3D", true, false):
+		var gate := n as CheckpointGate
+		if gate != null:
+			gate.course_id = record_id
+
+
+func _begin_speedrun() -> void:
+	_speedrun = true
+	_curtain.color.a = 0.0
+	_curtain.visible = false
+	_intro_holder.visible = false
+	if _hud_layer != null:
+		_hud_layer.visible = true
+	if _intro_rail != null:
+		_intro_rail.remove_from_group(&"grind_rails")
+		_intro_rail.queue_free()
+		_intro_rail = null
+
+	var builder := get_tree().current_scene.find_child("BrutalistWorld", true, false) as BrutalistWorldBuilder
+	if builder != null:
+		builder.build_runtime_start_room(SPEEDRUN_ROOM_ORIGIN, GameSettings.TUTORIAL_SPEEDRUN_ID, _player.total_checkpoints, "TUTORIAL")
+	_assign_record_id(GameSettings.TUTORIAL_SPEEDRUN_ID)
+
+	_player.intro_locked = false
+	_player.single_map_mode = true
+	_player.current_checkpoint = -1
+	_player.course_active = false
+	_player.course_timer = 0.0
+	_player.current_zone = "TUTORIAL"
+	var spawn := Transform3D(Basis.IDENTITY, SPEEDRUN_SPAWN)
+	_player.active_respawn = spawn
+	_player.global_transform = spawn
+	_player.velocity = Vector3.ZERO
+
+	var ghost := GHOST_SCRIPT.new() as GhostPlayer
+	ghost.name = "GhostPlayer"
+	ghost.course_id = GameSettings.TUTORIAL_SPEEDRUN_ID
+	get_tree().current_scene.add_child(ghost)
+
+
 func _begin_sequence() -> void:
 	if _player == null:
 		return
@@ -729,6 +771,10 @@ func _begin_sequence() -> void:
 		_player.intro_locked = false
 		if _hud_layer != null:
 			_hud_layer.visible = true
+		return
+
+	if GameSettings.is_tutorial_speedrun():
+		_begin_speedrun()
 		return
 
 	_intro_active = true
@@ -744,7 +790,8 @@ func _begin_sequence() -> void:
 	_player.intro_locked = true
 	_player.intro_rail_audio_mix = 0.0
 	_player.single_map_mode = true
-	_player.active_course_id = 0
+	_assign_record_id(GameSettings.TUTORIAL_STORY_ID)
+	_player.run_untimed = true
 	_player.current_checkpoint = 0
 	_player.course_active = false
 	_player.course_timer = 0.0
@@ -796,6 +843,7 @@ func _resolve_keybinds(text: String) -> String:
 		"{GRAPPLE}": GameSettings.get_action_bind_label("grapple_tether"),
 		"{PERK}": GameSettings.get_action_bind_label("activate_perk"),
 		"{FIRE}": GameSettings.get_action_bind_label("use_perk"),
+		"{SWITCH}": GameSettings.get_action_bind_label("perk_next"),
 		"{THROW}": GameSettings.get_action_bind_label("throw_weapon"),
 		"{STRAFE_R}": GameSettings.get_action_bind_label("move_right"),
 		"{STRAFE_L}": GameSettings.get_action_bind_label("move_left"),
@@ -811,8 +859,17 @@ func _resolve_keybinds(text: String) -> String:
 func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, _slot_index: int) -> void:
 	if _player == null or _intro_active or _finish_active:
 		return
-	var pz := _player.global_position.z
-	if pz > -625.0 or pz < -1265.0:
+	if _is_in_sealed_arena():
+		if not _fire_prompt_shown:
+			_fire_prompt_shown = true
+			show_slowmo_prompt("tut_fire", "SHOOT", "HOLD [{FIRE}] TO FIRE.", "use_perk")
+		elif not _switch_prompt_shown and _player.perks.size() > 1:
+			_switch_prompt_shown = true
+			show_slowmo_prompt("tut_switch", "TWO GUNS", "PRESS [{SWITCH}] TO SWITCH.", "perk_next")
+		return
+	if not _draw_prompt_shown and _is_near_open_shootout():
+		_draw_prompt_shown = true
+		show_slowmo_prompt("tut_draw", "DRAW YOUR GUN", "CLICK [{FIRE}] TO DRAW, THEN HOLD IT TO FIRE.\nEVERY GUN IS ALSO A PERK. [{PERK}] SPENDS BOTH.", "use_perk")
 		return
 	if _perk_prompts_shown.has(perk_type):
 		return
@@ -832,22 +889,37 @@ func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _
 	)
 
 
-func _on_weapon_ammo_depleted(_perk_type: int) -> void:
-	if _ammo_empty_prompt_shown or _player == null or _intro_active or _finish_active:
+func _is_in_sealed_arena() -> bool:
+	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
+		var wa := n as WaveArena
+		if wa != null and wa.seals_arena and wa.is_running():
+			return true
+	return false
+
+
+func _is_near_open_shootout() -> bool:
+	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
+		var wa := n as WaveArena
+		if wa != null and not wa.seals_arena and not wa.is_completed() and wa.global_position.distance_to(_player.global_position) < 24.0:
+			return true
+	return false
+
+
+func _get_void_y(z: float) -> float:
+	for step in void_profile:
+		if z >= step.x:
+			return step.y
+	return void_profile[void_profile.size() - 1].y if not void_profile.is_empty() else -52.0
+
+
+func _check_reload_prompt() -> void:
+	if _reload_prompt_shown or _player.perks.is_empty() or _player.reload_active or not _is_in_sealed_arena():
 		return
-	if _player.global_position.z > -1280.0:
+	var slot: Dictionary = _player.perks[clampi(_player.active_perk_index, 0, _player.perks.size() - 1)]
+	if not bool(slot["gun_drawn"]) or int(slot["ammo"]) > 0 or int(slot["reloads_left"]) <= 0:
 		return
-	_ammo_empty_prompt_shown = true
-	show_slowmo_prompt(
-		"tut_ammo_empty",
-		"WEAPON OUT OF AMMO",
-		"YOUR WEAPON IS EMPTY! PRESS [{THROW}] TO THROW AWAY THE EMPTY GUN (OR [{PERK}] TO USE ITS PERK), THEN GRAB THE REARMED WEAPON PEDESTAL IN THE ARENA.",
-		"throw_weapon",
-		"",
-		14.0,
-		0.08,
-		true
-	)
+	_reload_prompt_shown = true
+	show_slowmo_prompt("tut_reload", "RELOAD", "CLICK [{FIRE}], THEN MOVE THE MOUSE ALONG THE ARROWS.", "use_perk")
 
 
 func _setup_tutorial_enhancements() -> void:
@@ -857,84 +929,6 @@ func _setup_tutorial_enhancements() -> void:
 	var custom_lvl := root.find_child("CustomLevel", true, false) as Node3D
 	if custom_lvl == null:
 		return
-
-	# Disable old late perk prompt zones since perk prompts now fire immediately on perk pickup
-	for i in range(9):
-		var zp := custom_lvl.get_node_or_null("Prompt_Perk%d" % i) as Area3D
-		if zp != null:
-			zp.monitoring = false
-			zp.set_deferred(&"monitoring", false)
-
-	# Build standardization gates (speed cap + slide-under height limiter), anti-bypass walls, and reachable ledges
-	var container := Node3D.new()
-	container.name = "TutorialPerkStandardizers"
-	custom_lvl.add_child(container)
-
-	# [z_gate, floor_y, deck_width, max_spd] placed with 10-16m clear rundown before each slide-under gate
-	var gate_specs := [
-		[-640.0, -25.0, 22.0, 19.0],  # Before Perk 0 (Pull Grapple)
-		[-722.0, -23.0, 20.0, 19.0],  # Before Perk 1 (Side Dash) - 28m runnable landing after Pull Grapple!
-		[-790.0, -23.0, 20.0, 19.0],  # Before Perk 2 (Great Stomp)
-		[-848.0, -14.5, 22.0, 19.0],  # Before Perk 3 (Acceleration)
-		[-910.0, -16.0, 20.0, 19.0],  # Before Perk 4 (Repulsion Blast)
-		[-966.0, -9.5, 22.0, 19.0],   # Before Perk 5 (Velocity Converter)
-		[-1056.0, -6.0, 22.0, 17.0],  # Before Perk 6 (Spatial Echo) - slide-under wall after early speed stopper
-		[-1126.5, -7.5, 22.0, 19.0],  # Before Perk 7 (Kinetic Ricochet) - 14m after EchoExitSpeedStopper!
-		[-1216.0, -7.5, 22.0, 19.0],  # Before Perk 8 (Concrete Conjure)
-	]
-	for gi in range(gate_specs.size()):
-		var gs: Array = gate_specs[gi]
-		_add_slide_speed_gate(container, "PerkGate_%d" % gi, float(gs[0]), float(gs[1]), float(gs[2]), float(gs[3]))
-
-	# Early standalone SpeedArrestor entering Echo section BEFORE PerkGate_6 (catches high-speed Velocity Converter launches)
-	var echo_early_stop := SPEED_ARRESTOR_SCRIPT.new() as SpeedArrestor
-	echo_early_stop.name = "EchoEarlySpeedStopper"
-	echo_early_stop.rotation_degrees = Vector3(0.0, 90.0, 0.0)
-	echo_early_stop.field_size = Vector3(3.0, 22.0, 22.0)
-	echo_early_stop.min_exit_speed = 14.0
-	echo_early_stop.max_exit_speed = 16.5
-	echo_early_stop.field_color = Color(0.92, 0.46, 0.16)
-	echo_early_stop.position = Vector3(0.0, -10.0, -1043.0)
-	container.add_child(echo_early_stop)
-
-	# Early standalone SpeedArrestor EXITING Echo gap right at the front landing lip of Deck_Perk7_Ricochet (z=-1112.5)!
-	# Spatial Echo can launch players at 50-80+ m/s, so catching them 14m BEFORE the PerkGate_7 slide-under wall (z=-1126.5) gives clean reaction time.
-	var echo_exit_stop := SPEED_ARRESTOR_SCRIPT.new() as SpeedArrestor
-	echo_exit_stop.name = "EchoExitSpeedStopper"
-	echo_exit_stop.rotation_degrees = Vector3(0.0, 90.0, 0.0)
-	echo_exit_stop.field_size = Vector3(4.2, 26.0, 24.0)
-	echo_exit_stop.min_exit_speed = 14.0
-	echo_exit_stop.max_exit_speed = 17.5
-	echo_exit_stop.field_color = Color(0.92, 0.46, 0.16)
-	echo_exit_stop.position = Vector3(0.0, -9.5, -1112.5)
-	container.add_child(echo_exit_stop)
-
-	# Extended landing apron after Pull Grapple (z=-694..-698) so player has a long 28m runnable approach before PerkGate_1 (z=-722)
-	_add_solid_box(container, "PullGrapple_LandApron", Vector3(0.0, -24.5, -696.0), Vector3(20.0, 3.0, 4.0), MAT_CONCRETE)
-
-	# Anti-bypass walls:
-	# 1. Side Dash blocker: tall & wide wall + left containment so player must Side Dash right
-	_add_solid_box(container, "SideDash_AntiBypassTop", Vector3(-2.0, -5.0, -746.5), Vector3(32.0, 24.0, 3.0), MAT_DARK_CONCRETE)
-	_add_solid_box(container, "SideDash_LeftWall", Vector3(-11.0, -11.0, -720.0), Vector3(1.8, 24.0, 52.0), MAT_DARK_CONCRETE)
-	# 2. Ricochet baffle: tall & wide cap + left containment so player must bounce off angled baffle
-	_add_solid_box(container, "Ricochet_AntiBypassTop", Vector3(-3.0, 9.0, -1171.0), Vector3(28.0, 16.0, 3.0), MAT_DARK_CONCRETE)
-	_add_solid_box(container, "Ricochet_LeftWall", Vector3(-12.0, 4.0, -1150.0), Vector3(1.8, 24.0, 44.0), MAT_DARK_CONCRETE)
-	# 3. Side containment walls on vertical-launch gaps (Great Stomp, Repulsion, Vel Converter) so player cannot go around
-	for sx in [-12.0, 12.0]:
-		_add_solid_box(container, "Stomp_Side_%d" % int(sx), Vector3(sx, -11.0, -824.0), Vector3(1.6, 26.0, 18.0), MAT_DARK_CONCRETE)
-		_add_solid_box(container, "Repulsion_Side_%d" % int(sx), Vector3(sx, -4.0, -944.0), Vector3(1.6, 26.0, 18.0), MAT_DARK_CONCRETE)
-		_add_solid_box(container, "VelConv_Side_%d" % int(sx), Vector3(sx, -2.0, -1038.0), Vector3(1.6, 26.0, 18.0), MAT_DARK_CONCRETE)
-
-	# Reachable landing ledges + smooth step-up ramps for the 3 vertical-climb perks
-	# Perk 2 (Great Stomp): -23.0 -> ledge at -17.0 (+6.0m) -> gentle ramp to -14.5
-	_add_solid_box(container, "Stomp_ReachLedge", Vector3(0.0, -18.5, -826.5), Vector3(22.0, 3.0, 7.0), MAT_CONCRETE)
-	_add_solid_box_rot(container, "Stomp_StepRamp", Vector3(0.0, -16.8, -833.0), Vector3(22.0, 2.0, 9.0), Vector3(16.0, 0.0, 0.0), MAT_CONCRETE)
-	# Perk 4 (Repulsion Blast): -16.0 -> ledge at -11.2 (+4.8m) -> gentle ramp to -9.5
-	_add_solid_box(container, "Repulsion_ReachLedge", Vector3(0.0, -12.7, -946.5), Vector3(22.0, 3.0, 7.0), MAT_CONCRETE)
-	_add_solid_box_rot(container, "Repulsion_StepRamp", Vector3(0.0, -11.4, -952.5), Vector3(22.0, 2.0, 8.0), Vector3(12.5, 0.0, 0.0), MAT_CONCRETE)
-	# Perk 5 (Velocity Converter): -15.5 -> ledge at -9.5 (+6.0m) -> gentle ramp to -6.0
-	_add_solid_box(container, "VelConv_ReachLedge", Vector3(0.0, -11.0, -1040.5), Vector3(22.0, 3.0, 7.0), MAT_CONCRETE)
-	_add_solid_box_rot(container, "VelConv_StepRamp", Vector3(0.0, -8.8, -1047.5), Vector3(22.0, 2.0, 10.5), Vector3(19.0, 0.0, 0.0), MAT_CONCRETE)
 
 	_sun_light = root.find_child("SunLight", true, false) as DirectionalLight3D
 	if _sun_light != null:
@@ -948,7 +942,44 @@ func _setup_tutorial_enhancements() -> void:
 	_clear_ending_sightline(root)
 
 	_setup_red_sprite_lightning(root)
+	_setup_haze()
 	_setup_ending_setpiece(custom_lvl)
+
+
+func _setup_haze() -> void:
+	if _player == null or _player._psx_fog_mat == null or haze_z.is_empty():
+		return
+	_player.sync_psx_fog_to_world_env()
+	_haze_mat = _player._psx_fog_mat
+	_haze_base = _haze_mat.get_shader_parameter(&"fog_color")
+	_haze_top = _haze_mat.get_shader_parameter(&"sky_top_color")
+	_haze_base_range = Vector2(_haze_mat.get_shader_parameter(&"fog_start"), _haze_mat.get_shader_parameter(&"fog_end"))
+	_haze_now = _haze_base
+	_haze_range = _haze_base_range
+
+
+func _update_haze(real_dt: float) -> void:
+	if _haze_mat == null or _player == null or not is_instance_valid(_player):
+		return
+	var tint := Color.WHITE
+	var span := Vector2.ONE
+	if not _finish_active:
+		for i in haze_z.size():
+			if _player.global_position.z >= haze_z[i]:
+				tint = haze_colors[i]
+				span = haze_ranges[i]
+				break
+	var k := clampf(real_dt * 1.3, 0.0, 1.0)
+	_haze_now = _haze_now.lerp(_haze_base * tint, k)
+	_haze_range = _haze_range.lerp(_haze_base_range * span, k)
+	var ratio := Color(_haze_now.r / _haze_base.r, _haze_now.g / _haze_base.g, _haze_now.b / _haze_base.b)
+	_haze_mat.set_shader_parameter(&"fog_color", _haze_now)
+	_haze_mat.set_shader_parameter(&"sky_top_color", _haze_top * ratio)
+	_haze_mat.set_shader_parameter(&"fog_start", _haze_range.x)
+	_haze_mat.set_shader_parameter(&"fog_end", _haze_range.y)
+	_haze_mat.set_shader_parameter(&"ghost", 0.0 if _finish_active else 0.52)
+	_haze_mat.set_shader_parameter(&"flash", 0.0 if _finish_active else _flash_now)
+	_haze_mat.set_shader_parameter(&"flash_dir", _flash_dir)
 
 
 func _clear_ending_sightline(parent: Node) -> void:
@@ -957,7 +988,7 @@ func _clear_ending_sightline(parent: Node) -> void:
 			var n3 := child as Node3D
 			var nm := n3.name
 			var is_bg := nm.begins_with("EndlessSkyBlock") or nm.begins_with("EndlessPanelkaWall") or nm.begins_with("ImpossibleStack") or nm.begins_with("VoidCoreMonolith") or nm.begins_with("InvertedPanelkaSpire")
-			if is_bg and n3.global_position.z < -1515.0:
+			if is_bg and n3.global_position.z < -1515.0 + ending_shift.z:
 				n3.visible = false
 				continue
 		if child.get_child_count() > 0:
@@ -995,6 +1026,7 @@ func _setup_red_sprite_lightning(scene_root: Node) -> void:
 func _setup_ending_setpiece(parent: Node3D) -> void:
 	_end_rig = Node3D.new()
 	_end_rig.name = "EndingCinematicRig"
+	_end_rig.position = ending_shift
 	parent.add_child(_end_rig)
 
 	# 1. Colossal red lightning backlight WAY WAY out on the horizon behind the monster (~2.1 km away!)
@@ -1594,73 +1626,6 @@ func _play_ending_sfx(path: String, vol_db: float, pitch: float, bus_name: Strin
 	_end_sfx_players.append(p)
 
 
-func _add_slide_speed_gate(parent: Node3D, gate_name: String, z_pos: float, floor_y: float, width: float, max_spd: float) -> void:
-	var g := Node3D.new()
-	g.name = gate_name
-	g.position = Vector3(0.0, floor_y, z_pos)
-	parent.add_child(g)
-
-	# Low slide-under wall: bottom clearance 1.55m above floor (forces slide/crouch, caps height naturally), 14m tall so cannot jump over
-	var wall_h := 14.0
-	var clearance := 1.55
-	_add_solid_box(g, "HeaderWall", Vector3(0.0, clearance + wall_h * 0.5, 0.0), Vector3(width + 4.0, wall_h, 1.8), MAT_DARK_CONCRETE)
-	# Hazard stripe along the bottom edge so the slide-under opening is unmistakable
-	_add_solid_box(g, "HazardLip", Vector3(0.0, clearance + 0.35, 0.95), Vector3(width + 2.0, 0.70, 0.25), MAT_HAZARD)
-	# Side pillars framing the gate
-	for sx in [-(width * 0.5 + 1.0), (width * 0.5 + 1.0)]:
-		_add_solid_box(g, "Pillar_%d" % int(sx), Vector3(sx, (clearance + wall_h) * 0.5, 0.0), Vector3(2.0, clearance + wall_h, 2.2), MAT_DARK_CONCRETE)
-
-	# SpeedArrestor rotated 90 deg so its posts sit at the left/right edges (not center!) and caps speed on exit
-	var arr := SPEED_ARRESTOR_SCRIPT.new() as SpeedArrestor
-	arr.name = "SpeedCap"
-	arr.rotation_degrees = Vector3(0.0, 90.0, 0.0)
-	arr.field_size = Vector3(2.4, clearance + 0.4, width)
-	arr.min_exit_speed = 15.0
-	arr.max_exit_speed = max_spd
-	arr.field_color = Color(0.88, 0.54, 0.18)
-	arr.position = Vector3(0.0, 0.0, -1.2)
-	g.add_child(arr)
-
-
-func _add_solid_box(parent: Node3D, node_name: String, pos: Vector3, sz: Vector3, mat: Material) -> void:
-	var sb := StaticBody3D.new()
-	sb.name = node_name
-	sb.position = pos
-	sb.collision_mask = 0
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
-	mi.material_override = mat
-	sb.add_child(mi)
-	var col := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = sz
-	col.shape = bs
-	sb.add_child(col)
-	parent.add_child(sb)
-
-
-func _add_solid_box_rot(parent: Node3D, node_name: String, pos: Vector3, sz: Vector3, rot_deg: Vector3, mat: Material) -> void:
-	var sb := StaticBody3D.new()
-	sb.name = node_name
-	sb.position = pos
-	sb.rotation_degrees = rot_deg
-	sb.collision_mask = 0
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
-	mi.material_override = mat
-	sb.add_child(mi)
-	var col := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = sz
-	col.shape = bs
-	sb.add_child(col)
-	parent.add_child(sb)
-
-
 func show_slowmo_prompt(
 	_prompt_id: String,
 	title: String,
@@ -1671,7 +1636,7 @@ func show_slowmo_prompt(
 	slowmo_scale: float = 0.08,
 	_one_shot: bool = true
 ) -> void:
-	if _finish_active or _intro_active or _player == null or _player.is_dead:
+	if _speedrun or _finish_active or _intro_active or _player == null or _player.is_dead:
 		return
 	if _player.dash_slowmo_active:
 		return
@@ -1744,10 +1709,48 @@ func cancel_active_prompt() -> void:
 		Engine.time_scale = 1.0
 
 
+func _record_result(run_time: float) -> void:
+	var valid := _player != null and _player.finished_run_valid
+	if valid and GameSettings.mark_tutorial_beaten():
+		_result_line = "SPEEDRUN MODE UNLOCKED"
+	if _speedrun:
+		if valid:
+			var is_best := GameSettings.submit_course_time(GameSettings.TUTORIAL_SPEEDRUN_ID, run_time, _player.get_run_ghost_samples())
+			_result_line = "NEW BEST TIME" if is_best else "BEST %s" % GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID))
+		else:
+			_result_line = "UNTIMED RUN - NOT SAVED"
+	_finish_speedrun_btn.disabled = not GameSettings.tutorial_beaten
+
+
+func _get_finish_stats_text() -> String:
+	if not _speedrun:
+		return ("PEAK %.1f M/S\n%s" % [_finish_peak_spd, _result_line]).strip_edges()
+	return "TIME %s   |   PEAK %.1f M/S\n%s" % [GameSettings.format_time(_finish_time_sec), _finish_peak_spd, _result_line]
+
+
+func _finish_speedrun() -> void:
+	_player.tutorial_completed_lock = true
+	_player.cutscene_hold_player = true
+	_player.course_active = false
+	_player.velocity = Vector3.ZERO
+	_player._detach_rail()
+	_player._release_grapple()
+	if _hud_layer != null:
+		_hud_layer.visible = false
+	_curtain.visible = true
+	_finish_shown = true
+	_finish_title.text = "SPEEDRUN COMPLETE"
+	_finish_stats.text = _get_finish_stats_text()
+	_finish_root.visible = true
+	_finish_root.modulate.a = 0.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
 func trigger_finish_sequence(run_time: float, peak_spd: float) -> void:
 	if _finish_active:
 		return
 	cancel_active_prompt()
+	_record_result(run_time)
 	_finish_active = true
 	_finish_t = 0.0
 	_finish_shown = false
@@ -1759,6 +1762,10 @@ func trigger_finish_sequence(run_time: float, peak_spd: float) -> void:
 	_end_impact_fired = false
 	_end_fall_t = 0.0
 	_end_beam_vel_y = 0.0
+
+	if _speedrun:
+		_finish_speedrun()
+		return
 
 	if _player != null and is_instance_valid(_player):
 		_player.tutorial_completed_lock = true
@@ -1790,13 +1797,14 @@ func _process(delta: float) -> void:
 
 	_update_eerie_soundscape(real_dt)
 	_update_red_sprite_lightning(real_dt)
+	_update_haze(real_dt)
 
 	if _end_city_root != null and _player != null and is_instance_valid(_player):
-		var show_city := _finish_active or _player.global_position.z < -1350.0
+		var show_city := _finish_active or _player.global_position.z < -1350.0 + ending_shift.z
 		_end_city_root.visible = show_city
 		if show_city and not _finish_active and _end_city_mats.size() >= 3:
 			# Subtle, ghostly emergence out of the crimson fog as the player grinds toward the abyss
-			var approach := clampf((-1350.0 - _player.global_position.z) / 220.0, 0.0, 1.0)
+			var approach := clampf((-1350.0 + ending_shift.z - _player.global_position.z) / 220.0, 0.0, 1.0)
 			var ease_app := approach * approach * (3.0 - 2.0 * approach)
 			var targets := [ease_app * 0.24, ease_app * 0.14, ease_app * 0.07]
 			for ci in range(3):
@@ -1811,12 +1819,14 @@ func _process(delta: float) -> void:
 		_update_finish(real_dt)
 		return
 
-	if _player != null and is_instance_valid(_player) and not _player.is_dead and _player.global_position.y < -52.0:
+	if _player != null and is_instance_valid(_player) and not _player.is_dead and _player.global_position.y < _get_void_y(_player.global_position.z):
 		_player.respawn_at_active()
 		return
 
 	if _prompt_active or _prompt_restoring:
 		_update_prompt(real_dt)
+	elif _player != null and is_instance_valid(_player):
+		_check_reload_prompt()
 
 
 func _update_intro(real_dt: float) -> void:
@@ -1939,6 +1949,7 @@ func _update_red_sprite_lightning(real_dt: float) -> void:
 				sm.set_shader_parameter(&"intensity", env)
 				max_flash = maxf(max_flash, env)
 
+	_flash_now = clampf(max_flash * 0.46, 0.0, 0.75)
 	if _sun_light != null and is_instance_valid(_sun_light):
 		if max_flash > 0.01:
 			_sun_light.light_energy = _sun_base_energy + max_flash * 0.90
@@ -1951,7 +1962,7 @@ func _update_red_sprite_lightning(real_dt: float) -> void:
 		return
 	_sprite_next_cd -= real_dt
 	if _sprite_next_cd <= 0.0:
-		_sprite_next_cd = lerpf(8.5, 4.2, _dread_level) + randf_range(-0.8, 1.8)
+		_sprite_next_cd = lerpf(16.0, 10.0, _dread_level) + randf_range(-3.0, 5.0)
 		for item in _sprite_pool:
 			if not bool(item["active"]):
 				item["active"] = true
@@ -1982,6 +1993,7 @@ func _update_red_sprite_lightning(real_dt: float) -> void:
 					p_pos.z + cos(world_ang) * dist
 				)
 				mi.scale = Vector3(sc, sc * randf_range(0.90, 1.25), 1.0)
+				_flash_dir = (mi.global_position + Vector3(0.0, -height_off * 0.6, 0.0) - p_pos).normalized()
 				mi.visible = true
 				# Immediate realistic atmospheric lightning crack + delayed deep rolling canyon thunder!
 				if _crack_player != null and _psx_crack_wav != null:
@@ -1999,6 +2011,11 @@ func _update_red_sprite_lightning(real_dt: float) -> void:
 
 func _update_finish(real_dt: float) -> void:
 	_finish_t += real_dt
+	if _speedrun:
+		var a := clampf(_finish_t / 0.35, 0.0, 1.0)
+		_curtain.color.a = a * 0.72
+		_finish_root.modulate.a = a
+		return
 
 	# Keep player live-grinding along FinalEscapeRail at controlled 13.5 m/s while smoothly centering camera!
 	if _player != null and is_instance_valid(_player):
@@ -2206,7 +2223,7 @@ func _update_finish(real_dt: float) -> void:
 			_player._shake_trauma = 1.0
 			_player._detach_rail()
 			_player.velocity = Vector3(0.0, -2.5, -13.5)
-			_player._spawn_parkour_particles(Vector3(0.0, -17.9, -1644.0), Vector3.UP, 1.6)
+			_player._spawn_parkour_particles(ending_shift + Vector3(0.0, -17.9, -1644.0), Vector3.UP, 1.6)
 			_play_ending_sfx("res://assets/audio/world/wind_rush_loop.ogg", -2.0, 0.92, &"Master")
 
 	if _end_impact_fired:
@@ -2232,7 +2249,7 @@ func _update_finish(real_dt: float) -> void:
 	if fade_p >= 1.0 and not _finish_shown:
 		_finish_shown = true
 		_play_bahm(SFX_BAHM_1, -3.5)
-		_finish_stats.text = "TIME %s   |   PEAK %.1f M/S" % [GameSettings.format_time(_finish_time_sec), _finish_peak_spd]
+		_finish_stats.text = _get_finish_stats_text()
 		_finish_root.visible = true
 		_finish_root.modulate.a = 0.0
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

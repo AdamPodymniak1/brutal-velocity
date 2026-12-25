@@ -20,6 +20,11 @@ const PERK_PICKUP_SCRIPT: Script = preload("res://scripts/perk_pickup.gd")
 @export var wave_hint_slowmo_sec: float = 14.0
 @export var use_pickup_pedestal: bool = false
 @export var pickup_pedestal_offset: Vector3 = Vector3(0.0, 2.0, -5.0)
+@export var seals_arena: bool = true
+@export var arsenal_types: PackedInt32Array = PackedInt32Array()
+@export var arsenal_offsets: PackedVector3Array = PackedVector3Array()
+@export var arsenal_from_wave: PackedInt32Array = PackedInt32Array()
+@export var arsenal_restock_sec: float = 5.0
 
 var _active: bool = false
 var _completed: bool = false
@@ -31,6 +36,8 @@ var _check_accum: float = 0.0
 var _rearm_timer: float = 0.0
 var _player: PlayerController = null
 var _weapon_pedestal: PerkPickup = null
+var _arsenal: Array[PerkPickup] = []
+var _arsenal_cd: PackedFloat32Array = PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -42,6 +49,13 @@ func _ready() -> void:
 		add_to_group(&"wave_arenas")
 		if not body_entered.is_connected(_on_body_entered):
 			body_entered.connect(_on_body_entered)
+		_build_arsenal()
+		if use_pickup_pedestal:
+			for w in wave_weapon_types:
+				if w >= 0 and w <= 8:
+					_ensure_weapon_pedestal().perk_type = w
+					break
+			_ensure_weapon_pedestal().set_arena_locked_out(true)
 
 
 func _rebuild_shape() -> void:
@@ -60,6 +74,21 @@ func is_completed() -> bool:
 	return _completed
 
 
+func is_running() -> bool:
+	return _active and not _completed
+
+
+func stand_down_ambush() -> void:
+	if seals_arena or not _active:
+		return
+	_active = false
+	_completed = true
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e != null and e.arena_id == arena_id:
+			e.reset_enemy()
+
+
 func reset_trigger() -> void:
 	_active = false
 	_completed = false
@@ -71,6 +100,7 @@ func reset_trigger() -> void:
 	_rearm_timer = 0.0
 	if _weapon_pedestal != null and is_instance_valid(_weapon_pedestal):
 		_weapon_pedestal.set_arena_locked_out(true)
+	_lock_arsenal()
 
 
 func _collect_waves() -> Array[int]:
@@ -110,6 +140,7 @@ func _ensure_weapon_pedestal() -> PerkPickup:
 	p.name = "%s_WeaponPedestal" % arena_id
 	p.respawn_time = 9999.0
 	p.replace_existing_perks = true
+	p.draw_on_pickup = true
 	p.pickup_scale = 1.15
 	p.position = pickup_pedestal_offset
 	add_child(p)
@@ -135,6 +166,60 @@ func _player_needs_weapon_rearm() -> bool:
 	return true
 
 
+func _player_has_loaded_gun(w_type: int) -> bool:
+	for slot in _player.perks:
+		if int(slot["type"]) == w_type and (int(slot.get("ammo", 0)) > 0 or int(slot.get("reloads_left", 0)) > 0):
+			return true
+	return false
+
+
+func _try_offer_weapon(w_type: int) -> void:
+	if _player_has_loaded_gun(w_type):
+		return
+	var on_pedestal := _player.global_position.distance_to(_ensure_weapon_pedestal().global_position) < 4.5
+	if on_pedestal and not _player_needs_weapon_rearm():
+		return
+	_show_pedestal_for_weapon(w_type)
+
+
+func _lock_arsenal() -> void:
+	for p in _arsenal:
+		if is_instance_valid(p):
+			p.set_arena_locked_out(true)
+	_arsenal_cd.fill(0.0)
+
+
+func _build_arsenal() -> void:
+	if not _arsenal.is_empty():
+		return
+	for i in mini(arsenal_types.size(), arsenal_offsets.size()):
+		var p := PERK_PICKUP_SCRIPT.new() as PerkPickup
+		p.name = "%s_Arsenal%d" % [arena_id, i]
+		p.perk_type = arsenal_types[i]
+		p.respawn_time = 9999.0
+		p.draw_on_pickup = true
+		p.pickup_scale = 1.15
+		p.position = arsenal_offsets[i]
+		add_child(p)
+		p.set_arena_locked_out(true)
+		_arsenal.append(p)
+		_arsenal_cd.append(0.0)
+
+
+func _update_arsenal(delta: float) -> void:
+	for i in _arsenal.size():
+		var p := _arsenal[i]
+		var due := i >= arsenal_from_wave.size() or arsenal_from_wave[i] <= _current_wave_pos
+		if not due or p._available:
+			continue
+		if _player_has_loaded_gun(p.perk_type):
+			_arsenal_cd[i] = arsenal_restock_sec
+			continue
+		_arsenal_cd[i] -= delta
+		if _arsenal_cd[i] <= 0.0:
+			p.reset_pickup()
+
+
 func _equip_wave_weapon(pos_idx: int) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
@@ -144,14 +229,8 @@ func _equip_wave_weapon(pos_idx: int) -> void:
 	if w_type < 0 or w_type > 8:
 		return
 	if use_pickup_pedestal:
-		if pos_idx == 0:
-			_show_pedestal_for_weapon(w_type)
-		else:
-			_player.equip_arena_weapon(w_type)
-			var ped := _ensure_weapon_pedestal()
-			if ped.perk_type != w_type:
-				ped.perk_type = w_type
-			ped.set_arena_locked_out(true)
+		_ensure_weapon_pedestal().set_arena_locked_out(true)
+		_try_offer_weapon(w_type)
 		_rearm_timer = 0.0
 		return
 	_player.equip_arena_weapon(w_type)
@@ -166,7 +245,7 @@ func _spawn_wave_at(pos_idx: int) -> void:
 	get_tree().call_group(&"kinetic_enemies", &"activate_arena_wave", arena_id, w_val)
 	_equip_wave_weapon(pos_idx)
 	var total_w := _wave_indices.size()
-	if _player != null and is_instance_valid(_player):
+	if seals_arena and _player != null and is_instance_valid(_player):
 		var label_txt := ("%s - WAVE %d/%d" % [arena_title, pos_idx + 1, total_w]) if total_w > 1 else ("ARENA SEALED - " + arena_title)
 		_player.kinetic_event.emit(label_txt, 0.0, 0.85, global_position)
 	_try_fire_wave_hint(pos_idx)
@@ -196,7 +275,9 @@ func _on_body_entered(body: Node3D) -> void:
 	_player = player
 	_wave_indices = _collect_waves()
 	_active = true
-	get_tree().call_group(&"arena_barriers", &"activate_arena_containment", arena_id)
+	if seals_arena:
+		get_tree().call_group(&"wave_arenas", &"stand_down_ambush")
+		get_tree().call_group(&"arena_barriers", &"activate_arena_containment", arena_id)
 	if _wave_indices.is_empty():
 		_completed = true
 		_active = false
@@ -208,6 +289,8 @@ func _on_body_entered(body: Node3D) -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint() or not _active or _completed:
 		return
+	if _player != null and is_instance_valid(_player):
+		_update_arsenal(delta)
 	if _waiting_next_wave:
 		_between_wave_timer -= delta
 		if _between_wave_timer <= 0.0:
@@ -218,9 +301,8 @@ func _process(delta: float) -> void:
 		var w_type := int(wave_weapon_types[_current_wave_pos])
 		if w_type >= 0:
 			if use_pickup_pedestal:
-				if _player_needs_weapon_rearm():
-					if _weapon_pedestal == null or not is_instance_valid(_weapon_pedestal) or not _weapon_pedestal._available:
-						_show_pedestal_for_weapon(w_type)
+				if _weapon_pedestal == null or not is_instance_valid(_weapon_pedestal) or not _weapon_pedestal._available:
+					_try_offer_weapon(w_type)
 			elif _player.perks.is_empty():
 				_rearm_timer += delta
 				if _rearm_timer >= 1.5:
@@ -248,4 +330,5 @@ func _process(delta: float) -> void:
 		_active = false
 		if _weapon_pedestal != null and is_instance_valid(_weapon_pedestal):
 			_weapon_pedestal.set_arena_locked_out(true)
+		_lock_arsenal()
 		get_tree().call_group(&"arena_barriers", &"check_arena_cleared", arena_id)
