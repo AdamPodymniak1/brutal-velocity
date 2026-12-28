@@ -55,6 +55,7 @@ const MIN_SLATE := Color(0.42, 0.64, 0.64, 0.92)
 const MIN_AMBER := Color(0.82, 0.62, 0.28, 0.96)
 const MIN_RUST := Color(0.76, 0.26, 0.22, 0.96)
 const MIN_OLIVE := Color(0.48, 0.68, 0.44, 0.94)
+const TOLD_EVENTS: Array[String] = ["SHIELDED", "TOO ", "NO ", "NOTHING TO REWIND", "GRAPPLE LOCKED", "ANCHOR OUT", "FIRE THE ROCKET", "ROCKET AWAY", "RIDING", "HOOKED", "ENCORE  -", "DRY CLICK", "CLICK", "EMPTY", "GOD MODE", "NOCLIP", "SANDBOX", "SECTION TEST", "TP //"]
 const MIN_SHADOW := Color(0.03, 0.035, 0.04, 0.78)
 
 
@@ -130,16 +131,29 @@ func _on_perk_collected(perk_type: int, perk_name: String, perk_sub: String, per
 		"sub": perk_sub,
 		"color": perk_color,
 		"slot": slot_index,
+		"held": _player.perks[slot_index],
 		"t": 0.0,
 	})
 
 
 func _on_perk_used(_perk_type: int, _perk_name: String, _perk_color: Color) -> void:
-	_pickup_anims.clear()
+	_sync_pickup_anims()
+
+
+func _sync_pickup_anims() -> void:
+	for a in range(_pickup_anims.size() - 1, -1, -1):
+		var at := -1
+		for i in range(_player.perks.size()):
+			if is_same(_player.perks[i], _pickup_anims[a]["held"]):
+				at = i
+		if at < 0:
+			_pickup_anims.remove_at(a)
+		else:
+			_pickup_anims[a]["slot"] = at
 
 
 func _on_kinetic_event(label: String, bonus: float, _intensity: float, _pos: Vector3) -> void:
-	if label.begins_with("PERK:") or label == "SMG":
+	if not TOLD_EVENTS.any(func(told: String) -> bool: return label.begins_with(told)):
 		return
 	_event_label = label
 	_event_bonus = bonus
@@ -220,6 +234,8 @@ func _process(delta: float) -> void:
 			_loc_banner_fade_t += real_dt / 0.42
 			if _loc_banner_fade_t >= 1.0:
 				_loc_banner_elapsed = _loc_banner_duration + 1.0
+	if not _pickup_anims.is_empty():
+		_sync_pickup_anims()
 	var i := _pickup_anims.size() - 1
 	while i >= 0:
 		var item: Dictionary = _pickup_anims[i]
@@ -246,6 +262,11 @@ func _get_phase_color(spd: float) -> Color:
 func _get_state_label() -> String:
 	if _player.horiz_speed > _player.max_hard_speed + 0.1:
 		return "OVERCAP SURGE"
+	match _player.moves.mode:
+
+		PerkMoves.Mode.REWIND:
+			return "REWINDING"
+
 	match _player.state:
 		PlayerController.MoveState.IDLE:
 			return "READY"
@@ -301,13 +322,11 @@ func _draw() -> void:
 	_draw_arena_clear_pulse(sz, center)
 	_draw_perk_inventory_left(sz)
 	_draw_perk_pickup_anims(sz, center)
-	if _player.dash_slowmo_active:
-		_draw_side_dash_prompt(center)
 	if _player.reload_active:
 		_draw_reload_gesture_ui(center)
-	if _player.ricochet_timer > 0.0:
-		_draw_ricochet_armed_bar(center)
+	_draw_armed_bars(center)
 	_draw_spatial_echo_marker()
+	_draw_perk_aids(sz * 0.5)
 	_draw_health_and_damage(sz)
 	_draw_top_left_info()
 	_draw_top_right_course(sz)
@@ -469,14 +488,13 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	_draw_minimal_arena_clear_pulse(sz, center)
 	_draw_minimal_perk_inventory(sz)
 	_draw_minimal_pickup_anims(sz, center)
-	if _player.dash_slowmo_active:
-		_draw_minimal_side_dash_prompt(center)
 	if _player.reload_active:
 		_draw_minimal_reload_ui(center)
-	if _player.ricochet_timer > 0.0:
-		_draw_minimal_ricochet_bar(center)
+	_draw_minimal_armed_bars(center)
+	_draw_perk_aids(center)
 	_draw_minimal_echo_marker()
 	_draw_minimal_timer(sz)
+	_draw_arena_tally(sz)
 
 	if _loc_banner_elapsed < _loc_banner_duration:
 		_draw_location_banner(sz, center)
@@ -1033,14 +1051,14 @@ func _draw_minimal_incoming_radar(center: Vector2) -> void:
 		_draw_px_arc(center, radar_r + 8.0, ang - span, ang + span, 5, 1.0, Color.TRANSPARENT, lcol, 4.0)
 		if e.enemy_type == KineticEnemy.EnemyType.INTERCEPTOR and lock_lvl >= 0.82 and 62 > best_prio:
 			best_prio = 62
-			best_text = "STALKER DASH (%s)" % dtag
+			best_text = "ROVER CHARGE (%s)" % dtag
 			best_col = Color(0.36, 0.84, 0.96, 0.96)
 
 	if near_mites > 0 and 52 > best_prio:
 		best_prio = 52
 		var mdir := _relative_dir_tag(closest_mite_pos, cam_pos, cam_fwd, cam_right)
 		best_text = "SWARM x%d  %dM (%s)" % [near_mites, int(round(closest_mite_d)), mdir]
-		best_col = Color(0.86, 0.40, 1.0, 0.96)
+		best_col = Color(0.84, 0.74, 0.50, 0.96)
 
 	if best_prio > 0 and not best_text.is_empty():
 		var bw := 248.0
@@ -1132,7 +1150,7 @@ func _draw_minimal_perk_inventory(sz: Vector2) -> void:
 			cur_y += card_h + 6.0
 			continue
 
-		var p_name := PlayerController.get_perk_name(p_type)
+		var p_name := _player.get_perk_label(p_type)
 		var g_name := PlayerController.get_gun_name(p_type)
 		var accent := _muted_brutal_accent(PlayerController.get_perk_color(p_type))
 
@@ -1194,6 +1212,8 @@ func _draw_minimal_perk_inventory(sz: Vector2) -> void:
 			var s_tag := "DRAW" if not gun_drawn else ("RLD" if needs_reload else ("EMPTY" if is_dry else "%d" % ammo))
 			var s_col := MIN_AMBER if (not gun_drawn or needs_reload) else (MIN_RUST if is_dry else MIN_MUTED)
 			_draw_px_text(_font_mono, Vector2(base_x + card_w - 58.0, cur_y + 19.0), s_tag, HORIZONTAL_ALIGNMENT_RIGHT, 48, 9, s_col, false)
+			if idx == (active_idx + 1) % _player.perks.size():
+				_draw_px_text(_font_mono, Vector2(base_x + card_w + 8.0, cur_y + 20.0), GameSettings.get_action_bind_label("perk_next"), HORIZONTAL_ALIGNMENT_LEFT, 40, 11, MIN_MUTED)
 
 		cur_y += card_h + 6.0
 
@@ -1235,28 +1255,59 @@ func _draw_minimal_pickup_anims(sz: Vector2, center: Vector2) -> void:
 		_draw_px_text(_font_mono, Vector2(pos.x + 12.0, pos.y + 38.0), "SHF:" + p_name, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 20.0, 9, Color(accent.r, accent.g, accent.b, alpha), false)
 
 
-func _draw_minimal_side_dash_prompt(center: Vector2) -> void:
-	var box := Rect2(center.x - 160.0, center.y - 108.0, 320.0, 48.0)
-	_draw_px_box(box, MIN_BG, MIN_BORDER)
-	_draw_px_text(_font_mono, Vector2(box.position.x, box.position.y + 24.0), "[A] << DASH >> [D]", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, MIN_BONE)
-	var bar_w := (box.size.x - 24.0) * _player.dash_slowmo_ratio
-	_draw_px_rect(Vector2(box.position.x + 12.0, box.position.y + box.size.y - 10.0), Vector2(box.size.x - 24.0, 4.0), Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.14))
-	_draw_px_rect(Vector2(box.position.x + 12.0, box.position.y + box.size.y - 10.0), Vector2(maxf(0.0, bar_w), 4.0), MIN_AMBER)
+func _get_armed_perks() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+
+	if _player.wrecking_timer > 0.0:
+		out.append({"type": PlayerController.PerkType.WRECKING_BALL, "ratio": _player.wrecking_timer / maxf(_player.wrecking_duration, 0.1), "text": "WRECKING BALL  -  HIT CRACKED WALLS OR ENEMIES"})
+	out.append_array(_player.moves.get_hud_items())
+	return out
 
 
-func _draw_minimal_ricochet_bar(center: Vector2) -> void:
-	var ratio := clampf(_player.ricochet_timer / maxf(_player.ricochet_duration, 0.1), 0.0, 1.0)
-	var segs := 12
-	var total_w := float(segs) * 10.0 - 2.0
-	var sx := center.x - total_w * 0.5
+func _draw_perk_aids(center: Vector2) -> void:
+	var beat := _player.moves.get_beat()
+	if not beat.is_empty():
+		var hot: bool = beat["hot"]
+		var col := PlayerController.get_perk_color(PlayerController.PerkType.ENCORE).lightened(0.2)
+		var r := lerpf(92.0, 26.0, clampf(float(beat["t"]), 0.0, 1.0))
+		draw_arc(center, 26.0, 0.0, TAU, 32, Color(0.05, 0.05, 0.06, 0.70), 8.0, false)
+		draw_arc(center, 26.0, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 1.0) if hot else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.8), 4.0, false)
+		draw_arc(center, r, 0.0, TAU, 40, Color(0.05, 0.05, 0.06, 0.70), 9.0 if hot else 7.0, false)
+		draw_arc(center, r, 0.0, TAU, 40, Color(col.r, col.g, col.b, 1.0), 5.0 if hot else 3.0, false)
+
+	if _player.moves.placing:
+		var place_col := PlayerController.get_perk_color(PlayerController.PerkType.CONCRETE_CONJURE).lightened(0.35)
+		_draw_px_rect(Vector2(center.x - 214.0, center.y + 80.0), Vector2(428.0, 26.0), Color(0.05, 0.05, 0.06, 0.78))
+		_draw_px_text(_font_display, Vector2(center.x - 220.0, center.y + 99.0), _player.moves.get_place_text(), HORIZONTAL_ALIGNMENT_CENTER, 440.0, 15, place_col.lightened(0.4))
+	for m in _player.moves.mines:
+		_draw_perk_marker(m["pos"], PlayerController.PerkType.REPULSION_BLAST)
+	if _player.moves.orb_live:
+		_draw_perk_marker(_player.moves.orb_pos, PlayerController.PerkType.BLINK_ORB)
+
+
+func _draw_perk_marker(at: Vector3, perk_type: int, radius: float = 17.0) -> void:
+	if _player.camera == null or _player.camera.is_position_behind(at):
+		return
+	var on_screen := _px(_player.camera.unproject_position(at), 2.0)
+	_draw_px_diamond(on_screen, radius, Color(0.05, 0.05, 0.06, 0.70), 6.0, false)
+	_draw_px_diamond(on_screen, radius, PlayerController.get_perk_color(perk_type).lightened(0.3), 3.0, false)
+
+
+func _draw_minimal_armed_bars(center: Vector2) -> void:
 	var sy := center.y + 64.0
-	for i in range(segs):
-		var f := (float(i) + 0.5) / float(segs)
-		_draw_px_rect(Vector2(sx + float(i) * 10.0, sy), Vector2(8.0, 4.0), MIN_AMBER if f <= ratio else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.14))
+	for item in _get_armed_perks():
+		var accent := _muted_brutal_accent(PlayerController.get_perk_color(int(item["type"])))
+		var ratio := clampf(float(item["ratio"]), 0.0, 1.0)
+		var segs := 12
+		var sx := center.x - (float(segs) * 10.0 - 2.0) * 0.5
+		for i in range(segs):
+			var f := (float(i) + 0.5) / float(segs)
+			_draw_px_rect(Vector2(sx + float(i) * 10.0, sy), Vector2(8.0, 4.0), accent if f <= ratio else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.14))
+		sy += 10.0
 
 
 func _draw_minimal_echo_marker() -> void:
-	if not _player.echo_ready or _player.perks.is_empty() or _player.camera == null:
+	if _player.perks.is_empty() or _player.camera == null or not _player.echo_ready:
 		return
 	var idx := clampi(_player.active_perk_index, 0, _player.perks.size() - 1)
 	if int(_player.perks[idx]["type"]) != PlayerController.PerkType.SPATIAL_ECHO:
@@ -1342,6 +1393,22 @@ func _draw_minimal_timer(sz: Vector2) -> void:
 	_draw_px_text(_font_mono, Vector2(x + 6.0, y + 25.0), time_str, HORIZONTAL_ALIGNMENT_CENTER, w - 16.0, 16, MIN_BONE if _player.course_active else MIN_MUTED)
 
 
+func _draw_arena_tally(sz: Vector2) -> void:
+	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
+		var wa := n as WaveArena
+		if wa == null or not wa.is_running() or not wa.seals_arena or not wa.has_single_wave():
+			continue
+		var tally := wa.get_tally()
+		if tally.y <= 0:
+			return
+		var gap := 14.0
+		var x := roundf((sz.x - gap * float(tally.y) + 4.0) / 4.0) * 2.0
+		for i in range(tally.y):
+			var alive := i >= tally.y - tally.x
+			_draw_px_rect(Vector2(x + gap * float(i), 26.0 if alive else 30.0), Vector2(10.0, 14.0 if alive else 6.0), MIN_RUST if alive else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.30))
+		return
+
+
 func _draw_minimal_finish_banner(center: Vector2) -> void:
 	var box_h := 104.0 if _last_finish_unlocked_cassette else 76.0
 	var box := Rect2(center.x - 196.0, center.y - 156.0, 392.0, box_h)
@@ -1354,7 +1421,7 @@ func _draw_minimal_finish_banner(center: Vector2) -> void:
 		_draw_px_text(_font_mono, Vector2(box.position.x + 184.0, box.position.y + 54.0), best_txt, HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 198.0, 10, MIN_OLIVE if _last_finish_is_best else MIN_MUTED)
 	if _last_finish_unlocked_cassette:
 		draw_rect(Rect2(box.position.x + 12.0, box.position.y + 68.0, box.size.x - 24.0, 2.0), Color(MIN_AMBER.r, MIN_AMBER.g, MIN_AMBER.b, 0.55), true)
-		_draw_px_text(_font_mono, Vector2(box.position.x + 14.0, box.position.y + 90.0), "CASSETTE UNLOCKED FOR THIS LEVEL [G]", HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 28.0, 10, MIN_AMBER)
+		_draw_px_text(_font_mono, Vector2(box.position.x + 14.0, box.position.y + 90.0), "CASSETTE PLAYER UNLOCKED IN SPEEDRUN MODE", HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 28.0, 10, MIN_AMBER)
 
 
 func _draw_minimal_paused_hint(center: Vector2) -> void:
@@ -1527,8 +1594,6 @@ func _draw_perk_inventory_left(sz: Vector2) -> void:
 	var base_y := maxf(212.0, sz.y * 0.40)
 	var active_idx := clampi(_player.active_perk_index, 0, _player.perks.size() - 1)
 
-	var header_txt := "[E/WHEEL] SWITCH  |  [Q] THROW  |  [LMB] GUN  |  [SHIFT] PERK" if _player.perks.size() > 1 else "[LMB] GUN  |  [SHIFT] PERK  |  [Q] THROW"
-	draw_string(_font, Vector2(base_x + 2.0, base_y - 10.0), header_txt, HORIZONTAL_ALIGNMENT_LEFT, 310, 11, COL_MUTED)
 
 	var flying_slots: Dictionary = {}
 	for anim in _pickup_anims:
@@ -1553,7 +1618,7 @@ func _draw_perk_inventory_left(sz: Vector2) -> void:
 			cur_y += card_h + 8.0
 			continue
 
-		var p_name := PlayerController.get_perk_name(p_type)
+		var p_name := _player.get_perk_label(p_type)
 		var g_name := PlayerController.get_gun_name(p_type)
 		var p_col := PlayerController.get_perk_color(p_type)
 
@@ -1658,29 +1723,17 @@ func _draw_perk_pickup_anims(sz: Vector2, center: Vector2) -> void:
 			draw_string(_font, Vector2(pos.x + 14.0, pos.y + 44.0), p_sub, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 24.0, 11, Color(COL_MUTED.r, COL_MUTED.g, COL_MUTED.b, alpha))
 
 
-func _draw_side_dash_prompt(center: Vector2) -> void:
-	var col := Color(0.86, 0.30, 1.0, 0.96)
-	var box := Rect2(center.x - 235.0, center.y - 118.0, 470.0, 68.0)
-	draw_rect(box, Color(0.05, 0.03, 0.09, 0.88), true)
-	draw_rect(box, col, false, 2.2)
-
-	draw_string(_font, Vector2(box.position.x, box.position.y + 24.0), "SLOW-MO SIDE DASH  —  CHOOSE DIRECTION", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, col)
-	draw_string(_font, Vector2(box.position.x, box.position.y + 46.0), "<<  [A] DASH LEFT (90°)    |    (90°) DASH RIGHT [D]  >>", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, COL_TEXT)
-
-	var bar_w := (box.size.x - 28.0) * _player.dash_slowmo_ratio
-	draw_rect(Rect2(box.position.x + 14.0, box.position.y + box.size.y - 9.0, box.size.x - 28.0, 4.0), Color(1, 1, 1, 0.14), true)
-	draw_rect(Rect2(box.position.x + 14.0, box.position.y + box.size.y - 9.0, bar_w, 4.0), col, true)
-
-
-func _draw_ricochet_armed_bar(center: Vector2) -> void:
-	var col := Color(1.0, 0.28, 0.84, 0.96)
-	var ratio := clampf(_player.ricochet_timer / maxf(_player.ricochet_duration, 0.1), 0.0, 1.0)
-	var box := Rect2(center.x - 165.0, center.y + 112.0, 330.0, 34.0)
-	draw_rect(box, Color(0.08, 0.03, 0.08, 0.84), true)
-	draw_rect(box, col, false, 1.8)
-	draw_string(_font, Vector2(box.position.x, box.position.y + 17.0), "KINETIC RICOCHET ARMED  —  HIT ANY WALL (118%)", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, col)
-	draw_rect(Rect2(box.position.x + 12.0, box.position.y + 24.0, box.size.x - 24.0, 4.0), Color(1, 1, 1, 0.14), true)
-	draw_rect(Rect2(box.position.x + 12.0, box.position.y + 24.0, (box.size.x - 24.0) * ratio, 4.0), col, true)
+func _draw_armed_bars(center: Vector2) -> void:
+	var y := center.y + 112.0
+	for item in _get_armed_perks():
+		var col := PlayerController.get_perk_color(int(item["type"]))
+		var box := Rect2(center.x - 185.0, y, 370.0, 34.0)
+		draw_rect(box, Color(0.08, 0.03, 0.08, 0.84), true)
+		draw_rect(box, col, false, 1.8)
+		draw_string(_font, Vector2(box.position.x, box.position.y + 17.0), str(item["text"]), HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, col)
+		draw_rect(Rect2(box.position.x + 12.0, box.position.y + 24.0, box.size.x - 24.0, 4.0), Color(1, 1, 1, 0.14), true)
+		draw_rect(Rect2(box.position.x + 12.0, box.position.y + 24.0, (box.size.x - 24.0) * clampf(float(item["ratio"]), 0.0, 1.0), 4.0), col, true)
+		y += 40.0
 
 
 func _draw_spatial_echo_marker() -> void:
@@ -2119,7 +2172,7 @@ func _draw_incoming_threat_radar(center: Vector2) -> void:
 		draw_string(_font, center + Vector2(-80.0, 114.0), "JUMP SHOCKWAVE", HORIZONTAL_ALIGNMENT_CENTER, 160, 12, rw_col)
 	elif near_mites_c > 0:
 		var mdir_c := _relative_dir_tag(closest_mite_posc, cam_pos, cam_fwd, cam_right)
-		draw_string(_font, center + Vector2(-100.0, 114.0), "SWARM x%d  %dM (%s)" % [near_mites_c, int(round(closest_mite_dc)), mdir_c], HORIZONTAL_ALIGNMENT_CENTER, 200, 12, Color(0.86, 0.40, 1.0, 0.94))
+		draw_string(_font, center + Vector2(-100.0, 114.0), "SWARM x%d  %dM (%s)" % [near_mites_c, int(round(closest_mite_dc)), mdir_c], HORIZONTAL_ALIGNMENT_CENTER, 200, 12, Color(0.84, 0.74, 0.50, 0.94))
 
 
 func _draw_damage_direction_indicators(center: Vector2) -> void:
@@ -2343,7 +2396,7 @@ func _draw_finish_banner(center: Vector2) -> void:
 	draw_string(_font, Vector2(box.position.x, box.position.y + 56), "TIME: %s   |   PEAK: %.1f m/s   |   CHAIN: x%d" % [_format_time(_last_finish_time), _last_finish_peak, _last_finish_chain], HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, COL_TEXT)
 	draw_string(_font, Vector2(box.position.x, box.position.y + 80), "[2] C1  |  [3] C2  |  [4] C3 COMBAT  |  [1] SANDBOX", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, COL_FLOW)
 	if _last_finish_unlocked_cassette:
-		draw_string(_font, Vector2(box.position.x, box.position.y + 106), "CASSETTE PLAYER UNLOCKED FOR THIS LEVEL  —  PRESS [G]", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, COL_OVERDRIVE)
+		draw_string(_font, Vector2(box.position.x, box.position.y + 106), "CASSETTE PLAYER UNLOCKED IN SPEEDRUN MODE", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, COL_OVERDRIVE)
 
 
 func _draw_mouse_paused_hint(center: Vector2) -> void:

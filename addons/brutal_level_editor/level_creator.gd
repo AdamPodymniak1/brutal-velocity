@@ -1280,8 +1280,6 @@ static func create_new_level(
 		bar.arena_id = aid
 		bar.barrier_size = Vector3(14.0, 10.0, 1.4)
 		bar.barrier_label = "CLEAR ARENA TO ADVANCE"
-		bar.bounds_center = Vector3(0.0, 12.0, -54.0)
-		bar.bounds_size = Vector3(46.0, 26.0, 48.0)
 		custom_geo.add_child(bar)
 
 		var p0 := PerkPickup.new()

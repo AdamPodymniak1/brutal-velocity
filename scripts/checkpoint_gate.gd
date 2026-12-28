@@ -9,7 +9,7 @@ extends Area3D
 			update_gizmos()
 @export var total_checkpoints: int = 9
 @export var course_id: int = 1
-@export var course_title: String = "COURSE 1"
+@export var course_title: String = "CUSTOM LEVEL"
 @export var is_start_gate: bool = false:
 	set(v):
 		is_start_gate = v

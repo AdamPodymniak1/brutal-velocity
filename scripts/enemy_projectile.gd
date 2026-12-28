@@ -22,6 +22,7 @@ var source_label: String = ""
 
 var _player: PlayerController
 var _spin_t: float = 0.0
+var _prop_step := 0
 var _visual_root: Node3D
 var _billboard_mats: Array[ShaderMaterial] = []
 var _ring_mesh: MeshInstance3D
@@ -176,21 +177,24 @@ func get_damage_source_label() -> String:
 		return source_label
 	match mode:
 		ProjMode.SEEKER:
-			return "SEEKER ORB"
+			return "HOMING SHELL"
 		ProjMode.BLADE:
-			return "WRAITH BLADE"
+			return "RIFLE VOLLEY"
 		ProjMode.RING:
 			return "SHOCKWAVE RING"
 		ProjMode.MORTAR:
 			return "MORTAR BLAST"
 		_:
-			return "WRAITH BOLT"
+			return "RIFLE SHOT"
 
 
 func _detonate_mortar(impact_pos: Vector3) -> void:
 	if _hit_done:
 		return
 	_hit_done = true
+	var fx := ImpactFx.of(self)
+	fx.blast(impact_pos, 5.0)
+	fx.hit_props_around(impact_pos, 4.6, 120.0, 13.0)
 	KineticAudio.play_world_3d("explosion_3d", impact_pos, -0.5, 0.86, 0.06, 22.0, 175.0, KineticAudio.BUS_WEAPONS)
 	KineticAudio.play_world_3d("rubble_scatter_02", impact_pos, -4.5, 0.94, 0.08, 18.0, 130.0, KineticAudio.BUS_WORLD)
 	if _player != null and is_instance_valid(_player):
@@ -303,6 +307,11 @@ func _physics_process(delta: float) -> void:
 				impact_normal = whit["normal"]
 				break
 	if wall_blocked:
+		var w := hit.get("collider") as BreakableWall
+		if w != null and w.is_solid():
+			w.take_hit(damage * 1.5, impact_pos, velocity.normalized())
+		elif not hit.is_empty() and mode != ProjMode.MORTAR:
+			ImpactFx.of(self).hit_wall(hit, velocity.normalized(), 0.32)
 		if mode == ProjMode.MORTAR:
 			_detonate_mortar(impact_pos + impact_normal * 0.45)
 		elif _player != null and is_instance_valid(_player):
@@ -310,6 +319,10 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 
+	_prop_step += 1
+	if _prop_step >= 4:
+		_prop_step = 0
+		ImpactFx.of(self).hit_props(next_pos - velocity * delta * 4.0, next_pos, damage * 1.2, velocity.limit_length(9.0), 1)
 	global_position = next_pos
 	_check_player_hit()
 

@@ -16,7 +16,7 @@ func _ready() -> void:
 	visible = false
 	if not GameSettings.records_changed.is_connected(_on_records_changed):
 		GameSettings.records_changed.connect(_on_records_changed)
-	var supported := (course_id >= 1 and course_id <= 3) or course_id == GameSettings.TUTORIAL_SPEEDRUN_ID
+	var supported := GameSettings.get_all_course_ids().has(course_id) or GameSettings.is_speedrun_record(course_id)
 	if not GameSettings.ghost_enabled or not supported:
 		set_physics_process(false)
 		return

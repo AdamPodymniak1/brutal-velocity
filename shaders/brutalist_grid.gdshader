@@ -25,9 +25,12 @@ uniform float tex_strength : hint_range(0.0, 1.0) = 0.0;
 uniform float normal_strength : hint_range(0.0, 2.0) = 0.95;
 
 uniform int surface_mode = 0;
+uniform bool moves_with_object = false;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
+varying vec3 v_paint_pos;
+varying vec3 v_paint_normal;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -125,13 +128,15 @@ float concrete_noise(vec2 p) {
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	v_paint_pos = moves_with_object ? VERTEX + vec3(7.3, 3.1, 5.7) : v_world_pos;
+	v_paint_normal = moves_with_object ? NORMAL : v_world_normal;
 }
 
 void fragment() {
 	vec3 wn = normalize(v_world_normal);
-	vec3 n = abs(wn);
-	vec3 wp = v_world_pos;
-	float cam_dist = length(wp - CAMERA_POSITION_WORLD);
+	vec3 n = abs(normalize(v_paint_normal));
+	vec3 wp = v_paint_pos;
+	float cam_dist = length(v_world_pos - CAMERA_POSITION_WORLD);
 
 	if (cam_dist > 170.0 && surface_mode == 0) {
 		ALBEDO = base_color;
@@ -257,9 +262,9 @@ void fragment() {
 		float phase = fract(chev_x - chev_v);
 		float aa = max(fwidth(chev_x - chev_v) * 1.5, 0.02);
 		float band = smoothstep(0.36 - aa, 0.36 + aa, phase) * (1.0 - smoothstep(0.64 - aa, 0.64 + aa, phase));
-		float vert_mask = smoothstep(0.06, 0.14, abs(fract(uv_tri.y * 0.22) - 0.5));
+		float vert_mask = 1.0 - smoothstep(0.36, 0.40, abs(fract(uv_tri.y * 0.22) - 0.5));
 		float wear = 0.55 + 0.45 * concrete_noise(uv_tri * 1.8);
-		float chevron = band * (0.45 + 0.55 * vert_mask) * wear;
+		float chevron = band * vert_mask * wear;
 		albedo = mix(albedo, accent_color, chevron * 0.64);
 		emission += accent_color * chevron * 0.09 * emission_boost;
 		rough = 0.84;

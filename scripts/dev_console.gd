@@ -23,42 +23,61 @@ const LOCATIONS: Array[Dictionary] = [
 	{"id": "sandbox_rails", "label": "Sandbox: Lane 3 Rails & Grapple", "pos": Vector3(54.0, 0.02, -6.0), "yaw": 0.0, "course": false},
 	{"id": "sandbox_wallcap", "label": "Sandbox: Lane 4 Wall-Run Cap", "pos": Vector3(-24.0, 0.02, -6.0), "yaw": 0.0, "course": false},
 	{"id": "sandbox_wallkick", "label": "Sandbox: Lane 5 Wall-Kick Corridor", "pos": Vector3(-50.0, 0.02, -6.0), "yaw": 0.0, "course": false},
-	{"id": "c1_start", "label": "Course 1: Start Room", "pos": Vector3(-260.0, 0.02, -106.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch2_dam", "label": "Course 1 Ch 2: Under-Dam Dive", "pos": Vector3(-260.0, -17.5, -366.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch2_ricochet", "label": "Course 1 Ch 2: Pinball Ricochet", "pos": Vector3(-304.0, -27.2, -472.0), "yaw": 90.0, "course": true},
-	{"id": "c1_ch3_rails", "label": "Course 1 Ch 3: Broken Railways", "pos": Vector3(-422.0, -28.2, -506.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch4_core", "label": "Course 1 Ch 4: Citadel Core", "pos": Vector3(-458.0, -52.2, -718.0), "yaw": 0.0, "course": true},
-	{"id": "c1_cp1", "label": "Course 1: Checkpoint 1 (Stage 2)", "pos": Vector3(-458.0, -44.5, -988.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch6_srails", "label": "Course 1 Ch 6: Broken S-Rails", "pos": Vector3(-458.0, -63.2, -1240.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch7_furnace", "label": "Course 1 Ch 7: Slam Furnace", "pos": Vector3(-608.0, -71.7, -1366.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch8_crucible", "label": "Course 1 Ch 8: Crucible Finale", "pos": Vector3(-608.0, -85.2, -1570.0), "yaw": 0.0, "course": true},
-	{"id": "c1_cp2", "label": "Course 1: Checkpoint 2 (Stage 3)", "pos": Vector3(-608.0, -74.5, -1788.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch9_chute", "label": "Course 1 Ch 9: Sky-Drop & Wallrun", "pos": Vector3(-608.0, -74.5, -1820.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch10_switchyard", "label": "Course 1 Ch 10: Rail Switchyard", "pos": Vector3(-608.0, -118.7, -2074.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch11_tower", "label": "Course 1 Ch 11: Vertical Slam-Tower", "pos": Vector3(-608.0, -124.7, -2324.0), "yaw": 0.0, "course": true},
-	{"id": "c1_ch12_slalom", "label": "Course 1 Ch 12: Rail-Slalom Skyway", "pos": Vector3(-502.0, -133.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
-	{"id": "c1_finish", "label": "Course 1: Finish Monument", "pos": Vector3(-154.0, -123.2, -2442.0), "yaw": -90.0, "course": true, "cid": 1},
-	{"id": "c2_start", "label": "Course 2: Start Room (Overclock Citadel)", "pos": Vector3(260.0, 0.02, -106.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_ch2_helix", "label": "Course 2 Ch 2: Helix Rail & Side-Dash", "pos": Vector3(260.0, -25.2, -370.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_ch3_cascade", "label": "Course 2 Ch 3: Aerial Bounce Cascade", "pos": Vector3(304.0, -36.2, -568.0), "yaw": -90.0, "course": true, "cid": 2},
-	{"id": "c2_ch4_meteor", "label": "Course 2 Ch 4: Open-Air Meteor Anvil", "pos": Vector3(446.0, -37.7, -606.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_cp1_splitrails", "label": "Course 2: CP 1 / Ch 5 Split Rails & Needle", "pos": Vector3(446.0, -37.7, -724.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_ch6_elevator", "label": "Course 2 Ch 6: Kinetic Sky-Elevator", "pos": Vector3(446.0, -36.7, -988.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_ch7_finale", "label": "Course 2 Ch 7: Overclock Symphony Finale", "pos": Vector3(446.0, -34.7, -1208.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_seg2_cp2", "label": "Course 2: CP 2 / Seg 2 Ch 8 Chrono Well", "pos": Vector3(276.0, -51.2, -1364.0), "yaw": 90.0, "course": true, "cid": 2},
-	{"id": "c2_ch9_ricochet", "label": "Course 2 Ch 9: Pinball Ricochet Canyon", "pos": Vector3(140.0, -51.2, -1424.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_ch10_syphon", "label": "Course 2 Ch 10: Skyscraper Syphon", "pos": Vector3(248.0, -70.2, -1596.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_ch11_skyforge", "label": "Course 2 Ch 11: Sky-Forge Abyss (Conjure+Stomp)", "pos": Vector3(140.0, -63.7, -1944.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_cp3_recoil", "label": "Course 2: CP 3 / Ch 12 Recoil Canyon", "pos": Vector3(140.0, -54.7, -2045.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c2_ch13_finale", "label": "Course 2 Ch 13: Grand Quantum Gauntlet", "pos": Vector3(184.0, -58.7, -2434.0), "yaw": -90.0, "course": true, "cid": 2},
-	{"id": "c2_finish", "label": "Course 2: Grand Finish Monument", "pos": Vector3(266.0, -47.7, -2608.0), "yaw": 0.0, "course": true, "cid": 2},
-	{"id": "c3_start", "label": "Course 3: Start Room (Killbox Corridor)", "pos": Vector3(780.0, 0.02, -106.0), "yaw": 0.0, "course": true, "cid": 3},
-	{"id": "c3_arena1", "label": "Course 3: Arena 1 (Suspended Orbital)", "pos": Vector3(780.0, -17.7, -323.0), "yaw": 0.0, "course": true, "cid": 3},
-	{"id": "c3_cp1_track2", "label": "Course 3: CP 1 / Track 2 (Hyper-Rail Canyon)", "pos": Vector3(780.0, -26.7, -474.0), "yaw": 0.0, "course": true, "cid": 3},
-	{"id": "c3_cp2_arena2", "label": "Course 3: CP 2 / Arena 2 (Shattered Helix)", "pos": Vector3(780.0, -32.7, -1036.0), "yaw": 0.0, "course": true, "cid": 3},
-	{"id": "c3_cp3_track3", "label": "Course 3: CP 3 / Track 3 (Velocity Gauntlet)", "pos": Vector3(780.0, -32.7, -1226.0), "yaw": 0.0, "course": true, "cid": 3},
-	{"id": "c3_cp4_arena3", "label": "Course 3: CP 4 / Arena 3 (Monolith Archipelago)", "pos": Vector3(780.0, -32.7, -1866.0), "yaw": 0.0, "course": true, "cid": 3},
-	{"id": "c3_finish", "label": "Course 3: Killbox Finish Monument", "pos": Vector3(780.0, -45.7, -2180.0), "yaw": 0.0, "course": true, "cid": 3},
+]
+
+const LEVEL_2_LOCATIONS: Array[Dictionary] = [
+	{"id": "l1_hall", "label": "Level 1: 1. The Day Room", "pos": Vector3(0.0, 0.05, 3830.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_wing", "label": "Level 1: 2. The Long Roof", "pos": Vector3(0.0, 0.05, 3790.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_ward", "label": "Level 1: 3. Hanging Ward (CP1)", "pos": Vector3(3.0, -18.95, 3622.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_yard", "label": "Level 1: 4. Mine Practice (CP2)", "pos": Vector3(0.0, -39.95, 3406.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_blast", "label": "Level 1: 5. Jump Mines (CP3)", "pos": Vector3(0.0, -33.75, 3370.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_rocket", "label": "Level 1: 6. Rocket Ride (CP5)", "pos": Vector3(0.0, -47.75, 3046.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_baths", "label": "Level 1: Arena 1: The Baths (CP6)", "pos": Vector3(0.0, -51.75, 2762.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_glide", "label": "Level 1: 7. Glide (CP7)", "pos": Vector3(6.0, -67.75, 2512.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_chimney", "label": "Level 1: 8. The Steam Shaft (CP8)", "pos": Vector3(10.0, -93.75, 2296.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_glidetop", "label": "Level 1: 9. Over the Roofs (CP9)", "pos": Vector3(10.0, -63.75, 2234.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_ring", "label": "Level 1: Arena 2: The Roundhouse (CP10)", "pos": Vector3(6.0, -87.75, 1991.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_flight", "label": "Level 1: 10. The Long Flight (CP11)", "pos": Vector3(6.0, -87.75, 1866.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_flightb", "label": "Level 1: 11. Laser Alley (CP12)", "pos": Vector3(6.0, -141.75, 1558.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_turn", "label": "Level 1: 12. The Turn (CP13)", "pos": Vector3(6.0, -149.75, 1350.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_ram", "label": "Level 1: 13. Wrecking Ball (CP14)", "pos": Vector3(136.0, -153.75, 1224.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_rows", "label": "Level 1: 14. Three Doors", "pos": Vector3(176.0, -209.65, 930.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_shaft", "label": "Level 1: 15. The Shaft", "pos": Vector3(176.0, -238.75, 770.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_gallery", "label": "Level 1: Arena 3: The School (CP15)", "pos": Vector3(167.0, -315.25, 666.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_blink", "label": "Level 1: 16. Blink Orb (CP16)", "pos": Vector3(167.0, -317.65, 412.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_blinkup", "label": "Level 1: 17. Through the Ceiling (CP17)", "pos": Vector3(167.0, -337.65, 262.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_bars", "label": "Level 1: 18. Three Windows (CP18)", "pos": Vector3(167.0, -321.65, 218.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_well", "label": "Level 1: Arena 4: Five Floors Down (CP19)", "pos": Vector3(167.0, -363.65, -126.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_night", "label": "Level 1: 19. Lights Out (CP20)", "pos": Vector3(186.0, -387.65, -240.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_nightfall", "label": "Level 1: 20. The Drop (CP21)", "pos": Vector3(189.0, -393.65, -364.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_atrium", "label": "Level 1: Arena 5: The House of Culture (CP22)", "pos": Vector3(186.0, -474.15, -573.2), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_stacks", "label": "Level 1: 21. The Stacks (CP23)", "pos": Vector3(186.0, -474.15, -670.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_silos", "label": "Level 1: 22. The Water Towers (CP24)", "pos": Vector3(180.0, -483.15, -875.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_stacksrail", "label": "Level 1: 23. Stacks: Three Rails (CP25)", "pos": Vector3(186.0, -526.15, -1128.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_estate", "label": "Level 1: Arena 6: Communal Flats (CP26)", "pos": Vector3(186.0, -548.15, -1338.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_spill", "label": "Level 1: 24. The Spillway (CP27)", "pos": Vector3(186.0, -561.15, -1580.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_spillmid", "label": "Level 1: 25. Spillway: Narrow (CP28)", "pos": Vector3(183.0, -633.15, -1926.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_spillpad", "label": "Level 1: 26. Spillway: Thin Line (CP29)", "pos": Vector3(194.0, -735.15, -2363.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_court", "label": "Level 1: Arena 7: The House That Moves (CP30)", "pos": Vector3(193.0, -768.15, -2646.2), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_run", "label": "Level 1: 27. The Last Run (CP31)", "pos": Vector3(193.0, -768.15, -2792.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_runrail", "label": "Level 1: 28. Last Run: Rails (CP32)", "pos": Vector3(193.0, -803.75, -3010.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_runram", "label": "Level 1: 29. Last Run: Doors (CP33)", "pos": Vector3(193.0, -821.75, -3153.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_dash", "label": "Level 1: 30. Last Run: The Dash (CP35)", "pos": Vector3(193.0, -839.75, -3280.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_dashpad", "label": "Level 1: 31. Last Run: Spiral (CP36)", "pos": Vector3(193.0, -907.75, -3604.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_runblink", "label": "Level 1: 32. Last Run: Bars (CP34)", "pos": Vector3(193.0, -839.75, -3268.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_runglide", "label": "Level 1: 33. Last Run: Glide (CP37)", "pos": Vector3(189.0, -944.75, -3992.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_runrocket", "label": "Level 1: 34. Last Run: Rocket (CP38)", "pos": Vector3(193.0, -942.75, -4136.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_end", "label": "Level 1: The Lift", "pos": Vector3(193.0, -991.75, -4594.0), "yaw": 0.0, "course": false, "cid": 0},
+]
+const LEVEL_3_LOCATIONS: Array[Dictionary] = [
+	{"id": "l2_lift", "label": "Level 2: 1. The Lift", "pos": Vector3(0.0, 0.05, 1910.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l2_hall", "label": "Level 2: 2. It Crawls", "pos": Vector3(0.0, 0.05, 1856.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l2_hod", "label": "Level 2: 3. The Hatchery", "pos": Vector3(0.0, -0.85, 1788.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l2_loom", "label": "Level 2: 4. The Looms (CP2)", "pos": Vector3(0.0, -67.95, 1301.6), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l2_dry", "label": "Level 2: 5. The Dryer (CP4)", "pos": Vector3(0.0, -165.95, 300.8), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l2_dye", "label": "Level 2: 6. The Dye Works (CP5)", "pos": Vector3(0.0, -305.95, -71.2), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l2_pipe", "label": "Level 2: 7. The Pipe (CP7)", "pos": Vector3(0.0, -420.95, -1700.6), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l2_end", "label": "Level 2: The Lift Up (CP8)", "pos": Vector3(0.0, -441.95, -2073.6), "yaw": 0.0, "course": false, "cid": 0},
 ]
 
 const TUTORIAL_LOCATIONS: Array[Dictionary] = [
@@ -92,15 +111,15 @@ const TUTORIAL_LOCATIONS: Array[Dictionary] = [
 ]
 
 const PERK_ENTRIES: Array[Dictionary] = [
-	{"id": "pull_grapple", "type": 0, "label": "Pull Grapple / Vortex SMG", "desc": "[SHIFT] Zip-Pull | [LMB] 36-rd Auto SMG (3 reloads, 5x ↑↓)"},
-	{"id": "side_dash", "type": 1, "label": "Side Dash / Bolt Sniper", "desc": "[SHIFT] 90° Dash | [LMB] 155 DMG Sniper (4 reloads, ↑→↓←)"},
-	{"id": "great_stomp", "type": 2, "label": "Great Stomp / Kinetic Shotgun", "desc": "[SHIFT] Super Stomp | [LMB] 2-rd Pump Shotgun (3 reloads, ↓↑)"},
-	{"id": "acceleration", "type": 3, "label": "Acceleration / Grapple Rocket", "desc": "[SHIFT] +10 m/s | [LMB] 1-Shot Grappleable Rocket (185 AoE)"},
-	{"id": "repulsion_blast", "type": 4, "label": "Repulsion / Breach Double-Barrel", "desc": "[SHIFT] Recoil Blast | [LMB] 1-Shot Mega-Kick (4 reloads, ↓→↑)"},
-	{"id": "velocity_converter", "type": 5, "label": "Converter / Grav-Orb Launcher", "desc": "[SHIFT] Sky Launch | [LMB] 1-Shot Grappleable Vortex Orb (170 AoE)"},
-	{"id": "spatial_echo", "type": 6, "label": "Spatial Echo / Ricochet Needler", "desc": "[SHIFT] Rewind Pos | [LMB] 8-rd Homing Needler (3 reloads, ←→←→)"},
-	{"id": "kinetic_ricochet", "type": 7, "label": "Ricochet / Orbital Cannon", "desc": "[SHIFT] 118% Bounce | [LMB] 280 DMG Blast Beam (2 reloads, ←↓→↑↓↑)"},
-	{"id": "concrete_conjure", "type": 8, "label": "Conjure / Railgun Sniper", "desc": "[SHIFT] Mid-Air Slab | [LMB] 200 DMG Piercing Rail (3 reloads, ↓←→↓↑)"},
+	{"id": "pull_grapple", "type": 0, "label": "Pull Grapple / Vortex SMG", "desc": "[SHIFT] Zip-Pull | [LMB] 36-rd Auto SMG (3 reloads, ↑↓↑)"},
+	{"id": "glide", "type": 1, "label": "Glide / Redline Revolver", "desc": "[SHIFT] Hold to Glide, Look Down for Speed, Look Up for Height  |  [LMB] Redline Revolver"},
+	{"id": "great_stomp", "type": 2, "label": "Great Stomp / Kinetic Shotgun", "desc": "[SHIFT] Launch Up, Dive in the Air, Let Go Low to Swoop | [LMB] 2-rd Pump Shotgun (3 reloads, ↓↑)"},
+	{"id": "jump_mine", "type": 3, "label": "Jump Mine / Grapple Rocket", "desc": "[SHIFT] Throw a Mine (3x), Fly Through It for Speed and Height, Works in Mid-Air | [LMB] Rocket, [RMB] to Hook and Ride It (185 AoE)"},
+	{"id": "wrecking_ball", "type": 4, "label": "Wrecking Ball / Tow Cable", "desc": "[SHIFT] Smash Cracked Walls, Each Adds Time | [LMB] Harpoon, Drag, Hurl (1 reload, ↓→↑)"},
+	{"id": "blink_orb", "type": 5, "label": "Blink Orb / Grav-Orb Launcher", "desc": "[SHIFT] Hold: Send an Orb, Let Go: Be Where It Is, Goes Through Grilles | [LMB] 1-Shot Gathering Vortex Orb (170 AoE)"},
+	{"id": "rewind", "type": 6, "label": "Rewind / Ricochet Needler", "desc": "[SHIFT] Hold: Rewind Yourself and Your Health, Let Go: Move Again | [LMB] 6-rd Homing Needler (2 reloads, ←→)"},
+	{"id": "encore", "type": 7, "label": "Encore / Return Saw", "desc": "[SHIFT] Press Twice on the Beat, Every Gun You Hold Gets Its Own Trick | [LMB] Blade That Flies Back (5 throws)"},
+	{"id": "concrete_conjure", "type": 8, "label": "Conjure / Railgun Sniper", "desc": "[SHIFT] Switch Ground and Wall, [LMB] Place It | [LMB] 200 DMG Piercing Rail (3 reloads, ↓←↑)"},
 ]
 
 const UNLOCK_ENTRIES: Array[Dictionary] = [
@@ -109,15 +128,15 @@ const UNLOCK_ENTRIES: Array[Dictionary] = [
 ]
 
 const ENEMY_ENTRIES: Array[Dictionary] = [
-	{"id": "wraith", "type": 0, "label": "Shock Wraith (Skirmisher)", "color": Color(0.92, 0.42, 0.24)},
-	{"id": "laser", "type": 1, "label": "Laser Monolith (Sweeping Beam)", "color": Color(0.96, 0.74, 0.26)},
-	{"id": "hive", "type": 2, "label": "Swarm Hive (Mite Spawner)", "color": Color(0.76, 0.42, 0.94)},
-	{"id": "bomb", "type": 3, "label": "Seeker Bomb (Tracking Exploder)", "color": Color(0.96, 0.24, 0.20)},
-	{"id": "pylon", "type": 4, "label": "Aegis Pylon (Shield Relay)", "color": Color(0.28, 0.90, 0.98)},
-	{"id": "stalker", "type": 5, "label": "Phase Stalker (Blink Flanker)", "color": Color(0.36, 0.78, 0.92)},
-	{"id": "mite", "type": 6, "label": "Swarm Mite (1-Tap Chaser)", "color": Color(0.86, 0.36, 1.0)},
-	{"id": "orb", "type": 7, "label": "Hollow Orb (Bullet-Hell Fodder)", "color": Color(0.92, 0.72, 0.26)},
-	{"id": "skull", "type": 8, "label": "Cinder Skull (Cross-Salvo Fodder)", "color": Color(0.94, 0.44, 0.26)},
+	{"id": "wraith", "type": 0, "label": "Soldier", "color": Color(0.66, 0.60, 0.38)},
+	{"id": "laser", "type": 1, "label": "Searchlight (Laser)", "color": Color(0.86, 0.68, 0.34)},
+	{"id": "hive", "type": 2, "label": "Boiler (Launches Sputniks)", "color": Color(0.44, 0.58, 0.44)},
+	{"id": "bomb", "type": 3, "label": "Floating Bomb", "color": Color(0.70, 0.32, 0.24)},
+	{"id": "pylon", "type": 4, "label": "Transformer (Shields Others)", "color": Color(0.44, 0.56, 0.62)},
+	{"id": "stalker", "type": 5, "label": "Rover (Charges)", "color": Color(0.60, 0.60, 0.44)},
+	{"id": "mite", "type": 6, "label": "Sputnik (Chaser)", "color": Color(0.74, 0.72, 0.66)},
+	{"id": "orb", "type": 7, "label": "Drone", "color": Color(0.56, 0.60, 0.40)},
+	{"id": "skull", "type": 8, "label": "Loudspeaker", "color": Color(0.60, 0.58, 0.54)},
 ]
 
 
@@ -249,14 +268,20 @@ func _input(event: InputEvent) -> void:
 				_set_open(false)
 				get_viewport().set_input_as_handled()
 				return
-	if is_tilde:
+	if is_tilde and not _is_pause_menu_open():
 		_set_open(not _is_open)
 		get_viewport().set_input_as_handled()
+
+
+func _is_pause_menu_open() -> bool:
+	var menu := get_tree().get_first_node_in_group(&"pause_menu") as PauseMenu
+	return menu != null and menu.is_paused()
 
 
 func _set_open(open_state: bool) -> void:
 	_is_open = open_state
 	_panel.visible = _is_open
+	layer = PauseMenu.LAYER_ON_TOP if _is_open else 10
 	if _player != null:
 		_player.console_open = _is_open
 	if _is_open:
@@ -267,9 +292,11 @@ func _set_open(open_state: bool) -> void:
 		_refresh_chips("")
 	else:
 		_cmd_input.release_focus()
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		var director := get_tree().get_first_node_in_group(&"tutorial_director") as TutorialDirector
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if director != null and director.is_finish_shown() else Input.MOUSE_MODE_CAPTURED
 		if _player != null:
 			_player.notify_mouse_recaptured()
+	get_tree().call_group(&"tutorial_director", &"set_texts_hidden", _is_open)
 
 
 func _on_quick_command(cmd: String) -> void:
@@ -316,8 +343,21 @@ func _on_input_changed(new_text: String) -> void:
 
 func _get_available_locations() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if get_tree() != null and not get_tree().get_nodes_in_group(&"tutorial_director").is_empty():
-		for tloc in TUTORIAL_LOCATIONS:
+	var director := get_tree().get_first_node_in_group(&"tutorial_director") as TutorialDirector if get_tree() != null else null
+	if director != null:
+		var is_speedrun := GameSettings.is_story_speedrun(director.get_level_id())
+		var places := TUTORIAL_LOCATIONS
+		if director.get_level_id() == "level2":
+			places = LEVEL_2_LOCATIONS
+		elif director.get_level_id() == "level3":
+			places = LEVEL_3_LOCATIONS
+		for tloc in places:
+			if is_speedrun and (tloc["id"] == "l1_hall" or tloc["id"] == "l2_lift"):
+				var room := tloc.duplicate()
+				room["label"] = String(tloc["label"]).get_slice(":", 0) + ": 1. Speedrun Start"
+				room["pos"] = director._get_speedrun_spawn()
+				result.append(room)
+				continue
 			result.append(tloc)
 		return result
 	for loc in LOCATIONS:
@@ -325,15 +365,6 @@ func _get_available_locations() -> Array[Dictionary]:
 			result.append(loc)
 		elif _map_mode == "sandbox":
 			if not bool(loc["course"]):
-				result.append(loc)
-		elif _map_mode == "course1":
-			if bool(loc["course"]) and int(loc.get("cid", 1)) == 1:
-				result.append(loc)
-		elif _map_mode == "course2":
-			if bool(loc["course"]) and int(loc.get("cid", 1)) == 2:
-				result.append(loc)
-		elif _map_mode == "course3":
-			if bool(loc["course"]) and int(loc.get("cid", 1)) == 3:
 				result.append(loc)
 	return result
 
@@ -381,7 +412,7 @@ func _try_autocomplete() -> void:
 				return
 	elif raw.begins_with("clear_times "):
 		var q := raw.substr(12).strip_edges()
-		for opt: String in ["1", "2", "3", "all"]:
+		for opt: String in ["tutorial", "level1", "level2", "all"]:
 			if q.is_empty() or opt.begins_with(q):
 				_cmd_input.text = "clear_times " + opt
 				_cmd_input.caret_column = _cmd_input.text.length()
@@ -421,9 +452,6 @@ func _refresh_chips(text: String) -> void:
 		return
 
 	if lower.begins_with("clear_times") or lower.begins_with("clear_records"):
-		_add_chip("CLEAR COURSE 1", "clear_times 1", Color(1.0, 0.44, 0.34))
-		_add_chip("CLEAR COURSE 2", "clear_times 2", Color(1.0, 0.44, 0.34))
-		_add_chip("CLEAR COURSE 3", "clear_times 3", Color(1.0, 0.44, 0.34))
 		_add_chip("CLEAR ALL TIMES & GHOSTS", "clear_times all", Color(1.0, 0.26, 0.22))
 		return
 
@@ -522,7 +550,7 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]tp[/color] — show all Sandbox & Course teleport locations (clickable buttons below)")
 			_log_line("  [color=#ffd152]tp <name|number>[/color] — teleport to a segment (e.g. [color=#c8d2dc]tp c3_arena1[/color] or [color=#c8d2dc]tp 17[/color])")
 			_log_line("  [color=#ffd152]give[/color] — show all perks (clickable buttons below)")
-			_log_line("  [color=#ffd152]give <perk|number|all>[/color] — give perk (e.g. [color=#c8d2dc]give side_dash[/color], [color=#c8d2dc]give 4[/color], [color=#c8d2dc]give all[/color])")
+			_log_line("  [color=#ffd152]give <perk|number|all>[/color] — give perk (e.g. [color=#c8d2dc]give glide[/color], [color=#c8d2dc]give 4[/color], [color=#c8d2dc]give all[/color])")
 			_log_line("  [color=#ffd152]spawn[/color] — show all enemies (clickable buttons below)")
 			_log_line("  [color=#ffd152]spawn <enemy|number|random> [count][/color] — spawn enemy in front of you (e.g. [color=#c8d2dc]spawn rusher[/color], [color=#c8d2dc]spawn 1 3[/color])")
 			_log_line("  [color=#ffd152]god [on|off][/color] — toggle invulnerability (god-mode)")
@@ -530,7 +558,7 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
 			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
 			_log_line("  [color=#ffd152]ui <minimal|classic|toggle>[/color] — switch between brutalist minimal HUD and classic HUD")
-			_log_line("  [color=#ffd152]clear_times [1|2|3|all][/color] — clear saved best course times and ghost players")
+			_log_line("  [color=#ffd152]clear_times [tutorial|level1|level2|all][/color] — clear saved best course times and ghost players")
 			_log_line("  [color=#ffd152]clear_perks[/color] — clear held perks   |   [color=#ffd152]clear[/color] — clear console log")
 		"clear":
 			_output.clear()
@@ -564,14 +592,15 @@ func _execute_command(raw_cmd: String) -> void:
 
 
 func _handle_clear_times(arg: String) -> void:
+	if arg == "level1":
+		arg = "level2"
+	elif arg == "level2":
+		arg = "level3"
 	if arg.is_empty():
 		_log_line("[color=#3cd8ff]Best Course Times & Ghosts:[/color]")
-		for cid: int in [1, 2, 3]:
-			var bt := GameSettings.get_best_time(cid)
-			var g_tag := " [GHOST]" if GameSettings.has_ghost_run(cid) else ""
-			_log_line("  Course %d: [color=#ffd152]%s[/color]%s" % [cid, GameSettings.format_time(bt), g_tag])
-		_log_line("  Tutorial speedrun: [color=#ffd152]%s[/color]" % GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID)))
-		_log_line("  Use [color=#ffd152]clear_times 1|2|3|tutorial|all[/color] or click a button below.")
+		for map_id: String in GameSettings.STORY_LEVELS:
+			_log_line("  %s speedrun: [color=#ffd152]%s[/color]" % [String(GameSettings.get_map_info(map_id)["name"]).capitalize(), GameSettings.format_time(GameSettings.get_best_time(GameSettings.get_speedrun_record_id(map_id)))])
+		_log_line("  Use [color=#ffd152]clear_times tutorial|level1|level2|all[/color] or click a button below.")
 		_refresh_chips("clear_times")
 		return
 	if arg == "all":
@@ -579,19 +608,12 @@ func _handle_clear_times(arg: String) -> void:
 		_log_line("[color=#66ff99]Cleared all best course times and ghost players.[/color]")
 		_refresh_chips("clear_times")
 		return
-	if arg == "tutorial":
-		GameSettings.clear_tutorial_records()
-		_log_line("[color=#66ff99]Cleared tutorial times and ghost player.[/color]")
+	if GameSettings.is_story_level(arg):
+		GameSettings.clear_story_records(arg)
+		_log_line("[color=#66ff99]Cleared %s times and ghost player.[/color]" % String(GameSettings.get_map_info(arg)["name"]).capitalize())
 		_refresh_chips("clear_times")
 		return
-	if arg.is_valid_int():
-		var cid := int(arg)
-		if cid >= 1 and cid <= 3:
-			GameSettings.clear_course_record(cid)
-			_log_line("[color=#66ff99]Cleared Course %d best time and ghost player.[/color]" % cid)
-			_refresh_chips("clear_times")
-			return
-	_log_line("[color=#ff5a36]Invalid target:[/color] '%s'. Use [color=#ffd152]clear_times 1[/color], [color=#ffd152]2[/color], [color=#ffd152]3[/color], or [color=#ffd152]all[/color]." % arg)
+	_log_line("[color=#ff5a36]Invalid target:[/color] '%s'. Use [color=#ffd152]clear_times tutorial[/color], [color=#ffd152]level1[/color], [color=#ffd152]level2[/color] or [color=#ffd152]all[/color]." % arg)
 
 
 func _handle_ui_mode(arg: String) -> void:
@@ -713,11 +735,14 @@ func _handle_tp(arg: String) -> void:
 	var is_course: bool = bool(matched["course"])
 	var cid: int = int(matched.get("cid", 1))
 	var lid_hit: String = str(matched["id"])
-	if lid_hit.begins_with("tut_"):
+	if lid_hit.begins_with("tut_") or lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_"):
 		for td in get_tree().get_nodes_in_group(&"tutorial_director"):
 			if td.has_method(&"cancel_intro_for_teleport"):
 				td.call(&"cancel_intro_for_teleport")
 	_player.teleport_to_location(pos, yaw, lbl.to_upper(), is_course, cid)
+	if lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_"):
+		_player.tutorial_completed_lock = false
+		_player.course_active = true
 	if lid_hit == "tut_end":
 		_player.tutorial_completed_lock = false
 		_player.course_active = true

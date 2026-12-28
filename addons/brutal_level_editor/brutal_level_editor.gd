@@ -12,9 +12,7 @@ const QUICK_TEST_CFG_PATH := "user://editor_quick_test.cfg"
 
 const BUILTIN_MAPS: Array[Dictionary] = [
 	{"id": "tutorial", "name": "Tutorial", "scene": "res://scenes/maps/tutorial.tscn", "baked": ""},
-	{"id": "course1", "name": "Course 1", "scene": "res://scenes/maps/course_1.tscn", "baked": "res://scenes/baked/baked_course1.tscn"},
-	{"id": "course2", "name": "Course 2", "scene": "res://scenes/maps/course_2.tscn", "baked": "res://scenes/baked/baked_course2.tscn"},
-	{"id": "course3", "name": "Course 3", "scene": "res://scenes/maps/course_3.tscn", "baked": "res://scenes/baked/baked_course3.tscn"},
+	{"id": "level3", "name": "Level 2", "scene": "res://scenes/maps/level_3.tscn", "baked": ""},
 	{"id": "sandbox", "name": "Sandbox", "scene": "res://scenes/maps/sandbox.tscn", "baked": "res://scenes/baked/baked_sandbox.tscn"},
 	{"id": "all", "name": "Main (All)", "scene": "res://scenes/main.tscn", "baked": "res://scenes/baked/baked_all.tscn"},
 ]
@@ -33,13 +31,13 @@ const ENEMY_NAMES: Array[String] = [
 
 const PERK_NAMES: Array[String] = [
 	"0: SMG (Pull Grapple)",
-	"1: Sniper (Side Dash)",
+	"1: Revolver (Slingshot)",
 	"2: Shotgun (Great Stomp)",
-	"3: Rocket (Acceleration)",
-	"4: Double Barrel (Repulsion)",
-	"5: Grav Orb (Vel Convert)",
-	"6: Needler (Spatial Echo)",
-	"7: Orbital (Ricochet)",
+	"3: Rocket (Jump Mine)",
+	"4: Tow Cable (Wrecking Ball)",
+	"5: Grav Orb (Blink Orb)",
+	"6: Needler (Rewind)",
+	"7: Return Saw (Encore)",
 	"8: Railgun (Concrete)",
 ]
 
@@ -2050,8 +2048,6 @@ func _spawn_arena_kit() -> void:
 	br.name = "ArenaBarrier"
 	br.arena_id = aid
 	br.position = Vector3(0.0, 0.0, -44.0)
-	br.bounds_center = Vector3(0.0, 12.0, -22.0)
-	br.bounds_size = Vector3(42.0, 26.0, 44.0)
 	kit.add_child(br)
 
 	var p0 := PerkPickup.new()
@@ -2114,8 +2110,6 @@ func _spawn_wave_arena_kit() -> void:
 	br.name = "ArenaBarrier"
 	br.arena_id = aid
 	br.position = Vector3(0.0, 0.0, -48.0)
-	br.bounds_center = Vector3(0.0, 14.0, -24.0)
-	br.bounds_size = Vector3(46.0, 30.0, 48.0)
 	kit.add_child(br)
 
 	var p0 := PerkPickup.new()

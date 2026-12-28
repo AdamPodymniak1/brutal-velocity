@@ -33,6 +33,9 @@ static func get_abstract_enemy_textures(enemy_type: int) -> Dictionary:
 			"attack": load_tex("res://assets/sprites/enemies/head/headc1.png"),
 			"pain": load_tex("res://assets/sprites/enemies/head/heade1.png"),
 			"death": load_tex("res://assets/sprites/enemies/head/headl0.png"),
+			"death_0": load_tex("res://assets/sprites/enemies/head/death_0.png"),
+			"death_1": load_tex("res://assets/sprites/enemies/head/death_1.png"),
+			"death_2": load_tex("res://assets/sprites/enemies/head/death_2.png"),
 		}
 	if enemy_type == 8:
 		return {
@@ -41,6 +44,9 @@ static func get_abstract_enemy_textures(enemy_type: int) -> Dictionary:
 			"attack": load_tex("res://assets/sprites/enemies/skul/skulc1.png"),
 			"pain": load_tex("res://assets/sprites/enemies/skul/skule1.png"),
 			"death": load_tex("res://assets/sprites/enemies/skul/skulk0.png"),
+			"death_0": load_tex("res://assets/sprites/enemies/skul/death_0.png"),
+			"death_1": load_tex("res://assets/sprites/enemies/skul/death_1.png"),
+			"death_2": load_tex("res://assets/sprites/enemies/skul/death_2.png"),
 		}
 	var slug := _abstract_enemy_slug(enemy_type)
 	var base := "res://assets/sprites/abstract_enemies/%d_%s/" % [enemy_type, slug]
@@ -50,6 +56,9 @@ static func get_abstract_enemy_textures(enemy_type: int) -> Dictionary:
 		"attack": load_tex(base + "attack.png"),
 		"pain": load_tex(base + "pain.png"),
 		"death": load_tex(base + "death.png"),
+		"death_0": load_tex(base + "death_0.png"),
+		"death_1": load_tex(base + "death_1.png"),
+		"death_2": load_tex(base + "death_2.png"),
 	}
 
 
@@ -78,13 +87,22 @@ static func get_projectile_tex(key: String) -> Texture2D:
 static func get_weapon_textures(perk_type: int) -> Dictionary:
 	var slug := _weapon_slug(perk_type)
 	var base := "res://assets/sprites/weapons/%d_%s/" % [perk_type, slug]
-	return {
+	var out := {
 		"idle": load_tex(base + "idle.png"),
 		"recoil": load_tex(base + "recoil.png"),
 		"reload": load_tex(base + "reload.png"),
 		"flash": load_tex(base + "flash.png"),
 		"pickup": load_tex("res://assets/sprites/pickups/%d_%s.png" % [perk_type, slug]),
+		"away": load_tex(base + "away.png"),
+		"glow": load_tex(base + "glow.png"),
 	}
+	var spin: Array[Texture2D] = []
+	for i in range(8):
+		var tex := load_tex(base + "spin_%d.png" % i)
+		if tex != null:
+			spin.append(tex)
+	out["spin"] = spin
+	return out
 
 
 static func _weapon_slug(perk_type: int) -> String:
@@ -92,19 +110,19 @@ static func _weapon_slug(perk_type: int) -> String:
 		0:
 			return "smg"
 		1:
-			return "sniper"
+			return "revolver"
 		2:
 			return "shotgun"
 		3:
 			return "rocket"
 		4:
-			return "doublebarrel"
+			return "towcable"
 		5:
 			return "gravorb"
 		6:
 			return "needler"
 		7:
-			return "orbital"
+			return "saw"
 		8:
 			return "railgun"
 		_:

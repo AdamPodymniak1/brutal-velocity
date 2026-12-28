@@ -5,6 +5,7 @@ extends Node
 @export var player_path: NodePath
 
 static var instance: KineticAudio = null
+static var inside_flesh: float = 0.0
 static var _shared_streams: Dictionary = {}
 
 const BUS_AMBIENCE := &"Ambience"
@@ -275,6 +276,70 @@ func _load_audio_library() -> void:
 		"enemy_collapse_02": "res://assets/audio/foley/enemy_collapse_02.ogg",
 		"enemy_collapse_03": "res://assets/audio/foley/enemy_collapse_03.ogg",
 		"gate_heavy_01": "res://assets/audio/foley/gate_heavy_01.ogg",
+		"flesh_smash_01": "res://assets/audio/flesh/flesh_smash_01.wav",
+		"flesh_smash_02": "res://assets/audio/flesh/flesh_smash_02.wav",
+		"flesh_smash_03": "res://assets/audio/flesh/flesh_smash_03.wav",
+		"organ_pop_01": "res://assets/audio/flesh/organ_pop_01.wav",
+		"organ_pop_02": "res://assets/audio/flesh/organ_pop_02.wav",
+		"organ_pop_03": "res://assets/audio/flesh/organ_pop_03.wav",
+		"organ_pop_04": "res://assets/audio/flesh/organ_pop_04.wav",
+		"flesh_bite_01": "res://assets/audio/flesh/flesh_bite_01.wav",
+		"flesh_burst_01": "res://assets/audio/flesh/flesh_burst_01.wav",
+		"debris_fall_01": "res://assets/audio/breaking/debris_fall_01.ogg",
+		"debris_fall_02": "res://assets/audio/breaking/debris_fall_02.ogg",
+		"debris_fall_03": "res://assets/audio/breaking/debris_fall_03.ogg",
+		"glass_break_01": "res://assets/audio/breaking/glass_break_01.ogg",
+		"glass_break_02": "res://assets/audio/breaking/glass_break_02.ogg",
+		"glass_break_03": "res://assets/audio/breaking/glass_break_03.ogg",
+		"glass_break_04": "res://assets/audio/breaking/glass_break_04.ogg",
+		"glass_break_05": "res://assets/audio/breaking/glass_break_05.ogg",
+		"glass_break_06": "res://assets/audio/breaking/glass_break_06.ogg",
+		"door_smash_01": "res://assets/audio/breaking/door_smash_01.wav",
+		"door_smash_02": "res://assets/audio/breaking/door_smash_02.wav",
+		"door_smash_03": "res://assets/audio/breaking/door_smash_03.wav",
+		"window_smash_01": "res://assets/audio/breaking/window_smash_01.wav",
+		"window_smash_02": "res://assets/audio/breaking/window_smash_02.wav",
+		"window_smash_03": "res://assets/audio/breaking/window_smash_03.wav",
+		"wall_smash_01": "res://assets/audio/breaking/wall_smash_01.wav",
+		"wall_smash_02": "res://assets/audio/breaking/wall_smash_02.wav",
+		"wall_smash_03": "res://assets/audio/breaking/wall_smash_03.wav",
+		"glass_fall_01": "res://assets/audio/breaking/glass_fall_01.ogg",
+		"glass_fall_02": "res://assets/audio/breaking/glass_fall_02.ogg",
+		"glass_fall_03": "res://assets/audio/breaking/glass_fall_03.ogg",
+		"glass_fall_04": "res://assets/audio/breaking/glass_fall_04.ogg",
+		"glass_hit_01": "res://assets/audio/breaking/glass_hit_01.ogg",
+		"glass_hit_02": "res://assets/audio/breaking/glass_hit_02.ogg",
+		"heavy_hit_01": "res://assets/audio/breaking/heavy_hit_01.ogg",
+		"heavy_hit_02": "res://assets/audio/breaking/heavy_hit_02.ogg",
+		"heavy_hit_03": "res://assets/audio/breaking/heavy_hit_03.ogg",
+		"metal_fall_01": "res://assets/audio/breaking/metal_fall_01.ogg",
+		"metal_fall_02": "res://assets/audio/breaking/metal_fall_02.ogg",
+		"metal_hit_01": "res://assets/audio/breaking/metal_hit_01.ogg",
+		"metal_hit_02": "res://assets/audio/breaking/metal_hit_02.ogg",
+		"metal_hit_03": "res://assets/audio/breaking/metal_hit_03.ogg",
+		"rock_break_01": "res://assets/audio/breaking/rock_break_01.ogg",
+		"rock_break_02": "res://assets/audio/breaking/rock_break_02.ogg",
+		"rock_break_03": "res://assets/audio/breaking/rock_break_03.ogg",
+		"rock_fall_01": "res://assets/audio/breaking/rock_fall_01.ogg",
+		"rock_fall_02": "res://assets/audio/breaking/rock_fall_02.ogg",
+		"rock_fall_03": "res://assets/audio/breaking/rock_fall_03.ogg",
+		"wood_break_01": "res://assets/audio/breaking/wood_break_01.ogg",
+		"wood_break_02": "res://assets/audio/breaking/wood_break_02.ogg",
+		"wood_break_03": "res://assets/audio/breaking/wood_break_03.ogg",
+		"wood_break_04": "res://assets/audio/breaking/wood_break_04.ogg",
+		"wood_fall_01": "res://assets/audio/breaking/wood_fall_01.ogg",
+		"wood_fall_02": "res://assets/audio/breaking/wood_fall_02.ogg",
+		"wood_hit_01": "res://assets/audio/breaking/wood_hit_01.ogg",
+		"wood_hit_02": "res://assets/audio/breaking/wood_hit_02.ogg",
+		"wood_hit_03": "res://assets/audio/breaking/wood_hit_03.ogg",
+		"paper_burst_01": "res://assets/audio/breaking/paper_burst_01.wav",
+		"paper_burst_02": "res://assets/audio/breaking/paper_burst_02.wav",
+		"paper_burst_03": "res://assets/audio/breaking/paper_burst_03.wav",
+		"zap_01": "res://assets/audio/breaking/zap_01.wav",
+		"zap_02": "res://assets/audio/breaking/zap_02.wav",
+		"zap_03": "res://assets/audio/breaking/zap_03.wav",
+		"steam_hiss_01": "res://assets/audio/breaking/steam_hiss_01.wav",
+		"acid_burn_01": "res://assets/audio/breaking/acid_burn_01.wav",
 		"ambience_megastructure": "res://assets/audio/world/ambience_megastructure.ogg",
 		"wind_rush_loop": "res://assets/audio/world/wind_rush_loop.ogg",
 		"slide_concrete_loop": "res://assets/audio/world/slide_concrete_loop.ogg",
@@ -398,6 +463,8 @@ func _pick(keys: Array[String]) -> String:
 
 
 func play_2d(key: String, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: float = 0.05, bus_name: StringName = BUS_FOLEY) -> void:
+	if inside_flesh > 0.5 and bus_name == BUS_FOLEY:
+		return
 	if _muted or _sfx_2d_pool.is_empty() or not _streams.has(key):
 		return
 	var sp := _sfx_2d_pool[_sfx_2d_idx]
@@ -411,6 +478,8 @@ func play_2d(key: String, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: 
 
 
 func play_3d(key: String, world_pos: Vector3, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: float = 0.06, unit_sz: float = 12.0, max_dist: float = 145.0, bus_name: StringName = BUS_WORLD) -> void:
+	if inside_flesh > 0.5 and bus_name == BUS_FOLEY:
+		return
 	if _muted or _sfx_3d_pool.is_empty() or not _streams.has(key):
 		return
 	var sp := _sfx_3d_pool[_sfx_3d_idx]
@@ -429,6 +498,45 @@ func play_3d(key: String, world_pos: Vector3, vol_db: float = 0.0, pitch_base: f
 static func play_world_3d(key: String, world_pos: Vector3, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: float = 0.06, unit_sz: float = 12.0, max_dist: float = 145.0, bus_name: StringName = BUS_WORLD) -> void:
 	if instance != null and is_instance_valid(instance):
 		instance.play_3d(key, world_pos, vol_db, pitch_base, jitter, unit_sz, max_dist, bus_name)
+
+
+static func play_any_3d(stem: String, count: int, world_pos: Vector3, vol_db: float, pitch: float, delay: float = 0.0) -> void:
+	if instance == null or not is_instance_valid(instance):
+		return
+	var key := "%s_%02d" % [stem, randi() % count + 1]
+	if delay <= 0.0:
+		instance.play_3d(key, world_pos, vol_db, pitch, 0.09, 24.0, 170.0, BUS_WORLD)
+		return
+	instance.get_tree().create_timer(delay).timeout.connect(play_world_3d.bind(key, world_pos, vol_db, pitch, 0.09, 24.0, 170.0, BUS_WORLD))
+
+
+static func play_body_smash(stem: String) -> void:
+	if instance != null and is_instance_valid(instance):
+		instance.play_2d("%s_smash_%02d" % [stem, randi() % 3 + 1], 4.5, 0.96, 0.05, BUS_WEAPONS)
+
+
+static func play_break_glass(pos: Vector3, big: bool) -> void:
+	play_any_3d("window_smash", 3, pos, 9.0, 0.86 if big else 1.0)
+	if big:
+		play_any_3d("window_smash", 3, pos, 5.0, 0.70, 0.05)
+		play_any_3d("metal_fall", 2, pos, 2.0, 0.78, 0.22)
+		play_any_3d("glass_fall", 4, pos + Vector3.DOWN * 2.0, 1.0, 0.82, 0.62)
+
+
+static func play_break_wood(pos: Vector3, big: bool, has_steel: bool) -> void:
+	play_any_3d("door_smash", 3, pos, 9.0, 0.84 if big else 1.0)
+	if has_steel:
+		play_any_3d("metal_hit", 3, pos, 1.0, 0.86, 0.02)
+	if big:
+		play_any_3d("wood_break", 4, pos, 5.0, 0.60, 0.09)
+		play_any_3d("debris_fall", 3, pos + Vector3.DOWN, 2.0, 0.82, 0.24)
+		play_any_3d("wood_fall", 2, pos + Vector3.DOWN * 2.0, 1.0, 0.70, 0.48)
+
+
+static func play_break_stone(pos: Vector3) -> void:
+	play_any_3d("wall_smash", 3, pos, 10.0, 0.92)
+	play_any_3d("rock_fall", 3, pos + Vector3.DOWN, 4.0, 0.74, 0.34)
+	play_any_3d("rock_fall", 3, pos + Vector3.DOWN * 2.0, 2.0, 0.92, 0.70)
 
 
 static func play_gate_slam(world_pos: Vector3) -> void:
@@ -554,7 +662,7 @@ func _on_player_damaged(amount: float, from_pos: Vector3) -> void:
 		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.78 + sev * 0.22), 0.0, 1.0)
 		play_3d("hit_blast_concuss", hit_pos, 2.0 + sev * 2.5, lerpf(1.02, 0.88, sev), 0.03, 12.0, 55.0, BUS_FOLEY)
 		play_2d("hit_blast_concuss", -1.5 + sev * 2.0, 0.95, 0.02, BUS_FOLEY)
-	elif src.contains("MITE") or src.contains("STALKER") or src.contains("DASH"):
+	elif src.contains("SPUTNIK") or src.contains("ROVER") or src.contains("CHARGE"):
 		_dmg_muffle = clampf(maxf(_dmg_muffle, 0.35 + sev * 0.28), 0.0, 1.0)
 		play_3d("hit_bite_slash", hit_pos, 1.0 + sev * 2.5, randf_range(0.95, 1.15), 0.05, 8.0, 40.0, BUS_FOLEY)
 		play_2d("hit_bite_slash", -3.0 + sev * 1.5, randf_range(0.98, 1.12), 0.04, BUS_FOLEY)
@@ -777,7 +885,7 @@ func _process(delta: float) -> void:
 	var wind_amt := clampf(smoothstep(0.32, 1.25, speed_t) * 0.88 + burst_t * 0.24 + _player.slam_factor * 0.45, 0.0, 1.0)
 	var raw_wind_db := lerpf(-60.0, -11.8, pow(wind_amt, 0.62)) if wind_amt > 0.015 else -60.0
 	var wind_db := lerpf(-60.0, raw_wind_db, pow(intro_mix, 0.65)) if intro_mix > 0.01 else -60.0
-	_set_loop_db(_wind_player, wind_db, lerpf(0.78, 1.24, wind_amt), delta, 8.5)
+	_set_loop_db(_wind_player, lerpf(wind_db, -60.0, inside_flesh), lerpf(0.78, 1.24, wind_amt), delta, 8.5)
 
 	var sliding_now := (_player.slide_factor > 0.05 and _player.is_on_floor() and _player.horiz_speed > 2.5)
 	var slide_amt := clampf(_player.slide_factor * clampf(_player.horiz_speed / 24.0, 0.15, 1.0), 0.0, 1.0) if sliding_now else 0.0

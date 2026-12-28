@@ -5,7 +5,21 @@ extends CharacterBody3D
 
 const ENEMY_RAGDOLL_SCRIPT := preload("res://scripts/enemy_ragdoll.gd")
 const SPAWN_FX_SHADER: Shader = preload("res://shaders/enemy_spawn_25d.gdshader")
+const SHIELD_LINKS := 3
+const SHOVE_TIME := 0.7
+const FALL_KILL_DEPTH := 13.0
+const BULKS := [1.0, 2.4, 2.2, 0.9, 5.0, 1.35, 0.4, 0.7, 0.65]
+const CORPSE_TOP_SPEED := 44.0
+const LIVE_PUSH := 26.0
+const HOOK_BACK := 3.6
+const HOOK_SIDE := 1.5
+const DODGE_THREAT := 0.4
+const DODGE_WAIT := 2.4
+const DODGE_SEC := 0.34
+const DODGE_SPEED := 17.0
 const SHIELD_AURA_SHADER: Shader = preload("res://shaders/shield_aura_25d.gdshader")
+const CORPSE_STAYS_SEC := 8.0
+const CORPSE_SINKS_SEC := 1.6
 
 
 enum EnemyType {
@@ -40,16 +54,24 @@ enum AIState {
 @export var patrol_radius: float = 8.5
 @export var vertical_range: float = 0.0
 @export var respawn_on_death_sec: float = 0.0
+@export var needs_sight: bool = false
+@export_range(0.0, 1.5, 0.05) var threat: float = 0.0
+@export_range(0.2, 1.0, 0.05) var hp_share: float = 1.0
+@export var shooter_limit: int = 0
+@export var waits_for_rocket_ride: bool = false
+@export var ride_grace_sec: float = 1.6
 @export var spawn_on_arena_enter: bool = false
 
 var max_hp: float = 85.0
 var hp: float = 85.0
 var is_alive: bool = true
+var _ride_seen: bool = false
 var is_spawned: bool = true
 var parent_hive: KineticEnemy = null
 
 var _state: AIState = AIState.IDLE
 var _home_pos: Vector3 = Vector3.ZERO
+var _start_pos: Vector3 = Vector3.ZERO
 var _move_target: Vector3 = Vector3.ZERO
 var _state_timer: float = 0.0
 var _aim_dir: Vector3 = Vector3.FORWARD
@@ -59,6 +81,9 @@ var _burst_step: int = 0
 var _hit_flash: float = 0.0
 var _respawn_timer: float = 0.0
 var _hover_t: float = 0.0
+var _ground_off: float = 0.0
+var _ground_check: float = 0.0
+var _settled: bool = false
 var _patrol_clock: float = 0.0
 var _patrol_phase: float = 0.0
 var _patrol_dir_sign: float = 1.0
@@ -89,10 +114,11 @@ var _hive_spawn_cd: float = 1.8
 var _hive_telegraph_t: float = 0.0
 var _spawned_mites: Array[KineticEnemy] = []
 
-var _pylon_scan_cd: float = 0.0
 var _pylon_ring_cd: float = 4.2
 var _shielded_allies: Array[KineticEnemy] = []
 var _shielded_by: Array[KineticEnemy] = []
+var _links_made: bool = false
+var _stowing: bool = false
 var _shield_flash_t: float = 0.0
 var _shield_aura_mesh: MeshInstance3D
 var _shield_aura_mat: ShaderMaterial
@@ -109,6 +135,9 @@ var _laser_flare_mat: StandardMaterial3D
 var _interceptor_dash_timer: float = 0.0
 var _interceptor_mine_cd: float = 0.0
 var _interceptor_hit_this_dash: bool = false
+var _dodge_cd: float = 0.0
+var _dodge_t: float = 0.0
+var _dodge_dir: Vector3 = Vector3.ZERO
 
 var _charge_duration: float = 0.85
 var _lock_duration: float = 0.18
@@ -120,6 +149,14 @@ var _burst_count: int = 1
 var _cooldown_duration: float = 1.15
 var _base_color: Color = Color(0.86, 0.40, 0.22)
 
+var _tow_mode: int = 0
+var _tow_owner: PlayerController = null
+var _tow_vel: Vector3 = Vector3.ZERO
+var _tow_loose_t: float = 0.0
+var _tow_power: float = 1.0
+var _tow_chase: KineticEnemy = null
+var _tow_hit_cd: Dictionary = {}
+
 var _player: PlayerController
 var _visual_root: Node3D
 var _sprite: Sprite3D
@@ -128,8 +165,16 @@ var _sprite_height_m: float = 2.95
 var _sprite_ref_px: float = 104.0
 var _anim_clock: float = 0.0
 var _death_clock: float = 0.0
+var _corpse_look_cd: float = 0.0
 var _death_active: bool = false
 var _corpse_vel_y: float = 0.0
+var _corpse_push := Vector3.ZERO
+var _corpse_drip := 0.0
+var _corpse_pooled := false
+var _push_sum := Vector3.ZERO
+var _push_frame := 0
+var _oil_frame := 0
+var _was_kicked := false
 var _corpse_grounded: bool = false
 var _laser_root: Node3D
 var _laser_mesh: MeshInstance3D
@@ -145,6 +190,7 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 1
 	_home_pos = global_position
+	_start_pos = global_position
 	_apply_archetype_stats()
 	_rebuild_visuals()
 	if not Engine.is_editor_hint():
@@ -161,18 +207,22 @@ func is_shielded() -> bool:
 	var i := _shielded_by.size() - 1
 	while i >= 0:
 		var p := _shielded_by[i]
-		if p == null or not is_instance_valid(p) or not p.is_alive or not p.is_spawned:
+		if p == null or not is_instance_valid(p) or not p.is_alive:
 			_shielded_by.remove_at(i)
 		i -= 1
 	return not _shielded_by.is_empty()
 
 
 func set_shielded_by(pylon: KineticEnemy) -> void:
-	if pylon == null or enemy_type == EnemyType.AEGIS_PYLON or enemy_type == EnemyType.SWARM_MITE:
+	if pylon == null or not _can_hold_shield():
 		return
 	if not _shielded_by.has(pylon):
 		_shielded_by.append(pylon)
 	_update_shield_aura_visibility()
+
+
+func _can_hold_shield() -> bool:
+	return enemy_type != EnemyType.AEGIS_PYLON and enemy_type != EnemyType.SWARM_MITE and enemy_type != EnemyType.SEEKER_BOMB
 
 
 func clear_shield_from(pylon: KineticEnemy) -> void:
@@ -181,8 +231,8 @@ func clear_shield_from(pylon: KineticEnemy) -> void:
 	_update_shield_aura_visibility()
 	if had and not is_shielded() and is_alive and is_spawned and _player != null and is_instance_valid(_player):
 		var cpos := get_aim_target_pos()
-		_player._spawn_fx_ring(cpos, Vector3.UP, Color(0.28, 0.92, 1.0), 0.24, 3.8)
-		_player._spawn_fx_spark_burst(cpos, Color(0.28, 0.92, 1.0), 8, 12.5, 0.10, 0.34, 0.65)
+		_player._spawn_fx_ring(cpos, Vector3.UP, Color(0.90, 0.80, 0.56), 0.24, 3.8)
+		_player._spawn_fx_spark_burst(cpos, Color(0.90, 0.80, 0.56), 8, 12.5, 0.10, 0.34, 0.65)
 		KineticAudio.play_world_3d("metal_clank_02", cpos, -3.5, 1.35, 0.08, 18.0, 130.0, KineticAudio.BUS_WORLD)
 
 
@@ -214,7 +264,7 @@ func _apply_archetype_stats() -> void:
 			_move_speed = 0.0
 			_burst_count = 3
 			_cooldown_duration = 4.0
-			_base_color = Color(0.72, 0.36, 0.90)
+			_base_color = Color(0.74, 0.52, 0.32)
 		EnemyType.SEEKER_BOMB:
 			max_hp = 95.0
 			_charge_duration = 0.78
@@ -236,7 +286,7 @@ func _apply_archetype_stats() -> void:
 			_move_speed = 0.0
 			_burst_count = 1
 			_cooldown_duration = 5.4
-			_base_color = Color(0.28, 0.88, 0.96)
+			_base_color = Color(0.76, 0.68, 0.46)
 		EnemyType.INTERCEPTOR:
 			max_hp = 110.0
 			_charge_duration = 0.62
@@ -247,7 +297,7 @@ func _apply_archetype_stats() -> void:
 			_move_speed = 15.5
 			_burst_count = 1
 			_cooldown_duration = 1.15
-			_base_color = Color(0.32, 0.74, 0.86)
+			_base_color = Color(0.68, 0.62, 0.48)
 		EnemyType.SWARM_MITE:
 			max_hp = 18.0
 			_charge_duration = 0.10
@@ -258,7 +308,7 @@ func _apply_archetype_stats() -> void:
 			_move_speed = 19.5
 			_burst_count = 1
 			_cooldown_duration = 0.20
-			_base_color = Color(0.84, 0.34, 0.98)
+			_base_color = Color(0.76, 0.70, 0.58)
 		EnemyType.HOLLOW_ORB:
 			max_hp = 38.0
 			_charge_duration = 0.58
@@ -292,7 +342,20 @@ func _apply_archetype_stats() -> void:
 			_burst_count = 3
 			_cooldown_duration = 0.95
 			_base_color = Color(0.84, 0.40, 0.22)
+	_apply_threat()
+	max_hp *= hp_share
 	hp = max_hp
+
+
+func _apply_threat() -> void:
+	if threat <= 0.0:
+		return
+	if enemy_type != EnemyType.SWARM_MITE and enemy_type != EnemyType.AEGIS_PYLON:
+		max_hp *= 1.0 + 0.3 * threat
+	_charge_duration *= 1.0 - 0.16 * threat
+	_cooldown_duration *= 1.0 - 0.3 * threat
+	_track_rate_rad *= 1.0 + 0.3 * threat
+	_move_speed *= 1.0 + 0.15 * threat
 
 
 func _configure_sprite_profile() -> void:
@@ -347,16 +410,13 @@ func _update_25d_sprite(delta: float) -> void:
 		return
 	if _death_active:
 		_death_clock += delta
-		_apply_sprite_state("death", false)
-		if _death_clock > 8.0:
-			var fade := clampf(1.0 - (_death_clock - 8.0) / 2.5, 0.0, 1.0)
-			_sprite.modulate = Color(0.85, 0.85, 0.85, fade)
-			if fade <= 0.01:
-				_death_active = false
-				if _visual_root != null:
-					_visual_root.visible = false
-		else:
-			_sprite.modulate = Color(0.90, 0.90, 0.90, 1.0)
+		_apply_sprite_state(_death_frame(), false)
+		_sprite.modulate = Color(0.90, 0.90, 0.90, 1.0)
+		if _death_clock > CORPSE_STAYS_SEC:
+			var sunk := (_death_clock - CORPSE_STAYS_SEC) / CORPSE_SINKS_SEC
+			_sprite.position.y = -_sprite_height_m * sunk
+			if sunk >= 1.0:
+				_put_corpse_away()
 		return
 
 	_anim_clock += delta
@@ -381,17 +441,17 @@ func _update_25d_sprite(delta: float) -> void:
 	elif enemy_type == EnemyType.SWARM_HIVE and _hive_telegraph_t > 0.0:
 		_apply_sprite_state("attack", false)
 		var pulse_h := 1.12 + 0.30 * sin(_anim_clock * 28.0)
-		_sprite.modulate = Color(pulse_h * 1.12, pulse_h * 0.86, pulse_h * 1.28, 1.0)
+		_sprite.modulate = Color(pulse_h, pulse_h, pulse_h, 1.0)
 		return
 	elif enemy_type == EnemyType.AEGIS_PYLON:
 		_apply_sprite_state("attack" if not _shielded_allies.is_empty() else "idle_a", false)
 		var glow_p := 1.02 + 0.12 * sin(_anim_clock * 6.5)
-		_sprite.modulate = Color(glow_p * 0.92, glow_p * 1.08, glow_p * 1.18, 1.0)
+		_sprite.modulate = Color(glow_p, glow_p, glow_p, 1.0)
 		return
 	elif enemy_type == EnemyType.SWARM_MITE:
 		_apply_sprite_state("idle_a", false)
 		var pulse_m := 0.96 + 0.22 * sin(_anim_clock * 18.0 + _patrol_phase)
-		_sprite.modulate = Color(pulse_m * 1.15, pulse_m * 0.85, pulse_m * 1.25, 1.0)
+		_sprite.modulate = Color(pulse_m, pulse_m, pulse_m, 1.0)
 		return
 
 	if _state == AIState.AIMING or _state == AIState.LOCKED:
@@ -407,13 +467,88 @@ func _update_25d_sprite(delta: float) -> void:
 	_sprite.modulate = Color.WHITE
 
 
+func _put_corpse_away() -> void:
+	_death_active = false
+	if _visual_root != null:
+		_visual_root.visible = false
+
+
+func _hide_live_effects() -> void:
+	_spawn_anim_t = 0.0
+	_spawn_delay = 0.0
+	_shot_fx_timer = 0.0
+	for n: Node3D in [_spawn_fx_root, _laser_root, _laser_flare_mesh, _bomb_ring_root, _shot_fx_mesh, _shield_aura_mesh]:
+		if n != null:
+			n.visible = false
+	for beam in _tether_meshes:
+		if beam != null and is_instance_valid(beam):
+			beam.visible = false
+
+
+func _death_frame() -> String:
+	if _death_clock < 0.08:
+		return "death_0"
+	if _death_clock < 0.22:
+		return "death_1"
+	if _death_clock < 0.40 or not _corpse_grounded:
+		return "death_2"
+	return "death"
+
+
+func _stands_on_ground() -> bool:
+	return enemy_type == EnemyType.STRIKER or enemy_type == EnemyType.LASER_MONOLITH or enemy_type == EnemyType.SWARM_HIVE or enemy_type == EnemyType.AEGIS_PYLON or enemy_type == EnemyType.INTERCEPTOR
+
+
+func _probe_ground(from: Vector3, depth: float) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(from + Vector3(0.0, 1.3, 0.0), from + Vector3(0.0, -depth, 0.0), 1)
+	q.collide_with_areas = false
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _settle_on_ground() -> void:
+	_settled = true
+	if not _stands_on_ground():
+		return
+	var hit := _probe_ground(_home_pos, 8.0)
+	if hit.is_empty() or hit["collider"] is AnimatableBody3D:
+		return
+	var drop: float = (hit["position"] as Vector3).y - _home_pos.y
+	_home_pos.y += drop
+	global_position.y += drop
+	vertical_range = 0.0
+
+
+func _update_footing(delta: float) -> void:
+	if _tow_mode != 0:
+		_ground_off = move_toward(_ground_off, 0.0, 14.0 * delta)
+		_apply_ground_offset()
+		return
+	_ground_check -= delta
+	if _ground_check > 0.0 or not _stands_on_ground():
+		return
+	_ground_check = 0.08
+	var hit := _probe_ground(global_position, 5.0)
+	if not hit.is_empty():
+		_ground_off = clampf((hit["position"] as Vector3).y - global_position.y, -5.0, 1.3)
+	_apply_ground_offset()
+
+
+func _apply_ground_offset() -> void:
+	if not _stands_on_ground():
+		return
+	if _sprite != null:
+		_sprite.position.y = _ground_off
+	if _shield_aura_mesh != null:
+		_shield_aura_mesh.position.y = _ground_off + _sprite_height_m * 0.48
+
+
 func _get_hover_y() -> float:
+	if _stands_on_ground():
+		return _ground_off
 	if enemy_type == EnemyType.SWARM_MITE:
 		return 0.35
 	if enemy_type == EnemyType.SEEKER_BOMB:
 		return 0.42
-	if enemy_type == EnemyType.STRIKER:
-		return 0.44
 	return 0.52
 
 
@@ -588,7 +723,7 @@ func _rebuild_visuals() -> void:
 		_bomb_outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_bomb_outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_bomb_outer_mat.no_depth_test = true
-		_bomb_outer_mat.albedo_color = Color(1.0, 0.24, 0.14, 0.88)
+		_bomb_outer_mat.albedo_color = Color(0.66, 0.20, 0.13, 0.80)
 
 		_bomb_outer_ring = MeshInstance3D.new()
 		var ot := TorusMesh.new()
@@ -607,7 +742,7 @@ func _rebuild_visuals() -> void:
 		_bomb_inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_bomb_inner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_bomb_inner_mat.no_depth_test = true
-		_bomb_inner_mat.albedo_color = Color(1.0, 0.72, 0.22, 0.72)
+		_bomb_inner_mat.albedo_color = Color(0.66, 0.46, 0.18, 0.60)
 
 		_bomb_inner_ring = MeshInstance3D.new()
 		var it := TorusMesh.new()
@@ -625,7 +760,7 @@ func _rebuild_visuals() -> void:
 		_bomb_sphere_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_bomb_sphere_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_bomb_sphere_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_bomb_sphere_mat.albedo_color = Color(1.0, 0.24, 0.14, 0.14)
+		_bomb_sphere_mat.albedo_color = Color(0.62, 0.20, 0.13, 0.06)
 		_bomb_sphere_mesh = MeshInstance3D.new()
 		var b_sph := SphereMesh.new()
 		b_sph.radius = 1.0
@@ -643,7 +778,7 @@ func _rebuild_visuals() -> void:
 		_tether_root.name = "ShieldTethers"
 		_tether_root.top_level = true
 		add_child(_tether_root)
-		for _ti in range(2):
+		for _ti in range(SHIELD_LINKS):
 			var tm := ShaderMaterial.new()
 			tm.shader = SHIELD_AURA_SHADER
 			tm.set_shader_parameter(&"is_beam", 1.0)
@@ -724,9 +859,11 @@ func _pop_all_spawned_mites() -> void:
 
 
 func _reset_internal_state() -> void:
-	_release_all_pylon_shields()
+	if not _stowing:
+		_release_all_pylon_shields()
+		_shielded_by.clear()
+		_links_made = false
 	_pop_all_spawned_mites()
-	_shielded_by.clear()
 	_shield_flash_t = 0.0
 	_compute_deterministic_seed()
 	is_alive = true
@@ -747,7 +884,6 @@ func _reset_internal_state() -> void:
 	_bomb_self_detonated = false
 	_hive_spawn_cd = 1.35 + float(_spawn_order_slot % 3) * 0.35
 	_hive_telegraph_t = 0.0
-	_pylon_scan_cd = 0.05
 	_pylon_ring_cd = 4.2
 	_laser_sweep_hit_cd = 0.0
 	_laser_spark_cd = 0.0
@@ -833,6 +969,8 @@ func trigger_spawn_effect(delay_sec: float = 0.0) -> void:
 	if _spawn_sigil_mat != null:
 		_spawn_sigil_mat.set_shader_parameter(&"progress", 0.0)
 	_update_shield_aura_visibility()
+	if enemy_type == EnemyType.AEGIS_PYLON:
+		_make_shield_links.call_deferred()
 
 
 func activate_arena_spawn(aid: String) -> void:
@@ -850,12 +988,45 @@ func activate_arena_wave(aid: String, target_wave: int) -> void:
 
 
 func reset_enemy() -> void:
+	_ride_seen = false
 	if enemy_type == EnemyType.SWARM_MITE and parent_hive != null:
 		queue_free()
 		return
+	_home_pos = _start_pos
 	global_position = _home_pos
 	velocity = Vector3.ZERO
+	_tow_mode = 0
+	_tow_owner = null
 	_reset_internal_state()
+
+
+func stow() -> void:
+	if not is_alive or not is_spawned or _tow_mode != 0:
+		return
+	var left := hp
+	_stowing = true
+	_reset_internal_state()
+	_stowing = false
+	hp = left
+	global_position = _home_pos
+	velocity = Vector3.ZERO
+
+
+func unstow(delay_sec: float = 0.0) -> void:
+	if not is_alive or is_spawned:
+		return
+	var left := hp
+	trigger_spawn_effect(delay_sec)
+	hp = left
+
+
+func relocate(pos: Vector3, delay_sec: float) -> void:
+	if not is_alive or _tow_mode != 0:
+		return
+	_home_pos = pos
+	stow()
+	global_position = pos
+	unstow(delay_sec)
 
 
 func get_aim_target_pos() -> Vector3:
@@ -868,6 +1039,284 @@ func get_aim_target_pos() -> Vector3:
 
 func get_archetype_color() -> Color:
 	return _base_color
+
+
+func can_be_towed() -> bool:
+	return is_alive and is_spawned and not is_shielded() and enemy_type != EnemyType.AEGIS_PYLON
+
+
+func is_being_towed() -> bool:
+	return _tow_mode == 1
+
+
+func is_being_thrown() -> bool:
+	return _tow_mode == 3 or _tow_mode == 4
+
+
+func begin_tow(tow_player: PlayerController) -> void:
+	_tow_mode = 1
+	_tow_owner = tow_player
+	_tow_vel = tow_player.velocity * tow_player.movement_time_scale
+	_tow_hit_cd.clear()
+	if _laser_root != null:
+		_laser_root.visible = false
+	if _state == AIState.AIMING or _state == AIState.LOCKED:
+		_state = AIState.COOLDOWN
+		_state_timer = 1.0
+
+
+func release_tow(launch_vel: Vector3, hurled: bool, chase: KineticEnemy = null, power: float = 1.0) -> void:
+	_tow_mode = 3 if hurled else 2
+	_was_kicked = false
+	_tow_chase = chase
+	_tow_power = power
+	if hurled:
+		_tow_vel = launch_vel
+	_tow_loose_t = 1.5
+
+
+func whip_round(eye: Vector3, aim: Vector3, side: Vector3) -> void:
+	var spot := eye + aim * 3.0 + side * 1.1 + Vector3(0.0, -0.3, 0.0)
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, spot, 1))
+	if not wall.is_empty():
+		spot = (wall["position"] as Vector3).move_toward(eye, 1.0)
+	global_position += spot - get_aim_target_pos()
+	reset_physics_interpolation()
+
+
+func get_bulk() -> float:
+	return BULKS[enemy_type]
+
+
+func kick_away(throw: Vector3, force: float) -> void:
+	shove(throw, 58.0)
+	if _tow_mode != 4:
+		return
+	_was_kicked = true
+	_tow_power = force
+	var fx := ImpactFx.of(self)
+	fx.hit_enemy(get_aim_target_pos(), throw, 0.35)
+
+
+func shove(push: Vector3, top: float = 34.0) -> void:
+	if not is_alive or not is_spawned or _spawn_delay > 0.0 or enemy_type == EnemyType.AEGIS_PYLON or _tow_mode == 1:
+		return
+	if is_shielded():
+		velocity += Vector3(push.x, 0.0, push.z).limit_length(14.0)
+		return
+	var weight := 1.0
+	if enemy_type == EnemyType.SWARM_HIVE or enemy_type == EnemyType.LASER_MONOLITH:
+		weight = 0.45
+	var flat := Vector3(push.x, 0.0, push.z) * weight
+	_tow_mode = 4
+	_tow_chase = null
+	_tow_power = 1.0
+	_tow_hit_cd.clear()
+	_was_kicked = false
+	_tow_vel = flat.limit_length(top if _stands_on_ground() else top * 0.72) + Vector3(0.0, clampf(push.y, 4.0, 9.0) * weight, 0.0)
+	_tow_loose_t = SHOVE_TIME
+	velocity = Vector3.ZERO
+	if _laser_root != null:
+		_laser_root.visible = false
+	if enemy_type == EnemyType.SEEKER_BOMB:
+		_bomb_fuse_active = false
+		_bomb_stun_timer = 0.9
+	_state = AIState.COOLDOWN
+	_state_timer = 1.1
+
+
+func drag_by(step: Vector3) -> void:
+	if enemy_type == EnemyType.AEGIS_PYLON:
+		return
+	var body := get_aim_target_pos()
+	_break_fragile_between(body, body + step + step.normalized() * 0.8, step.normalized() * 20.0)
+	move_and_collide(step)
+
+
+func _break_fragile_between(from: Vector3, to: Vector3, vel: Vector3) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w != null and w.is_solid() and w.fragile and w.is_crossed(from, to):
+			_player.break_wall_with_body(w, from, vel)
+
+
+func _get_hook_pull(body: Vector3) -> Vector3:
+	var cam := _tow_owner.camera
+	var eye := cam.global_position
+	var side := cam.global_basis.x
+	var back := side.cross(Vector3.UP).normalized()
+	var in_front := (body - eye).dot(back) < 0.6
+	var flank := 1.0 if (body - eye).dot(side) >= 0.0 else -1.0
+	var spot := eye + side * flank * (3.0 if in_front else HOOK_SIDE) + back * (1.4 if in_front else HOOK_BACK) + Vector3(0.0, -0.4, 0.0)
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, spot, 1))
+	if not wall.is_empty():
+		spot = (wall["position"] as Vector3).move_toward(eye, 1.1)
+	var way := spot - body
+	return way.limit_length(5.0) * 10.0 + _tow_owner.velocity * _tow_owner.movement_time_scale * clampf(2.0 - way.length() * 0.1, 0.0, 1.0)
+
+
+func _process_tow(delta: float) -> void:
+	for id in _tow_hit_cd.keys():
+		_tow_hit_cd[id] = float(_tow_hit_cd[id]) - delta
+		if float(_tow_hit_cd[id]) <= 0.0:
+			_tow_hit_cd.erase(id)
+	var body := get_aim_target_pos()
+	if _tow_mode != 1:
+		_tow_vel.y -= (7.0 if _tow_mode == 3 else 20.0) * delta
+	if _tow_mode == 1:
+		if _tow_owner == null or not is_instance_valid(_tow_owner) or _tow_owner.is_dead:
+			release_tow(Vector3.ZERO, false)
+		else:
+			_tow_vel = _tow_vel.lerp(_get_hook_pull(body), 1.0 - exp(-11.0 * delta))
+	else:
+		_tow_loose_t -= delta
+		if _tow_mode == 3 and _tow_chase != null and is_instance_valid(_tow_chase) and _tow_chase.is_alive:
+			var want := (_tow_chase.get_aim_target_pos() - body).normalized()
+			var cur := _tow_vel.normalized()
+			var ang := cur.angle_to(want)
+			if ang > 0.001 and ang < 1.2:
+				_tow_vel = cur.slerp(want, clampf(4.0 * delta / ang, 0.0, 1.0)).normalized() * _tow_vel.length()
+	_tow_vel = _tow_vel.limit_length(85.0)
+
+	var step := _tow_vel * delta
+	if _tow_mode != 1 and _stands_on_ground() and _tow_vel.y <= 0.0:
+		var under := _probe_ground(global_position + step, 0.05)
+		if not under.is_empty() and (under["normal"] as Vector3).y > 0.6:
+			global_position.y = (under["position"] as Vector3).y
+			step.y = 0.0
+			_tow_vel.y = -_tow_vel.y * 0.25 if _tow_vel.y < -7.0 else 0.0
+			var drag := 1.0 - clampf(3.2 * delta, 0.0, 1.0)
+			_tow_vel.x *= drag
+			_tow_vel.z *= drag
+	if step.length_squared() < 0.0000001:
+		step = Vector3(0.0, -0.0001, 0.0)
+	var reach := step + step.normalized() * 0.9
+	if _tow_mode >= 3 and _tow_vel.length() > 8.0:
+		_plough_props(body)
+		if not is_alive:
+			return
+	if _tow_mode >= 3 or _tow_mode == 1 and _tow_vel.length() > 24.0:
+		_smash_walls_on_path(body, body + reach)
+		if not is_alive:
+			return
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(body, body + reach, 1))
+	if not hit.is_empty():
+		var n: Vector3 = hit["normal"]
+		var into := maxf(0.0, -_tow_vel.dot(n))
+		global_position += (hit["position"] as Vector3) + n * 0.95 - body
+		_tow_vel = _tow_vel.slide(n) * 0.82 + n * into * 0.32
+		if _tow_mode >= 3 and into > (6.5 if _was_kicked else 13.0) and (n.y < 0.6 or _tow_mode == 3) and not _tow_hit_cd.has(0):
+			_tow_hit_cd[0] = 0.45
+			_tow_impact(body, into, n)
+			if not is_alive:
+				return
+		if n.y > 0.6 and _tow_mode != 1:
+			_tow_vel.x *= 0.86
+			_tow_vel.z *= 0.86
+	else:
+		global_position += step
+	if _tow_mode >= 3:
+		_check_tow_collisions()
+	if not is_alive:
+		return
+	if _tow_mode != 1 and global_position.y < _home_pos.y - FALL_KILL_DEPTH and _probe_ground(global_position, 6.0).is_empty():
+		drown()
+		return
+	if _tow_mode != 1 and _tow_loose_t <= 0.0 and _has_landed():
+		_tow_mode = 0
+		velocity = Vector3.ZERO
+		_settle_after_tow()
+
+
+func drown() -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.notify_enemy_hit(true, is_minor_enemy())
+	_die(global_position, Vector3.ZERO)
+
+
+func _plough_props(body: Vector3) -> void:
+	var spd := _tow_vel.length()
+	if ImpactFx.of(self).hit_props_around(body, 1.25, 500.0, minf(spd * 0.7, 22.0), _tow_vel / spd) == 0:
+		return
+	var killed := take_damage(20.0 * _tow_power, body, Vector3.ZERO)
+	if _player != null and is_instance_valid(_player):
+		_player.notify_enemy_hit(killed, is_minor_enemy())
+
+
+func _has_landed() -> bool:
+	if not _stands_on_ground():
+		return true
+	if _tow_vel.y > 1.0 or _tow_loose_t > -4.0 and _move_speed <= 0.0 and _tow_vel.length() > 4.0:
+		return false
+	return not _probe_ground(global_position, 0.7).is_empty()
+
+
+func _smash_walls_on_path(from: Vector3, to: Vector3) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w == null or not w.is_solid() or not w.is_swept(from, to):
+			continue
+		if _tow_mode == 4 and not w.is_crossed(from, to):
+			continue
+		if not _player.break_wall_with_body(w, from, _tow_vel):
+			continue
+		_tow_vel *= 0.9
+		_tow_loose_t = maxf(_tow_loose_t, 0.9)
+		if _tow_mode == 3 or _was_kicked:
+			var killed := take_damage((45.0 if _tow_mode == 3 else 30.0) * _tow_power, from, Vector3.ZERO)
+			_player.notify_enemy_hit(killed, is_minor_enemy())
+			if killed:
+				return
+
+
+func _settle_after_tow() -> void:
+	if not _stands_on_ground():
+		return
+	var hit := _probe_ground(global_position, 6.0)
+	if not hit.is_empty():
+		global_position.y = (hit["position"] as Vector3).y
+	_ground_off = 0.0
+	if _move_speed <= 0.0 or absf(global_position.y - _home_pos.y) > 1.5 or Vector2(global_position.x - _home_pos.x, global_position.z - _home_pos.z).length() > patrol_radius + 3.0:
+		_home_pos = global_position
+
+
+func _tow_impact(pos: Vector3, impact_speed: float, normal: Vector3 = Vector3.ZERO) -> void:
+	var out := normal if normal != Vector3.ZERO else -_tow_vel.normalized()
+	ImpactFx.of(self).slam_enemy(pos - out * 0.9, out, impact_speed, get_bulk())
+	KineticAudio.play_world_3d("slam_concrete_01", pos, 2.0 if _was_kicked else 0.5, 0.95, 0.08, 20.0, 140.0, KineticAudio.BUS_WORLD)
+	KineticAudio.play_any_3d("heavy_hit", 3, pos, clampf(impact_speed * 0.12 - 3.0, -2.0, 3.0), 0.9)
+	var killed := take_damage((14.0 + impact_speed * 3.6) * _tow_power * (2.0 if _tow_mode == 3 else 1.0), pos, Vector3.ZERO)
+	if _player == null or not is_instance_valid(_player):
+		return
+	if _was_kicked:
+		_player.notify_kick_slam(killed, is_minor_enemy(), impact_speed)
+	else:
+		_player.notify_enemy_hit(killed, is_minor_enemy())
+
+
+func _check_tow_collisions() -> void:
+	var spd := _tow_vel.length()
+	if spd < 11.0:
+		return
+	var body := get_aim_target_pos()
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or e == self or not e.is_alive or not e.is_spawned or _tow_hit_cd.has(e.get_instance_id()):
+			continue
+		if body.distance_to(e.get_aim_target_pos()) > 2.9:
+			continue
+		_tow_hit_cd[e.get_instance_id()] = 0.6
+		var dmg := (24.0 + spd * 4.0) * (1.5 * _tow_power if _tow_mode == 3 else (0.7 * _tow_power if _was_kicked else 1.0))
+		var killed := e.take_damage(dmg, e.get_aim_target_pos(), _tow_vel * 1.1)
+		if _player != null and is_instance_valid(_player):
+			_player.notify_enemy_hit(killed, e.is_minor_enemy())
+		_tow_impact(body, spd * 0.55)
+		if not is_alive:
+			return
 
 
 func is_bomb_fusing() -> bool:
@@ -901,19 +1350,19 @@ func get_short_danger_name() -> String:
 		EnemyType.SEEKER_BOMB:
 			return "BOMB"
 		EnemyType.SWARM_MITE:
-			return "MITE"
+			return "SPUTNIK"
 		EnemyType.INTERCEPTOR:
-			return "STALKER"
+			return "ROVER"
 		EnemyType.SWARM_HIVE:
-			return "HIVE"
+			return "BOILER"
 		EnemyType.AEGIS_PYLON:
-			return "PYLON"
+			return "TRANSFORMER"
 		EnemyType.HOLLOW_ORB:
-			return "ORB"
+			return "DRONE"
 		EnemyType.CINDER_SKULL:
-			return "SKULL"
+			return "SPEAKER"
 		_:
-			return "WRAITH"
+			return "ROBOT"
 
 
 func get_threat_lock_level() -> float:
@@ -957,7 +1406,7 @@ func _get_eye_pos() -> Vector3:
 	return global_position + Vector3(0.0, 1.72, 0.0)
 
 
-func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.ZERO) -> bool:
+func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.ZERO, heft: float = 1.0) -> bool:
 	if not is_alive or not is_spawned:
 		return false
 	if is_shielded():
@@ -969,6 +1418,18 @@ func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.Z
 
 	hp -= amount
 	_hit_flash = 0.14
+	var frame := Engine.get_physics_frames()
+	if frame - _push_frame > 10:
+		_push_sum = Vector3.ZERO
+	_push_sum += knockback * heft
+	knockback = knockback.limit_length(LIVE_PUSH)
+	_push_frame = frame
+	var fx := ImpactFx.of(self)
+	if fx != null and (frame != _oil_frame or randf() < 0.2):
+		_oil_frame = frame
+		fx.hit_enemy(hit_pos, knockback if knockback.length_squared() > 0.01 else Vector3.UP, clampf(amount / 130.0, 0.08, 1.3))
+	if hp > 0.0 and _player != null and is_instance_valid(_player):
+		_try_dodge(_player.global_position)
 	if knockback.length_squared() > 0.01:
 		if enemy_type == EnemyType.SEEKER_BOMB:
 			velocity += knockback * 1.15
@@ -979,7 +1440,7 @@ func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.Z
 			var kb_y := knockback.y * 0.55 if vertical_range > 0.1 else 0.0
 			velocity += Vector3(knockback.x * 0.92, kb_y, knockback.z * 0.92)
 	if hp <= 0.0:
-		_die(hit_pos, knockback)
+		_die(hit_pos, _push_sum)
 		return true
 	var armor_k := "armor_hit_0%d" % ((randi() % 3) + 1)
 	KineticAudio.play_world_3d(armor_k, hit_pos, -3.5, 0.78 if enemy_type == EnemyType.AEGIS_PYLON else 1.02, 0.10, 18.0, 130.0, KineticAudio.BUS_WORLD)
@@ -993,18 +1454,36 @@ func _die_mite_pop() -> void:
 	_state = AIState.DEAD
 	collision_layer = 0
 	var pop_p := get_aim_target_pos()
+	EnemyScrap.burst(get_parent(), pop_p, Vector3.ZERO, 3, 0.6)
 	if _player != null and is_instance_valid(_player):
 		_player._spawn_fx_spark_burst(pop_p, _base_color, 5, 11.0, 0.08, 0.28, 0.65)
 	KineticAudio.play_world_3d("armor_hit_02", pop_p, -7.0, 1.45, 0.14, 14.0, 95.0, KineticAudio.BUS_WORLD)
 	queue_free()
 
 
-func _die(hit_pos: Vector3, _knockback: Vector3) -> void:
+func get_throw_speed(knock: float) -> float:
+	return CORPSE_TOP_SPEED * (1.0 - exp(-knock / 55.0)) / pow(get_bulk(), 0.75)
+
+
+func _die(hit_pos: Vector3, knockback: Vector3) -> void:
 	if not is_alive:
 		return
 	is_alive = false
 	_state = AIState.DEAD
 	collision_layer = 0
+	if _tow_mode == 3 and _player != null and is_instance_valid(_player):
+		_player.carry_throw_to_wall(get_aim_target_pos(), _tow_vel)
+	if _tow_mode >= 3:
+		_corpse_push = Vector3(_tow_vel.x, 0.0, _tow_vel.z).limit_length(CORPSE_TOP_SPEED) * 0.85
+	else:
+		var flat := Vector3(knockback.x, 0.0, knockback.z)
+		_corpse_push = flat.normalized() * get_throw_speed(flat.length())
+	if enemy_type == EnemyType.AEGIS_PYLON:
+		_corpse_push = Vector3.ZERO
+	_corpse_drip = 0.0
+	_corpse_pooled = false
+	ImpactFx.of(self).burst_enemy(get_aim_target_pos(), _corpse_push, clampf(get_bulk(), 0.4, 1.8))
+	_tow_mode = 0
 
 	if enemy_type == EnemyType.AEGIS_PYLON:
 		_release_all_pylon_shields()
@@ -1012,10 +1491,11 @@ func _die(hit_pos: Vector3, _knockback: Vector3) -> void:
 		_pop_all_spawned_mites()
 
 	_shielded_by.clear()
-	_update_shield_aura_visibility()
+	_hide_live_effects()
 
 	if enemy_type == EnemyType.SWARM_MITE:
 		var pop_p := get_aim_target_pos()
+		EnemyScrap.burst(get_parent(), pop_p, knockback.limit_length(12.0), 3, 0.6)
 		if _player != null and is_instance_valid(_player):
 			_player._spawn_fx_spark_burst(pop_p, _base_color, 6, 12.5, 0.09, 0.30, 0.65)
 		KineticAudio.play_world_3d("armor_hit_03", pop_p, -6.0, 1.38, 0.12, 16.0, 100.0, KineticAudio.BUS_WORLD)
@@ -1031,9 +1511,10 @@ func _die(hit_pos: Vector3, _knockback: Vector3) -> void:
 
 	if enemy_type == EnemyType.SEEKER_BOMB:
 		var blast_pos := get_aim_target_pos()
+		ImpactFx.of(self).blast(blast_pos, 7.0)
+		ImpactFx.of(self).hit_props_around(blast_pos, 6.5, 190.0, 16.0)
 		KineticAudio.play_world_3d("explosion_3d", blast_pos, 2.5, 1.05 if _bomb_self_detonated else 0.92, 0.06, 26.0, 195.0, KineticAudio.BUS_WEAPONS)
 		if _player != null and is_instance_valid(_player):
-			_player._spawn_fx_ring(blast_pos, Vector3.UP, Color(1.0, 0.42, 0.14), 0.38, 8.2)
 			_player._spawn_fx_spark_burst(blast_pos, Color(1.0, 0.56, 0.18), 16, 19.0, 0.14, 0.52, 0.65)
 			if not _bomb_self_detonated:
 				for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
@@ -1049,10 +1530,11 @@ func _die(hit_pos: Vector3, _knockback: Vector3) -> void:
 		var collapse_k := "enemy_collapse_0%d" % ((randi() % 3) + 1)
 		KineticAudio.play_world_3d(collapse_k, global_position + Vector3(0.0, 1.2, 0.0), 0.8 if enemy_type == EnemyType.AEGIS_PYLON else 0.5, 0.78 if enemy_type == EnemyType.AEGIS_PYLON else 0.92, 0.08, 22.0, 160.0, KineticAudio.BUS_WORLD)
 
+	EnemyScrap.burst(get_parent(), get_aim_target_pos(), _corpse_push, 6 if _move_speed > 0.0 else 9, 1.0 if _move_speed > 0.0 else 1.25, self)
 	_death_active = true
 	_death_clock = 0.0
 	_corpse_grounded = false
-	_corpse_vel_y = -2.5
+	_corpse_vel_y = clampf(knockback.y * 0.3 + _corpse_push.length() * 0.24, 0.0, 10.5) if _corpse_push.length() > 6.0 else -2.5
 	var start_drop_y := _get_hover_y()
 	if _visual_root != null:
 		start_drop_y += _visual_root.position.y
@@ -1064,27 +1546,62 @@ func _die(hit_pos: Vector3, _knockback: Vector3) -> void:
 	global_position.y += start_drop_y
 	if _player != null and is_instance_valid(_player):
 		var burst_pos := hit_pos if hit_pos.length_squared() > 0.1 else (global_position + Vector3(0.0, 1.45, 0.0))
-		_player._spawn_fx_ring(burst_pos, Vector3.UP, _base_color, 0.44, 6.8 if enemy_type == EnemyType.AEGIS_PYLON else 6.0)
-		_player._spawn_fx_ring(burst_pos, Vector3.RIGHT, Color(1.0, 0.94, 0.78), 0.30, 4.4)
 		_player._spawn_fx_spark_burst(burst_pos, _base_color, 12, 16.5, 0.13, 0.55, 0.70)
 		_player._spawn_fx_spark_burst(burst_pos, Color(1.0, 0.96, 0.85), 6, 12.0, 0.09, 0.42, 0.50)
-	if _laser_root != null:
-		_laser_root.visible = false
-	if _laser_flare_mesh != null:
-		_laser_flare_mesh.visible = false
-	if _bomb_ring_root != null:
-		_bomb_ring_root.visible = false
-	if _shot_fx_mesh != null:
-		_shot_fx_mesh.visible = false
 	if respawn_on_death_sec > 0.0:
 		_respawn_timer = respawn_on_death_sec
 	if not arena_id.is_empty():
 		get_tree().call_group(&"arena_barriers", &"check_arena_cleared", arena_id)
 
 
+func _push_corpse(delta: float) -> void:
+	var body := global_position + Vector3(0.0, 0.9, 0.0)
+	var step := _corpse_push * delta
+	var reach := body + step + step.normalized() * 0.7
+	_break_fragile_between(body, reach, _corpse_push)
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(body, reach, 1))
+	var spd := _corpse_push.length()
+	var fx := ImpactFx.of(self)
+	if spd > 7.0:
+		fx.hit_props_around(body, 1.1, 300.0, minf(spd * 0.7, 20.0), _corpse_push / spd)
+		_corpse_drip += spd * delta
+		if _corpse_drip > 1.7:
+			_corpse_drip = 0.0
+			fx.throw_oil(body, Vector3(randf_range(-0.2, 0.2), -1.0, randf_range(-0.2, 0.2)), 7.0, randf_range(0.5, 1.2))
+	if hit.is_empty():
+		global_position += step
+	else:
+		var n: Vector3 = hit["normal"]
+		var into := maxf(0.0, -_corpse_push.dot(n))
+		if into > 8.0:
+			fx.slam_enemy(hit["position"], n, into, clampf(get_bulk(), 0.6, 1.8))
+			KineticAudio.play_any_3d("heavy_hit", 3, body, clampf(into * 0.12 - 3.0, -2.0, 3.0), 0.85)
+			if _player != null and is_instance_valid(_player):
+				_player.feel_thud(body, into)
+		else:
+			KineticAudio.play_any_3d("metal_hit", 3, body, -2.0, 0.8)
+		if absf(n.y) < 0.9:
+			var flat_n := Vector3(n.x, 0.0, n.z).normalized()
+			_corpse_push = _corpse_push.slide(flat_n) * 0.45 + flat_n * into * 0.14
+			_corpse_vel_y = minf(_corpse_vel_y, 1.0)
+		else:
+			_corpse_push *= 0.35
+	_corpse_push = _corpse_push.move_toward(Vector3.ZERO, (26.0 if _corpse_grounded else 5.0) * delta)
+
+
 func _update_corpse_gravity(delta: float) -> void:
-	if _corpse_grounded:
-		return
+	if _corpse_push.length() > 1.0:
+		_push_corpse(delta)
+	elif _corpse_grounded:
+		if not _corpse_pooled:
+			_corpse_pooled = true
+			ImpactFx.of(self).pool_oil(global_position + Vector3(0.0, 0.5, 0.0), 2.4 * clampf(get_bulk(), 0.7, 1.7))
+		_corpse_look_cd -= delta
+		if _corpse_look_cd > 0.0:
+			return
+		_corpse_look_cd = 0.25
+		if not _probe_ground(global_position - Vector3(0.0, 0.8, 0.0), 1.2).is_empty():
+			return
 	var prev_y := global_position.y
 	_corpse_vel_y = maxf(_corpse_vel_y - 30.0 * delta, -42.0)
 	var next_y := prev_y + _corpse_vel_y * delta
@@ -1104,11 +1621,10 @@ func _update_corpse_gravity(delta: float) -> void:
 			_corpse_vel_y = 0.0
 			_corpse_grounded = true
 			return
+	_corpse_grounded = false
 	global_position.y = next_y
 	if global_position.y < _home_pos.y - 65.0:
-		_death_active = false
-		if _visual_root != null:
-			_visual_root.visible = false
+		_put_corpse_away()
 
 
 func _physics_process(delta: float) -> void:
@@ -1191,7 +1707,11 @@ func _physics_process(delta: float) -> void:
 			_update_shield_aura_visibility()
 		return
 
+	if not _settled:
+		_settle_on_ground()
+	_update_footing(delta)
 	_hover_t += delta
+	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	if _shield_flash_t > 0.0:
 		_shield_flash_t = maxf(0.0, _shield_flash_t - delta)
 	if _shield_aura_mat != null:
@@ -1203,8 +1723,9 @@ func _physics_process(delta: float) -> void:
 			_visual_root.position.y = sin(_hover_t * 7.5 + _patrol_phase) * 0.16
 		elif enemy_type == EnemyType.SWARM_MITE:
 			_visual_root.position.y = sin(_hover_t * 11.0 + _patrol_phase) * 0.22
-		elif enemy_type == EnemyType.LASER_MONOLITH or enemy_type == EnemyType.AEGIS_PYLON or enemy_type == EnemyType.SWARM_HIVE:
-			_visual_root.position.y = sin(_hover_t * 1.9 + _patrol_phase) * 0.14
+		elif _stands_on_ground():
+			var pace := clampf(Vector2(velocity.x, velocity.z).length() / 6.0, 0.0, 1.0)
+			_visual_root.position.y = absf(sin(_hover_t * 9.0 + _patrol_phase)) * (0.10 if enemy_type == EnemyType.STRIKER else 0.03) * pace
 		else:
 			_visual_root.position.y = sin(_hover_t * 3.1 + _patrol_phase) * 0.18
 
@@ -1212,6 +1733,10 @@ func _physics_process(delta: float) -> void:
 		_hit_flash = maxf(0.0, _hit_flash - delta)
 
 	_update_25d_sprite(delta)
+
+	if _tow_mode != 0:
+		_process_tow(delta)
+		return
 
 	match enemy_type:
 		EnemyType.AEGIS_PYLON:
@@ -1243,18 +1768,14 @@ func _ally_shield_priority(ally: KineticEnemy) -> int:
 			return 50
 		EnemyType.STRIKER:
 			return 35
-		EnemyType.SEEKER_BOMB:
-			return 20
 		_:
-			return 0
+			return 10
 
 
 func _process_aegis_pylon(delta: float) -> void:
 	velocity = Vector3.ZERO
-	_pylon_scan_cd -= delta
-	if _pylon_scan_cd <= 0.0:
-		_pylon_scan_cd = 0.20
-		_refresh_pylon_targets()
+	if not _links_made:
+		_make_shield_links()
 
 	_update_pylon_tethers()
 
@@ -1267,46 +1788,28 @@ func _process_aegis_pylon(delta: float) -> void:
 			_spawn_enemy_orb(global_position + Vector3(0.0, 0.9, 0.0), Vector3.ZERO, _base_color, _shot_damage, 0.52, 2.2, EnemyProjectile.ProjMode.RING, 7.5, "PYLON SHOCKWAVE")
 
 
-func _refresh_pylon_targets() -> void:
-	var kept: Array[KineticEnemy] = []
-	for a in _shielded_allies:
-		if a != null and is_instance_valid(a) and a.is_alive and a.is_spawned:
-			kept.append(a)
-	_shielded_allies = kept
-
-	var candidates: Array[Dictionary] = []
+func _make_shield_links() -> void:
+	if _links_made or not is_alive or not is_inside_tree():
+		return
+	_links_made = true
+	var pool: Array[KineticEnemy] = []
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
-		if e == null or e == self or not e.is_alive or not e.is_spawned:
+		if e == null or e == self or not e.is_alive or not e._can_hold_shield() or e._tow_mode != 0:
 			continue
-		if e.enemy_type == EnemyType.AEGIS_PYLON or e.enemy_type == EnemyType.SWARM_MITE:
-			continue
-		if not arena_id.is_empty():
-			if e.arena_id != arena_id:
-				continue
-		else:
-			if global_position.distance_to(e.global_position) > 95.0:
-				continue
-		var prio := _ally_shield_priority(e)
-		if prio <= 0:
-			continue
-		var already_other := e.is_shielded() and not _shielded_allies.has(e)
-		var score := float(prio) * 100.0 - (4500.0 if already_other else 0.0) - global_position.distance_to(e.global_position)
-		candidates.append({"enemy": e, "score": score})
+		if arena_id.is_empty():
+			if e.is_spawned and global_position.distance_to(e.global_position) < 95.0:
+				pool.append(e)
+		elif e.arena_id == arena_id and e.wave_index == wave_index:
+			pool.append(e)
+	pool.sort_custom(func(a: KineticEnemy, b: KineticEnemy) -> bool: return _shield_score(a) > _shield_score(b))
+	for e in pool.slice(0, SHIELD_LINKS):
+		_shielded_allies.append(e)
+		e.set_shielded_by(self)
 
-	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) > float(b["score"]))
 
-	var desired: Array[KineticEnemy] = []
-	for ci in range(mini(2, candidates.size())):
-		desired.append(candidates[ci]["enemy"] as KineticEnemy)
-
-	for old_a in _shielded_allies:
-		if not desired.has(old_a):
-			old_a.clear_shield_from(self)
-
-	_shielded_allies = desired
-	for new_a in _shielded_allies:
-		new_a.set_shielded_by(self)
+func _shield_score(e: KineticEnemy) -> float:
+	return float(_ally_shield_priority(e)) * 100.0 - (90000.0 if e.is_shielded() else 0.0) - global_position.distance_to(e.global_position)
 
 
 func _update_pylon_tethers() -> void:
@@ -1392,6 +1895,12 @@ func _spawn_mite_wave() -> void:
 
 func _process_laser_monolith(delta: float) -> void:
 	velocity = Vector3.ZERO
+	if waits_for_rocket_ride and not _ride_seen:
+		if _player._ridden_rocket == null:
+			return
+		_ride_seen = true
+		_state = AIState.IDLE
+		_state_timer = ride_grace_sec
 	if _laser_sweep_hit_cd > 0.0:
 		_laser_sweep_hit_cd = maxf(0.0, _laser_sweep_hit_cd - delta)
 	if _laser_spark_cd > 0.0:
@@ -1420,7 +1929,7 @@ func _process_laser_monolith(delta: float) -> void:
 			if _laser_flare_mesh != null:
 				_laser_flare_mesh.visible = false
 			_state_timer -= delta
-			if _state_timer <= 0.0:
+			if _state_timer <= 0.0 and _may_attack():
 				_state = AIState.AIMING
 				_state_timer = 0.0
 				_laser_warn_chirp_done = false
@@ -1484,6 +1993,8 @@ func _update_sweeping_beam_active() -> void:
 		end_pt = hit["position"]
 		if _laser_spark_cd <= 0.0 and _player != null and is_instance_valid(_player):
 			_laser_spark_cd = 0.07
+			ImpactFx.of(self).hit_wall(hit, _aim_dir, 0.45)
+			ImpactFx.of(self).hit_props(origin, end_pt, 26.0, _aim_dir * 10.0, 4)
 			_player._spawn_fx_spark_burst(end_pt, Color(1.0, 0.76, 0.28), 3, 9.0, 0.08, 0.20, 0.85)
 
 	var diff := end_pt - origin
@@ -1540,15 +2051,15 @@ func _process_seeker_bomb(delta: float) -> void:
 			var strobe := 0.5 + 0.5 * sin(_hover_t * (28.0 + fuse_prog * 44.0))
 			if _bomb_outer_ring != null and _bomb_outer_mat != null:
 				_bomb_outer_ring.scale = Vector3(6.8, 0.38 + strobe * 0.24, 6.8)
-				_bomb_outer_mat.albedo_color = Color(1.0, 0.20, 0.14, 0.72 + strobe * 0.26)
+				_bomb_outer_mat.albedo_color = Color(0.66, 0.18, 0.12, 0.62 + strobe * 0.26)
 			if _bomb_inner_ring != null and _bomb_inner_mat != null:
 				var ir := lerpf(0.9, 6.8, fuse_prog)
 				_bomb_inner_ring.scale = Vector3(ir, 0.55, ir)
-				_bomb_inner_mat.albedo_color = Color(1.0, 0.78, 0.22, 0.85).lerp(Color(1.0, 0.18, 0.12, 0.98), fuse_prog)
+				_bomb_inner_mat.albedo_color = Color(0.68, 0.50, 0.18, 0.75).lerp(Color(0.70, 0.18, 0.12, 0.95), fuse_prog)
 			if _bomb_sphere_mesh != null and _bomb_sphere_mat != null:
 				var sr := lerpf(1.2, 6.8, fuse_prog)
 				_bomb_sphere_mesh.scale = Vector3.ONE * sr
-				_bomb_sphere_mat.albedo_color = Color(1.0, 0.26, 0.14, 0.08 + 0.14 * fuse_prog + 0.06 * strobe)
+				_bomb_sphere_mat.albedo_color = Color(0.62, 0.20, 0.13, 0.03 + 0.07 * fuse_prog + 0.03 * strobe)
 		if _bomb_beep_cd <= 0.0:
 			_bomb_beep_cd = lerpf(0.20, 0.08, fuse_prog)
 			KineticAudio.play_world_3d("enemy_charge", get_aim_target_pos(), 0.5, lerpf(1.65, 2.25, fuse_prog), 0.03, 24.0, 150.0, KineticAudio.BUS_WORLD)
@@ -1600,7 +2111,7 @@ func _detonate_seeker_bomb() -> void:
 				bq.hit_back_faces = true
 				blocked = not space.intersect_ray(bq).is_empty()
 			if not blocked:
-				_player.take_damage(_shot_damage, blast_pos, 12.0, "SEEKER BLAST")
+				_player.take_damage(_shot_damage, blast_pos, 12.0, "BOMB BLAST")
 	_die(blast_pos, Vector3.ZERO)
 
 
@@ -1617,7 +2128,7 @@ func _process_swarm_mite(delta: float) -> void:
 	move_and_slide()
 
 	if dist <= 1.75:
-		_player.take_damage(_shot_damage, get_aim_target_pos(), 3.2, "SWARM MITE")
+		_player.take_damage(_shot_damage, get_aim_target_pos(), 3.2, "SPUTNIK")
 		_die_mite_pop()
 
 
@@ -1630,8 +2141,8 @@ func _process_skirmisher(delta: float) -> void:
 			_laser_root.visible = false
 		return
 
-	var proj_ref_spd := 36.0 if enemy_type == EnemyType.INTERCEPTOR else 25.0
-	var lead_t := clampf(dist / proj_ref_spd, 0.0, 0.36)
+	var proj_ref_spd := 36.0 if enemy_type == EnemyType.INTERCEPTOR else 25.0 * _get_shot_pace()
+	var lead_t := clampf(dist / proj_ref_spd, 0.0, 0.36 + 0.4 * threat)
 	var true_p_vel := _player.velocity * _player.movement_time_scale
 	var predicted_p := _player.global_position + Vector3(0.0, 1.02, 0.0) + true_p_vel * lead_t
 	var to_player_lead := predicted_p - _get_eye_pos()
@@ -1724,7 +2235,7 @@ func _process_interceptor_dash(delta: float) -> void:
 
 	if not _interceptor_hit_this_dash and global_position.distance_to(_player.global_position) <= 2.45:
 		_interceptor_hit_this_dash = true
-		_player.take_damage(_shot_damage, global_position, 9.5, "STALKER DASH")
+		_player.take_damage(_shot_damage, global_position, 9.5, "ROVER CHARGE")
 
 	if _interceptor_dash_timer <= 0.0 or is_on_wall():
 		velocity = velocity * 0.25
@@ -1742,7 +2253,36 @@ func _sample_deterministic_orbit_pos(t: float) -> Vector3:
 	return _home_pos + Vector3(sx, sy, sz)
 
 
+func _get_shot_pace() -> float:
+	return 1.0 + 0.4 * threat
+
+
+func _try_dodge(from: Vector3) -> void:
+	if threat < DODGE_THREAT or _dodge_cd > 0.0 or _state == AIState.LOCKED or _move_speed < 1.0 or enemy_type in [EnemyType.INTERCEPTOR, EnemyType.SEEKER_BOMB, EnemyType.SWARM_MITE]:
+		return
+	var side := (from - global_position).cross(Vector3.UP).normalized()
+	if randf() < 0.5:
+		side = -side
+	for way: Vector3 in [side, -side]:
+		var goal := global_position + way * 4.6
+		var q := PhysicsRayQueryParameters3D.create(get_aim_target_pos(), goal + Vector3(0.0, 1.2, 0.0), 1)
+		if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			continue
+		if _stands_on_ground() and _probe_ground(goal + Vector3(0.0, 1.0, 0.0), 3.0).is_empty():
+			continue
+		_dodge_dir = way
+		_dodge_t = DODGE_SEC
+		_dodge_cd = DODGE_WAIT
+		KineticAudio.play_world_3d("mech_latch_02", global_position, -7.0, 1.3, 0.08, 14.0, 70.0, KineticAudio.BUS_WORLD)
+		return
+
+
 func _steer_deterministic_patrol(delta: float, speed_scale: float) -> void:
+	if _dodge_t > 0.0:
+		_dodge_t -= delta
+		velocity = _dodge_dir * DODGE_SPEED
+		move_and_slide()
+		return
 	if patrol_radius <= 1.5 and vertical_range <= 0.5:
 		velocity = velocity.move_toward(Vector3.ZERO, 20.0 * delta)
 		move_and_slide()
@@ -1770,10 +2310,33 @@ func _get_coordinated_cooldown() -> float:
 				active_shooters += 1
 	var stagger := float(_spawn_order_slot % 3) * 0.18
 	var pressure_scale := 0.85 if active_shooters == 0 else (1.05 if active_shooters <= 2 else 1.26)
-	return clampf(_cooldown_duration * pressure_scale + stagger, 0.65, 1.65)
+	return clampf(_cooldown_duration * pressure_scale + stagger, 0.65 - 0.2 * threat, 1.65)
+
+
+func _may_attack() -> bool:
+	if needs_sight and not _sees_player():
+		return false
+	if shooter_limit <= 0 or arena_id.is_empty():
+		return true
+	var busy := 0
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var peer := n as KineticEnemy
+		if peer != null and peer != self and peer.is_alive and peer.is_spawned and peer.arena_id == arena_id and (peer._state == AIState.AIMING or peer._state == AIState.LOCKED):
+			busy += 1
+	return busy < shooter_limit
+
+
+func _sees_player() -> bool:
+	var q := PhysicsRayQueryParameters3D.create(_get_eye_pos(), _player.global_position + Vector3(0.0, 1.0, 0.0), 1)
+	q.collide_with_areas = false
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 func _begin_aiming(initial_dir: Vector3) -> void:
+	if not _may_attack():
+		_state = AIState.REPOSITION
+		_state_timer = 0.28
+		return
 	_state = AIState.AIMING
 	_state_timer = 0.0
 	_aim_dir = initial_dir.normalized()
@@ -1855,7 +2418,7 @@ func _spawn_enemy_orb(origin: Vector3, vel: Vector3, col: Color, dmg: float, orb
 				return
 	var orb := EnemyProjectile.new()
 	parent_node.add_child(orb)
-	orb.setup(origin, vel, col, dmg, orb_scale, _player, max_life, p_mode, knock, src_label)
+	orb.setup(origin, vel * _get_shot_pace(), col, dmg, orb_scale, _player, max_life, p_mode, knock, src_label)
 
 
 func _fire_skirmisher_wave(step_idx: int) -> void:
@@ -1870,7 +2433,7 @@ func _fire_skirmisher_wave(step_idx: int) -> void:
 		var fan := [-0.30, -0.15, 0.0, 0.15, 0.30]
 		for ang_off: float in fan:
 			var d := (fwd + right * ang_off).normalized()
-			_spawn_enemy_orb(origin + d * 1.1, d * 18.5, _base_color, _shot_damage, 0.88, 5.5, EnemyProjectile.ProjMode.ORB, 3.5, "HOLLOW ORB")
+			_spawn_enemy_orb(origin + d * 1.1, d * 18.5, _base_color, _shot_damage, 0.88, 5.5, EnemyProjectile.ProjMode.ORB, 3.5, "DRONE SHOT")
 		return
 
 	if enemy_type == EnemyType.CINDER_SKULL:
@@ -1880,14 +2443,14 @@ func _fire_skirmisher_wave(step_idx: int) -> void:
 			offsets = [Vector2(-0.13, 0.11), Vector2(0.13, 0.11), Vector2(-0.13, -0.11), Vector2(0.13, -0.11)]
 		for off: Vector2 in offsets:
 			var d := (fwd + right * off.x + up_v * off.y).normalized()
-			_spawn_enemy_orb(origin + d * 1.0, d * 19.5, _base_color, _shot_damage, 0.80, 5.2, EnemyProjectile.ProjMode.ORB, 3.0, "CINDER BOLT")
+			_spawn_enemy_orb(origin + d * 1.0, d * 19.5, _base_color, _shot_damage, 0.80, 5.2, EnemyProjectile.ProjMode.ORB, 3.0, "LOUDSPEAKER SHOT")
 		return
 
 	KineticAudio.play_world_3d("enemy_shot_burst", origin, -1.5, 1.02 + float(step_idx) * 0.06, 0.06, 20.0, 150.0, KineticAudio.BUS_WEAPONS)
 	if step_idx == 1:
-		_spawn_enemy_orb(origin + fwd * 1.1, fwd * 25.0, _base_color, _shot_damage, 1.05, 5.5, EnemyProjectile.ProjMode.BLADE, 6.2, "WRAITH BLADE")
+		_spawn_enemy_orb(origin + fwd * 1.1, fwd * 25.0, _base_color, _shot_damage, 1.05, 5.5, EnemyProjectile.ProjMode.BLADE, 6.2, "RIFLE VOLLEY")
 	else:
 		var spread := [-0.09, 0.0, 0.09]
 		for s: float in spread:
 			var d := (fwd + right * s).normalized()
-			_spawn_enemy_orb(origin + d * 1.1, d * 26.5, _base_color, _shot_damage * 0.85, 0.95, 5.5, EnemyProjectile.ProjMode.ORB, 5.0, "WRAITH BOLT")
+			_spawn_enemy_orb(origin + d * 1.1, d * 26.5, _base_color, _shot_damage * 0.85, 0.95, 5.5, EnemyProjectile.ProjMode.ORB, 5.0, "RIFLE SHOT")

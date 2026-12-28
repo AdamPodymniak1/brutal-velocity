@@ -13,7 +13,7 @@ extends Path3D
 		grab_radius = value
 		if is_inside_tree():
 			rebuild_rail()
-@export var rail_color: Color = Color(0.24, 0.46, 0.48):
+@export var rail_color: Color = Color(0.66, 0.51, 0.20):
 	set(value):
 		rail_color = value
 		if is_inside_tree():
@@ -33,6 +33,8 @@ extends Path3D
 @export var lock_endpoints: bool = false
 @export var pinned_start_world: Vector3 = Vector3.ZERO
 @export var pinned_end_world: Vector3 = Vector3.ZERO
+@export var glow_energy: float = 0.05
+@export var remembered_speed: float = 0.0
 
 var _visual_root: Node3D
 var _trigger_area: Area3D
@@ -380,7 +382,7 @@ func _make_pipe_material() -> StandardMaterial3D:
 	m.metallic = 0.44
 	m.emission_enabled = true
 	m.emission = rail_color
-	m.emission_energy_multiplier = 0.14
+	m.emission_energy_multiplier = glow_energy
 	return m
 
 

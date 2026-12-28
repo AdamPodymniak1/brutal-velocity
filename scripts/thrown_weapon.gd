@@ -64,6 +64,12 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if not _has_hit_enemy and linear_velocity.length() > 7.0:
+		if ImpactFx.of(self).hit_props(global_position, global_position + linear_velocity * delta * 1.5, 75.0, linear_velocity.limit_length(11.0), 1) > 0:
+			linear_velocity *= 0.55
+		var ahead := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position, global_position + linear_velocity * delta * 1.5, 1))
+		if not ahead.is_empty() and ahead["collider"] is BreakableWall:
+			_has_hit_enemy = true
+			(ahead["collider"] as BreakableWall).take_hit(90.0, ahead["position"], linear_velocity.normalized())
 		for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 			var e := n as KineticEnemy
 			if e == null or not e.is_alive or not e.is_spawned:

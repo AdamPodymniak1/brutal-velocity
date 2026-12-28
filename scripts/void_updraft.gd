@@ -9,8 +9,10 @@ extends Area3D
 		if is_inside_tree():
 			_rebuild_visuals()
 @export var return_target: Vector3 = Vector3.ZERO
+@export var return_spots: PackedVector3Array = PackedVector3Array()
 @export var launch_up_speed: float = 42.0
 @export var hp_cost: float = 25.0
+@export var sheet_strength: float = 1.0
 
 var _cooldown_s: float = 0.0
 var _pulse_t: float = 0.0
@@ -34,7 +36,7 @@ func _rebuild_visuals() -> void:
 	_plane_mat = StandardMaterial3D.new()
 	_plane_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_plane_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_plane_mat.albedo_color = Color(0.76, 0.78, 0.80, 0.10)
+	_plane_mat.albedo_color = Color(0.76, 0.78, 0.80, 0.10 * sheet_strength)
 	_plane_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var plane := MeshInstance3D.new()
@@ -48,7 +50,7 @@ func _rebuild_visuals() -> void:
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(0.80, 0.82, 0.84, 0.20)
+	ring_mat.albedo_color = Color(0.80, 0.82, 0.84, 0.20 * sheet_strength)
 	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	for r_rad: float in [24.0, 48.0, 72.0]:
@@ -78,7 +80,7 @@ func _process(delta: float) -> void:
 		_cooldown_s = maxf(0.0, _cooldown_s - delta)
 	_pulse_t += delta
 	if _plane_mat != null:
-		_plane_mat.albedo_color.a = 0.11 + 0.05 * sin(_pulse_t * 3.2)
+		_plane_mat.albedo_color.a = (0.11 + 0.05 * sin(_pulse_t * 3.2)) * sheet_strength
 
 
 func _on_body_entered(body: Node3D) -> void:
@@ -86,4 +88,11 @@ func _on_body_entered(body: Node3D) -> void:
 		return
 	if body is PlayerController:
 		_cooldown_s = 0.55
-		body.apply_void_updraft(return_target, launch_up_speed, hp_cost)
+		if return_spots.is_empty():
+			body.apply_void_updraft(return_target, launch_up_speed, hp_cost)
+			return
+		var spot := return_spots[0]
+		for s in return_spots:
+			if Vector2(s.x - body.global_position.x, s.z - body.global_position.z).length() < Vector2(spot.x - body.global_position.x, spot.z - body.global_position.z).length():
+				spot = s
+		body.apply_void_updraft(spot, launch_up_speed, hp_cost, true)

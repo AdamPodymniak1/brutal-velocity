@@ -4,8 +4,11 @@ extends Node
 const SETTINGS_PATH := "user://settings.cfg"
 const RECORDS_PATH := "user://records.cfg"
 const GHOST_PATH_FMT := "user://ghost_course_%d.bin"
-const TUTORIAL_STORY_ID := 90001
-const TUTORIAL_SPEEDRUN_ID := 90002
+const STORY_LEVELS: Dictionary = {
+	"tutorial": {"story_id": 90001, "speedrun_id": 90002, "beaten_key": "tutorial_beaten"},
+	"level2": {"story_id": 90003, "speedrun_id": 90004, "beaten_key": "level2_beaten"},
+	"level3": {"story_id": 90005, "speedrun_id": 90006, "beaten_key": "level3_beaten"},
+}
 const CUSTOM_LEVELS_PATH := "res://levels/custom_levels.json"
 
 const UPGRADES_PATH := "user://brutal_velocity_unlocks.cfg"
@@ -30,37 +33,26 @@ const MAP_LIST: Array[Dictionary] = [
 		"upgrades": [],
 	},
 	{
-		"id": "course1",
-		"course_id": 1,
-		"name": "COURSE 1",
-		"location_title": "COURSE 1",
-		"sector_tag": "",
+		"id": "level2",
+		"course_id": -2,
+		"name": "LEVEL 1",
+		"location_title": "SANATORIUM",
+		"sector_tag": "2136 KM FROM THE MINISTRY",
 		"subtitle": "",
-		"scene": "res://scenes/maps/course_1.tscn",
-		"is_course": true,
-		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
+		"scene": "res://scenes/maps/level_2.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP],
 	},
 	{
-		"id": "course2",
-		"course_id": 2,
-		"name": "COURSE 2",
-		"location_title": "COURSE 2",
-		"sector_tag": "",
+		"id": "level3",
+		"course_id": -3,
+		"name": "LEVEL 2",
+		"location_title": "YOUNG CATERPILLAR",
+		"sector_tag": "2135 KM FROM THE MINISTRY",
 		"subtitle": "",
-		"scene": "res://scenes/maps/course_2.tscn",
-		"is_course": true,
-		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
-	},
-	{
-		"id": "course3",
-		"course_id": 3,
-		"name": "COURSE 3",
-		"location_title": "COURSE 3",
-		"sector_tag": "",
-		"subtitle": "",
-		"scene": "res://scenes/maps/course_3.tscn",
-		"is_course": true,
-		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
+		"scene": "res://scenes/maps/level_3.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP],
 	},
 	{
 		"id": "sandbox",
@@ -97,6 +89,7 @@ const REBIND_ACTIONS: Array[Dictionary] = [
 	{"action": "throw_weapon", "label": "THROW WEAPON"},
 	{"action": "melee_kick", "label": "WALL / MELEE KICK"},
 	{"action": "perk_next", "label": "NEXT PERK"},
+	{"action": "interact", "label": "PRESS BUTTON"},
 	{"action": "restart", "label": "RESPAWN CHECKPOINT"},
 	{"action": "toggle_hud", "label": "TOGGLE HUD"},
 	{"action": "toggle_audio", "label": "MUTE AUDIO"},
@@ -135,9 +128,10 @@ var speed_fx_scale: float = 1.0
 
 var ghost_enabled: bool = false
 var speedrun_mode: bool = false
+var music_tip_seen: bool = false
 var limit_upgrades: bool = true
 var owned_upgrades: Dictionary = {}
-var tutorial_beaten: bool = false
+var beaten_levels: Dictionary = {}
 var current_map_id: String = "sandbox"
 var best_times: Dictionary = {1: -1.0, 2: -1.0, 3: -1.0}
 var custom_maps: Array[Dictionary] = []
@@ -162,7 +156,9 @@ var _loading_layer: CanvasLayer
 var _loading_label: Label
 var _loading_bar: ProgressBar
 var _loading_scene_path: String = ""
-var _loading_progress: Array = []
+var _loading_queue: PackedStringArray = []
+var _loading_done: int = 0
+var _loading_kept: Array[Resource] = []
 
 var _pso_prewarmed: bool = false
 var _pso_rig: Node3D = null
@@ -263,17 +259,16 @@ func _setup_loading_overlay() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_loading_layer.add_child(center)
 
-	var vbox := VBoxContainer.new()
-	vbox.custom_minimum_size = Vector2(360.0, 0.0)
-	vbox.add_theme_constant_override(&"separation", 12)
-	center.add_child(vbox)
+	var card := RationCard.make(RationCard.GREEN, "0021370", 18.0)
+	center.add_child(card)
 
-	_loading_label = Label.new()
-	_loading_label.text = "LOADING..."
+	var vbox := VBoxContainer.new()
+	vbox.custom_minimum_size = Vector2(420.0, 0.0)
+	vbox.add_theme_constant_override(&"separation", 14)
+	card.add_child(vbox)
+
+	_loading_label = RationCard.make_text("LOADING...", 16)
 	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loading_label.add_theme_font_override(&"font", get_pixel_font(true))
-	_loading_label.add_theme_font_size_override(&"font_size", 18)
-	_loading_label.add_theme_color_override(&"font_color", Color(0.90, 0.91, 0.88, 1.0))
 	vbox.add_child(_loading_label)
 
 	_loading_bar = ProgressBar.new()
@@ -281,17 +276,9 @@ func _setup_loading_overlay() -> void:
 	_loading_bar.max_value = 100.0
 	_loading_bar.value = 0.0
 	_loading_bar.show_percentage = false
-	_loading_bar.custom_minimum_size = Vector2(360.0, 14.0)
-	var bg_sb := StyleBoxFlat.new()
-	bg_sb.bg_color = Color(0.10, 0.11, 0.12, 1.0)
-	bg_sb.border_color = Color(0.56, 0.58, 0.56, 0.8)
-	bg_sb.set_border_width_all(2)
-	bg_sb.anti_aliasing = false
-	var fill_sb := StyleBoxFlat.new()
-	fill_sb.bg_color = Color(0.84, 0.64, 0.28, 1.0)
-	fill_sb.anti_aliasing = false
-	_loading_bar.add_theme_stylebox_override(&"background", bg_sb)
-	_loading_bar.add_theme_stylebox_override(&"fill", fill_sb)
+	_loading_bar.custom_minimum_size = Vector2(420.0, 18.0)
+	_loading_bar.add_theme_stylebox_override(&"background", CouponStyle.make(Color(1.0, 0.98, 0.90, 0.35), RationCard.INK, Vector2.ZERO))
+	_loading_bar.add_theme_stylebox_override(&"fill", CouponStyle.make(RationCard.RED, RationCard.RED.darkened(0.35), Vector2.ZERO, 0.0, true))
 	vbox.add_child(_loading_bar)
 
 
@@ -354,11 +341,10 @@ func _start_pso_prewarm(cam: Camera3D) -> void:
 	plat_mi.mesh = box
 	plat_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var plat_mat := StandardMaterial3D.new()
-	plat_mat.albedo_color = Color(0.24, 0.42, 0.56, 0.92)
-	plat_mat.emission_enabled = true
-	plat_mat.emission = Color(0.36, 0.80, 1.0)
-	plat_mat.roughness = 0.42
-	plat_mat.metallic = 0.25
+	plat_mat.albedo_color = Color(0.78, 0.77, 0.73, 1.0)
+	plat_mat.albedo_texture = load("res://assets/textures/megastructure/concrete_floor_worn_001_diff.jpg") as Texture2D
+	plat_mat.uv1_triplanar = true
+	plat_mat.roughness = 0.92
 	plat_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	plat_mi.material_override = plat_mat
 	rig.add_child(plat_mi)
@@ -436,23 +422,7 @@ func _on_viewport_size_changed() -> void:
 func _process(delta: float) -> void:
 	var tree := get_tree()
 	if not _loading_scene_path.is_empty():
-		var status := ResourceLoader.load_threaded_get_status(_loading_scene_path, _loading_progress)
-		if _loading_bar != null and not _loading_progress.is_empty():
-			_loading_bar.value = clampf(float(_loading_progress[0]) * 100.0, 4.0, 99.0)
-		if status == ResourceLoader.THREAD_LOAD_LOADED:
-			var packed := ResourceLoader.load_threaded_get(_loading_scene_path) as PackedScene
-			_loading_scene_path = ""
-			if _loading_layer != null:
-				_loading_layer.visible = false
-			if packed != null and tree != null:
-				tree.change_scene_to_packed(packed)
-		elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-			var fallback_p := _loading_scene_path
-			_loading_scene_path = ""
-			if _loading_layer != null:
-				_loading_layer.visible = false
-			if tree != null:
-				tree.change_scene_to_file(fallback_p)
+		_step_loading(tree)
 
 	if _pso_rig != null:
 		_pso_frames_left -= 1
@@ -770,7 +740,7 @@ func get_all_maps() -> Array[Dictionary]:
 
 
 func get_all_course_ids() -> Array[int]:
-	var out: Array[int] = [1, 2, 3]
+	var out: Array[int] = []
 	for cm in custom_maps:
 		var cid := int(cm.get("course_id", 0))
 		if cid >= 1 and not out.has(cid):
@@ -780,43 +750,80 @@ func get_all_course_ids() -> Array[int]:
 
 func get_all_record_ids() -> Array[int]:
 	var out := get_all_course_ids()
-	out.append(TUTORIAL_STORY_ID)
-	out.append(TUTORIAL_SPEEDRUN_ID)
+	for map_id: String in STORY_LEVELS:
+		out.append(get_story_record_id(map_id))
+		out.append(get_speedrun_record_id(map_id))
 	return out
 
 
-func is_tutorial_speedrun() -> bool:
-	return speedrun_mode and tutorial_beaten
+func is_story_level(map_id: String) -> bool:
+	return STORY_LEVELS.has(map_id)
 
 
-func start_tutorial_speedrun() -> void:
+func get_story_record_id(map_id: String) -> int:
+	return int(STORY_LEVELS[map_id]["story_id"])
+
+
+func get_speedrun_record_id(map_id: String) -> int:
+	return int(STORY_LEVELS[map_id]["speedrun_id"])
+
+
+func is_speedrun_record(record_id: int) -> bool:
+	for map_id: String in STORY_LEVELS:
+		if get_speedrun_record_id(map_id) == record_id:
+			return true
+	return false
+
+
+func is_level_beaten(map_id: String) -> bool:
+	return bool(beaten_levels.get(map_id, false))
+
+
+func is_any_level_beaten() -> bool:
+	for map_id: String in STORY_LEVELS:
+		if is_level_beaten(map_id):
+			return true
+	return false
+
+
+func is_story_speedrun(map_id: String) -> bool:
+	return speedrun_mode and is_level_beaten(map_id)
+
+
+func start_story_speedrun(map_id: String) -> void:
 	speedrun_mode = true
 	save_settings()
-	load_map("tutorial")
+	load_map(map_id)
+
+
+func get_next_story_level(map_id: String) -> String:
+	var ids: Array = STORY_LEVELS.keys()
+	var i := ids.find(map_id) + 1
+	return String(ids[i]) if i > 0 and i < ids.size() else ""
 
 
 func load_next_map(map_id: String) -> void:
-	for i in range(MAP_LIST.size() - 1):
-		if String(MAP_LIST[i]["id"]) == map_id:
-			load_map(String(MAP_LIST[i + 1]["id"]))
-			return
+	var next_id := get_next_story_level(map_id)
+	if not next_id.is_empty():
+		load_map(next_id)
 
 
-func mark_tutorial_beaten() -> bool:
-	if tutorial_beaten:
+func mark_level_beaten(map_id: String) -> bool:
+	if is_level_beaten(map_id):
 		return false
-	tutorial_beaten = true
+	beaten_levels[map_id] = true
 	save_records()
 	records_changed.emit()
 	return true
 
 
-func has_tutorial_record() -> bool:
-	return get_best_time(TUTORIAL_SPEEDRUN_ID) >= 0.0 or has_ghost_run(TUTORIAL_SPEEDRUN_ID)
+func has_story_record(map_id: String) -> bool:
+	var record_id := get_speedrun_record_id(map_id)
+	return get_best_time(record_id) >= 0.0 or has_ghost_run(record_id)
 
 
-func clear_tutorial_records() -> void:
-	for cid: int in [TUTORIAL_STORY_ID, TUTORIAL_SPEEDRUN_ID]:
+func clear_story_records(map_id: String) -> void:
+	for cid: int in [get_story_record_id(map_id), get_speedrun_record_id(map_id)]:
 		best_times[cid] = -1.0
 		_delete_ghost_file(cid)
 	save_records()
@@ -875,6 +882,9 @@ func get_map_info(map_id: String) -> Dictionary:
 
 
 func get_map_info_by_course_id(course_id: int) -> Dictionary:
+	for map_id: String in STORY_LEVELS:
+		if course_id == get_story_record_id(map_id) or course_id == get_speedrun_record_id(map_id):
+			return get_map_info(map_id)
 	for m in get_all_maps():
 		if int(m["course_id"]) == course_id:
 			return m
@@ -896,14 +906,32 @@ func load_map(map_id: String) -> void:
 		_loading_bar.value = 5.0
 	if _loading_layer != null:
 		_loading_layer.visible = true
-	_loading_progress = []
-	var err := ResourceLoader.load_threaded_request(scene_path, "PackedScene", true)
-	if err == OK:
-		_loading_scene_path = scene_path
-	else:
-		if _loading_layer != null:
-			_loading_layer.visible = false
-		get_tree().change_scene_to_file(scene_path)
+	_loading_queue = ResourceLoader.get_dependencies(scene_path)
+	_loading_done = 0
+	_loading_kept.clear()
+	_loading_scene_path = scene_path
+
+
+func _step_loading(tree: SceneTree) -> void:
+	var until := Time.get_ticks_msec() + 24
+	while _loading_done < _loading_queue.size() and Time.get_ticks_msec() < until:
+		var dep := _loading_queue[_loading_done].get_slice("::", _loading_queue[_loading_done].get_slice_count("::") - 1)
+		_loading_done += 1
+		if ResourceLoader.exists(dep):
+			_loading_kept.append(ResourceLoader.load(dep))
+	if _loading_bar != null:
+		_loading_bar.value = clampf(100.0 * float(_loading_done) / maxf(float(_loading_queue.size()), 1.0), 4.0, 99.0)
+	if _loading_done < _loading_queue.size():
+		return
+	var scene_path := _loading_scene_path
+	_loading_scene_path = ""
+	_loading_queue = []
+	var packed := ResourceLoader.load(scene_path) as PackedScene
+	if _loading_layer != null:
+		_loading_layer.visible = false
+	if packed != null and tree != null:
+		tree.change_scene_to_packed(packed)
+	_loading_kept.clear()
 
 
 func restart_current_map() -> void:
@@ -1111,6 +1139,7 @@ func save_settings() -> void:
 	cfg.set_value("display", "speed_fx_scale", speed_fx_scale)
 
 	cfg.set_value("gameplay", "speedrun_mode", speedrun_mode)
+	cfg.set_value("gameplay", "music_tip_seen", music_tip_seen)
 	cfg.set_value("gameplay", "limit_upgrades", limit_upgrades)
 
 	cfg.set_value("controls", "mouse_sensitivity", mouse_sensitivity)
@@ -1153,6 +1182,7 @@ func load_settings() -> void:
 	speed_fx_scale = clampf(float(cfg.get_value("display", "speed_fx_scale", 1.0)), 0.0, 1.0)
 
 	speedrun_mode = bool(cfg.get_value("gameplay", "speedrun_mode", false))
+	music_tip_seen = bool(cfg.get_value("gameplay", "music_tip_seen", false))
 	limit_upgrades = bool(cfg.get_value("gameplay", "limit_upgrades", true))
 
 	mouse_sensitivity = clampf(float(cfg.get_value("controls", "mouse_sensitivity", 0.0022)), 0.0004, 0.008)
@@ -1173,20 +1203,22 @@ func load_settings() -> void:
 
 func load_records() -> void:
 	best_times = {}
-	tutorial_beaten = false
+	beaten_levels = {}
 	for cid in get_all_record_ids():
 		best_times[cid] = -1.0
 	var cfg := ConfigFile.new()
 	if cfg.load(RECORDS_PATH) != OK:
 		return
-	tutorial_beaten = bool(cfg.get_value("progress", "tutorial_beaten", false))
+	for map_id: String in STORY_LEVELS:
+		beaten_levels[map_id] = bool(cfg.get_value("progress", String(STORY_LEVELS[map_id]["beaten_key"]), false))
 	for cid in get_all_record_ids():
 		best_times[cid] = float(cfg.get_value("best_times", "course_%d" % cid, -1.0))
 
 
 func save_records() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("progress", "tutorial_beaten", tutorial_beaten)
+	for map_id: String in STORY_LEVELS:
+		cfg.set_value("progress", String(STORY_LEVELS[map_id]["beaten_key"]), is_level_beaten(map_id))
 	for cid in get_all_record_ids():
 		cfg.set_value("best_times", "course_%d" % cid, float(best_times.get(cid, -1.0)))
 	cfg.save(RECORDS_PATH)
@@ -1251,7 +1283,7 @@ func clear_course_record(course_id: int) -> void:
 	best_times[course_id] = -1.0
 	_delete_ghost_file(course_id)
 	save_records()
-	if not has_any_course_record() and not has_tutorial_record():
+	if not has_any_course_record() and not STORY_LEVELS.keys().any(has_story_record):
 		ghost_enabled = false
 	records_changed.emit()
 
@@ -1289,40 +1321,6 @@ func make_pixel_panel_style(bg: Color = Color(0.055, 0.062, 0.068, 0.94), border
 	return sb
 
 
-func style_pixel_button(btn: Button, font_size: int = 16, accent: Color = Color(0.84, 0.64, 0.28, 1.0)) -> void:
-	btn.add_theme_font_override(&"font", get_pixel_font(true))
-	btn.add_theme_font_size_override(&"font_size", font_size)
-	btn.add_theme_color_override(&"font_color", Color(0.88, 0.89, 0.86, 0.96))
-	btn.add_theme_color_override(&"font_hover_color", Color(0.06, 0.07, 0.07, 1.0))
-	btn.add_theme_color_override(&"font_pressed_color", Color(0.06, 0.07, 0.07, 1.0))
-	btn.add_theme_color_override(&"font_focus_color", accent)
-	btn.add_theme_color_override(&"font_disabled_color", Color(0.42, 0.44, 0.44, 0.65))
-
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.08, 0.09, 0.095, 0.92)
-	normal.border_color = Color(0.46, 0.48, 0.47, 0.75)
-	normal.set_border_width_all(2)
-	normal.border_width_left = 4
-	normal.content_margin_left = 14
-	normal.content_margin_right = 14
-	normal.content_margin_top = 8
-	normal.content_margin_bottom = 8
-	normal.anti_aliasing = false
-
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = accent
-	hover.border_color = Color(0.95, 0.94, 0.90, 1.0)
-
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = accent.darkened(0.18)
-	pressed.border_color = Color(0.95, 0.94, 0.90, 1.0)
-
-	var focus := normal.duplicate() as StyleBoxFlat
-	focus.border_color = accent
-
-	btn.add_theme_stylebox_override(&"normal", normal)
-	btn.add_theme_stylebox_override(&"hover", hover)
-	btn.add_theme_stylebox_override(&"pressed", pressed)
-	btn.add_theme_stylebox_override(&"focus", focus)
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+func style_pixel_button(btn: Button, font_size: int = 16, accent: Color = RationCard.INK) -> void:
+	RationCard.style_button(btn, font_size, accent)
 	btn.pressed.connect(func() -> void: play_ui_click(randf_range(0.96, 1.04)))

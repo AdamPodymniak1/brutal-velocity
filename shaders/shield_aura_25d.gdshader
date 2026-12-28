@@ -29,9 +29,9 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 cyan_col = vec3(0.24, 0.88, 1.0);
-	vec3 gold_col = vec3(0.96, 0.84, 0.42);
-	vec3 white_col = vec3(0.98, 0.99, 1.0);
+	vec3 cyan_col = vec3(0.27, 0.27, 0.22);
+	vec3 gold_col = vec3(0.46, 0.30, 0.12);
+	vec3 white_col = vec3(0.60, 0.54, 0.40);
 
 	if (is_beam > 0.5) {
 		float u_cells = clamp(floor(beam_len * 4.5), 14.0, 220.0);
@@ -45,13 +45,13 @@ void fragment() {
 		vec3 col = cyan_col;
 		if (dc < 0.38) {
 			alpha_v = 0.96;
-			col = mix(cyan_col, white_col, chev * 0.78 + flash_amt * 0.5);
+			col = mix(vec3(0.16, 0.14, 0.12), white_col, chev * 0.85 + flash_amt * 0.5);
 		} else if (dc < 0.72) {
-			alpha_v = 0.76 + chev * 0.22;
+			alpha_v = 0.30 + chev * 0.40;
 			col = mix(cyan_col, gold_col, chev * 0.65);
 		} else if (dc < 0.94) {
-			alpha_v = 0.72;
-			col = vec3(0.05, 0.14, 0.20);
+			alpha_v = 0.10;
+			col = vec3(0.09, 0.08, 0.07);
 		}
 		if (alpha_v <= bayer4(ivec2(cell))) {
 			discard;
@@ -71,13 +71,13 @@ void fragment() {
 		float ring_outer = step(0.76, hex_r) * step(hex_r, 0.96);
 		float ring_inner = step(0.58, hex_r) * step(hex_r, 0.66);
 		float scan = step(0.5, fract(cell.y * 0.33 - TIME * 3.0));
-		float alpha_v = 0.12 + scan * 0.08 + flash_amt * 0.55;
+		float alpha_v = 0.04 + scan * 0.05 + flash_amt * 0.55;
 		vec3 col = cyan_col;
 		if (ring_outer > 0.5) {
-			alpha_v = 0.92;
+			alpha_v = 0.80;
 			col = mix(cyan_col, gold_col, 0.32 + 0.32 * sin(TIME * 7.0 + ang * 3.0));
 		} else if (ring_inner > 0.5) {
-			alpha_v = 0.52 + flash_amt * 0.38;
+			alpha_v = 0.30 + flash_amt * 0.38;
 			col = cyan_col;
 		}
 		col = mix(col, white_col, clamp(flash_amt * 0.85, 0.0, 0.90));

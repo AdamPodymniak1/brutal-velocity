@@ -10,8 +10,8 @@ extends Area3D
 			_rebuild_visuals()
 
 const COLORS := {
-	"double_jump": Color(0.24, 0.94, 1.0),
-	"grapple": Color(0.24, 1.0, 0.65),
+	"double_jump": Color(0.76, 0.58, 0.24),
+	"grapple": Color(0.36, 0.52, 0.52),
 }
 const TITLES := {
 	"double_jump": "DOUBLE JUMP",
@@ -63,24 +63,19 @@ func _rebuild_visuals() -> void:
 		child.queue_free()
 	var col: Color = COLORS[upgrade_id]
 
-	var base_mat := StandardMaterial3D.new()
-	base_mat.albedo_color = Color(0.20, 0.21, 0.23)
-	base_mat.roughness = 0.88
-	var glow_mat := StandardMaterial3D.new()
-	glow_mat.albedo_color = col
-	glow_mat.emission_enabled = true
-	glow_mat.emission = col
-	glow_mat.emission_energy_multiplier = 1.2
+	var base_mat := load("res://materials/rust_steel.tres") as Material
+	var paint := PerkPickup._paint_material(col)
+	var crate := PerkPickup._crate_material()
 
 	_add_box(self, Vector3(2.6, 0.5, 2.6), Vector3(0.0, 0.25, 0.0), base_mat)
-	_add_box(self, Vector3(2.2, 0.1, 2.2), Vector3(0.0, 0.55, 0.0), glow_mat)
+	_add_box(self, Vector3(2.2, 0.1, 2.2), Vector3(0.0, 0.55, 0.0), paint)
 
 	_core = Node3D.new()
 	_core.position.y = 1.7
 	add_child(_core)
-	_add_box(_core, Vector3(0.75, 0.75, 0.75), Vector3.ZERO, glow_mat).rotation_degrees = Vector3(45.0, 0.0, 35.0)
-	for sx: float in [-0.95, 0.95]:
-		_add_box(_core, Vector3(0.14, 1.5, 0.5), Vector3(sx, 0.0, 0.0), base_mat)
+	_add_box(_core, Vector3(1.15, 0.80, 0.80), Vector3.ZERO, crate)
+	for bx: float in [-0.36, 0.36]:
+		_add_box(_core, Vector3(0.12, 0.86, 0.86), Vector3(bx, 0.0, 0.0), paint)
 
 	var label := Label3D.new()
 	label.text = TITLES[upgrade_id] + "\nPERMANENT UPGRADE"

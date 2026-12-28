@@ -4,12 +4,13 @@ extends Control
 
 signal back_pressed
 
-const COL_BONE := Color(0.88, 0.89, 0.86, 0.96)
-const COL_MUTED := Color(0.58, 0.60, 0.59, 0.88)
-const COL_AMBER := Color(0.84, 0.64, 0.28, 1.0)
-const COL_SLATE := Color(0.42, 0.66, 0.66, 1.0)
-const COL_RUST := Color(0.80, 0.28, 0.24, 1.0)
+const COL_BONE := RationCard.INK
+const COL_MUTED := RationCard.FADED
+const COL_AMBER := RationCard.RED
+const COL_SLATE := RationCard.BLUE
+const COL_RUST := RationCard.RED
 
+var _card: RationCard
 var _tab_audio_btn: Button
 var _tab_display_btn: Button
 var _tab_controls_btn: Button
@@ -48,6 +49,7 @@ func _on_visibility_changed() -> void:
 	if visible:
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_sync_from_settings()
+		_card.deal()
 
 
 func is_capturing_key() -> bool:
@@ -70,14 +72,14 @@ func _build_ui() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(720.0, 520.0)
-	panel.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.055, 0.062, 0.068, 0.96), Color(0.56, 0.58, 0.56, 0.82), 20))
-	center.add_child(panel)
+	_card = RationCard.make(RationCard.BLUE, "0008841", 20.0)
+	_card.custom_minimum_size = Vector2(780.0, 570.0)
+	_card.add_note("nie ruszać!  " + RationCard.OWNER_SIGN, Vector2(0.44, 0.135), 24)
+	center.add_child(_card)
 
 	var root_v := VBoxContainer.new()
 	root_v.add_theme_constant_override(&"separation", 14)
-	panel.add_child(root_v)
+	_card.add_child(root_v)
 
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override(&"separation", 12)
@@ -87,7 +89,7 @@ func _build_ui() -> void:
 	title.text = "SETTINGS"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	title.add_theme_font_size_override(&"font_size", 24)
+	title.add_theme_font_size_override(&"font_size", 32)
 	title.add_theme_color_override(&"font_color", COL_BONE)
 	hdr.add_child(title)
 
@@ -99,7 +101,7 @@ func _build_ui() -> void:
 
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0.0, 2.0)
-	rule.color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.72)
+	rule.color = COL_BONE
 	root_v.add_child(rule)
 
 	var tab_row := HBoxContainer.new()
@@ -178,7 +180,7 @@ func _build_audio_tab(parent: Control) -> void:
 		slider.step = 0.05
 		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_style_pixel_slider(slider)
+		RationCard.style_slider(slider)
 		slider.value_changed.connect(_on_volume_changed.bind(key))
 		row.add_child(slider)
 
@@ -259,7 +261,7 @@ func _build_display_tab(parent: Control) -> void:
 	_sens_slider.step = 0.0001
 	_sens_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sens_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_style_pixel_slider(_sens_slider)
+	RationCard.style_slider(_sens_slider)
 	_sens_slider.value_changed.connect(_on_sens_changed)
 	sens_row.add_child(_sens_slider)
 
@@ -350,7 +352,7 @@ func _build_display_tab(parent: Control) -> void:
 	_speed_fx_slider.step = 0.1
 	_speed_fx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_speed_fx_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_style_pixel_slider(_speed_fx_slider)
+	RationCard.style_slider(_speed_fx_slider)
 	_speed_fx_slider.value_changed.connect(_on_speed_fx_changed)
 	sfx_row.add_child(_speed_fx_slider)
 
@@ -379,6 +381,7 @@ func _build_controls_tab(parent: Control) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	RationCard.style_scroll(scroll)
 	_controls_box.add_child(scroll)
 
 	var list_v := VBoxContainer.new()
@@ -419,26 +422,6 @@ func _build_controls_tab(parent: Control) -> void:
 	foot.add_child(reset_btn)
 
 
-func _style_pixel_slider(slider: HSlider) -> void:
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.14, 0.16, 0.17, 0.95)
-	track.border_color = Color(0.45, 0.48, 0.47, 0.72)
-	track.set_border_width_all(2)
-	track.content_margin_top = 5
-	track.content_margin_bottom = 5
-	track.anti_aliasing = false
-
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = COL_AMBER
-	fill.content_margin_top = 5
-	fill.content_margin_bottom = 5
-	fill.anti_aliasing = false
-
-	slider.add_theme_stylebox_override(&"slider", track)
-	slider.add_theme_stylebox_override(&"grabber_area", fill)
-	slider.add_theme_stylebox_override(&"grabber_area_highlight", fill)
-
-
 func _select_tab(idx: int) -> void:
 	cancel_capture()
 	_active_tab = idx
@@ -448,10 +431,10 @@ func _select_tab(idx: int) -> void:
 	var btns: Array[Button] = [_tab_audio_btn, _tab_display_btn, _tab_controls_btn]
 	for i in range(btns.size()):
 		var b := btns[i]
-		if i == idx:
-			b.modulate = Color(1.0, 0.96, 0.85, 1.0)
-		else:
-			b.modulate = Color(0.68, 0.70, 0.70, 0.88)
+		var on := i == idx
+		b.add_theme_color_override(&"font_color", RationCard.PAPER if on else RationCard.INK)
+		b.add_theme_color_override(&"font_focus_color", RationCard.PAPER if on else RationCard.INK)
+		b.add_theme_stylebox_override(&"normal", CouponStyle.make(RationCard.BLUE if on else Color(1.0, 0.98, 0.90, 0.34), RationCard.INK, Vector2(14.0, 8.0), 0.0, on))
 
 
 func _sync_from_settings() -> void:

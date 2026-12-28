@@ -3,6 +3,9 @@ class_name GrappleAnchor
 extends StaticBody3D
 
 
+const IDLE_GLOW := 1.35
+const LAMP_TINT := Color(1.0, 0.86, 0.52)
+
 @export var assist_cone_deg: float = 16.5
 @export var assist_max_range: float = 42.0
 @export var anchor_scale: float = 1.0:
@@ -10,12 +13,12 @@ extends StaticBody3D
 		anchor_scale = value
 		if is_inside_tree():
 			_build_anchor_geometry()
-@export var idle_color: Color = Color(0.84, 0.86, 0.86):
+@export var idle_color: Color = Color(1.0, 0.80, 0.36):
 	set(value):
 		idle_color = value
 		if is_inside_tree():
 			_build_anchor_geometry()
-@export var locked_color: Color = Color(0.92, 0.82, 0.56)
+@export var locked_color: Color = Color(1.0, 0.97, 0.84)
 
 var _visual_root: Node3D
 var _core_mesh: MeshInstance3D
@@ -52,15 +55,18 @@ func _build_anchor_geometry() -> void:
 	add_child(_visual_root)
 
 	_frame_mat = StandardMaterial3D.new()
-	_frame_mat.albedo_color = Color(0.24, 0.25, 0.27)
-	_frame_mat.metallic = 0.22
+	_frame_mat.albedo_color = Color(0.93, 0.90, 0.80)
+	_frame_mat.emission_enabled = true
+	_frame_mat.emission = Color(0.93, 0.88, 0.74)
+	_frame_mat.emission_energy_multiplier = 0.28
+	_frame_mat.metallic = 0.05
 	_frame_mat.roughness = 0.82
 
 	_core_mat = StandardMaterial3D.new()
 	_core_mat.albedo_color = idle_color
 	_core_mat.emission_enabled = true
 	_core_mat.emission = idle_color
-	_core_mat.emission_energy_multiplier = 0.95
+	_core_mat.emission_energy_multiplier = IDLE_GLOW
 	_core_mat.roughness = 0.68
 
 	_core_mesh = MeshInstance3D.new()
@@ -71,12 +77,26 @@ func _build_anchor_geometry() -> void:
 	_core_mesh.rotation_degrees = Vector3(45.0, 45.0, 0.0)
 	_visual_root.add_child(_core_mesh)
 
-	_ring_a = _make_frame_ring(1.85 * anchor_scale, 0.20 * anchor_scale)
+	_ring_a = _make_frame_ring(1.95 * anchor_scale, 0.24 * anchor_scale)
 	_visual_root.add_child(_ring_a)
 
-	_ring_b = _make_frame_ring(1.85 * anchor_scale, 0.20 * anchor_scale)
+	_ring_b = _make_frame_ring(1.95 * anchor_scale, 0.24 * anchor_scale)
 	_ring_b.rotation_degrees = Vector3(0.0, 90.0, 45.0)
 	_visual_root.add_child(_ring_b)
+	_add_lamp()
+
+
+func _add_lamp() -> void:
+	_visual_root.add_child(WorkLamp.make_halo(LAMP_TINT, 3.4 * anchor_scale))
+	var lamp := OmniLight3D.new()
+	lamp.light_color = LAMP_TINT
+	lamp.light_energy = 2.6
+	lamp.omni_range = 11.0 * anchor_scale
+	lamp.shadow_enabled = false
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 90.0
+	lamp.distance_fade_length = 30.0
+	_visual_root.add_child(lamp)
 
 
 func _make_frame_ring(span: float, thick: float) -> MeshInstance3D:
@@ -112,7 +132,7 @@ func _process(delta: float) -> void:
 		return
 
 	_target_blend = lerpf(_target_blend, 1.0 if _is_targeted else 0.0, clampf(16.0 * delta, 0.0, 1.0))
-	_spin_t += delta * lerpf(0.65, 2.4, _target_blend)
+	_spin_t += delta * lerpf(0.0, 1.2, _target_blend)
 
 	if _core_mesh != null:
 		_core_mesh.rotation = Vector3(deg_to_rad(45.0), _spin_t, deg_to_rad(45.0) * 0.5)
@@ -128,4 +148,4 @@ func _process(delta: float) -> void:
 		var col := idle_color.lerp(locked_color, _target_blend)
 		_core_mat.albedo_color = col
 		_core_mat.emission = col
-		_core_mat.emission_energy_multiplier = lerpf(1.8, 3.8, _target_blend)
+		_core_mat.emission_energy_multiplier = lerpf(IDLE_GLOW, 2.2, _target_blend)

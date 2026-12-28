@@ -21,6 +21,41 @@ signal player_damaged(amount: float, from_pos: Vector3)
 signal player_died(cause_source: String, final_damage: float)
 signal arena_cleared(gate_pos: Vector3)
 
+const ENCORE_GUN_POWER := 1.5
+const REVOLVER_PUSH := 5.0
+const WALL_GAIN_SLOW := 5.0
+const WALL_GAIN_FAST := 0.8
+const WALL_GAIN_SPEEDS := Vector2(12.0, 31.0)
+const WALL_JUMP_REACH := 1.35
+const WALL_JUMP_UP := 8.8
+const WALL_JUMP_OUT := 0.65
+const LIVE_WALL_PACE := 31.0
+const LIVE_WALL_LEAN := 0.62
+const LIVE_WALL_PULL := 9.0
+const LIVE_WALL_HOLD := 2.6
+const LIVE_WALL_CLIMB := 34.0
+const BARGE_SPEED := 13.5
+const PROP_BARGE_SPEED := 17.0
+const ARENA_RUN_SPEED := 14.6
+const ARENA_ACCEL := 1.4
+const ARENA_HOP_GAIN := 1.8
+const ARENA_HOP_SPEEDS := Vector2(14.0, 32.0)
+const BARGE_KEEP := 0.94
+const KICK_HEAL := 14.0
+const KICK_THROW := 21.0
+const KICK_THROW_GAIN := 0.95
+const FALL_CAUSE := "THE FALL"
+const GUN_TAIL := 56.0
+const LEG_TAIL := 40.0
+const CAPE_TAIL := 30.0
+const KILL_HEAL := 22.0
+
+enum PickupPlace {
+	QUEUE,
+	SECTION_START,
+	SECTION_NEXT,
+}
+
 enum MoveState {
 	IDLE,
 	HEAVY_ACCEL,
@@ -43,13 +78,13 @@ enum GrappleMode {
 
 enum PerkType {
 	PULL_GRAPPLE,
-	SIDE_DASH,
+	GLIDE,
 	GREAT_STOMP,
-	ACCELERATION,
 	REPULSION_BLAST,
-	VELOCITY_CONVERTER,
+	WRECKING_BALL,
+	BLINK_ORB,
 	SPATIAL_ECHO,
-	KINETIC_RICOCHET,
+	ENCORE,
 	CONCRETE_CONJURE,
 }
 
@@ -68,7 +103,6 @@ enum PerkType {
 @export var flow_threshold: float = 8.8
 @export var overdrive_threshold: float = 18.0
 @export var max_hard_speed: float = 42.0
-@export var perk_max_speed: float = 60.0
 @export var heavy_start_accel: float = 18.0
 @export var flow_ground_accel: float = 34.0
 @export var heavy_ramp_duration: float = 0.32
@@ -133,8 +167,6 @@ enum PerkType {
 @export var wallrun_gravity_end: float = 9.5
 @export var wall_kick_up: float = 9.2
 @export var wall_kick_out: float = 8.4
-@export var wall_kick_forward_bonus: float = 1.85
-@export var wall_kick_soft_cap: float = 28.0
 @export var wall_regrab_cooldown: float = 0.16
 
 @export_group("Start Room")
@@ -215,9 +247,6 @@ var peak_speed: float = 0.0
 var speed_history: PackedFloat32Array = PackedFloat32Array()
 
 var sandbox_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0))
-var course_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(-260.0, 0.02, -112.0))
-var course_2_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(260.0, 0.02, -112.0))
-var course_3_spawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(780.0, 0.02, -112.0))
 var active_respawn: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, 0.0))
 var quick_test_active: bool = false
 var quick_test_start_speed: float = 0.0
@@ -240,6 +269,10 @@ var _ghost_sample_accum: float = 0.0
 
 var perks: Array[Dictionary] = []
 var active_perk_index: int = 0
+var _pad_batch: int = 0
+var _boost_pending: float = 0.0
+var _saved_loadout: Array = []
+var _saved_loadout_index: int = 0
 var console_open: bool = false
 var cassette_open: bool = false
 var intro_locked: bool = false
@@ -251,12 +284,38 @@ var god_mode: bool = false
 var noclip_mode: bool = false
 var _saved_collision_layer: int = 2
 var _saved_collision_mask: int = 1
-var dash_slowmo_active: bool = false
-var dash_slowmo_ratio: float = 0.0
 var great_stomp_active: bool = false
-var speed_cap_override: float = 42.0
-var ricochet_timer: float = 0.0
-var ricochet_duration: float = 3.5
+const RAIL_END_MARGIN := 1.6
+const WRECKING_WALL_SEC := 0.6
+const PULL_SPEED := 34.0
+const RIDE_START := 36.0
+const RIDE_REACH := 5.0
+const RIDE_LAUNCH := 17.0
+const RIDE_SETTLE := 0.2
+const ROUND_WALL := 0.25
+const RIDE_TOP := 42.0
+const RIDE_SLOWEST := 33.0
+const RIDE_CLEAN := 4.6
+const RIDE_SCRUB := 5.2
+const FLOW_HOLD := 32.0
+const FLOW_REST := 1.6
+const FLOW_BLEED := 2.6
+const FLOW_WINDOW := 0.065
+const FLOW_GAIN := Vector2(2.4, 1.1)
+const RIDE_TURN := 2.5
+const RIDE_LIFE := 24.0
+const ROCKET_AFTER_RIDE_SEC := 0.5
+var fall_limit_y: float = -185.0
+var _gain_wall_normal: Vector3 = Vector3.ZERO
+var _arena_pace: float = 0.0
+var _updraft_clear_y: float = INF
+var _updraft_target: Vector3 = Vector3.ZERO
+var moves: PerkMoves
+
+var wrecking_timer: float = 0.0
+var wrecking_duration: float = 4.0
+
+
 var echo_target_pos: Vector3 = Vector3.ZERO
 var echo_ready: bool = false
 
@@ -288,15 +347,30 @@ var reload_step_threshold: float = 64.0
 var gun_lock_enemy: KineticEnemy = null
 var gun_lock_pos: Vector3 = Vector3.ZERO
 
-var _dash_slowmo_start_ms: int = 0
-var _dash_slowmo_duration_ms: int = 2600
-var _dash_entry_fwd: Vector3 = Vector3.FORWARD
-var _dash_yaw_remaining: float = 0.0
-var _dash_turn_speed: float = 0.0
-var _dash_input_lock_timer: float = 0.0
-var _ricochet_wall_suppress_timer: float = 0.0
+
 var _great_stomp_stored_speed: float = 0.0
+
+
+var _wrecking_min_speed: float = 16.0
+var _wrecking_hits: Dictionary = {}
+var _wrecking_warn_cd: float = 0.0
+var _towed_enemy: KineticEnemy = null
+var _tow_time_left: float = 0.0
+var _tow_line: MeshInstance3D = null
+var _saw_blade: WeaponProjectile = null
+var _ridden_rocket: WeaponProjectile = null
+var _ride_speed: float = 0.0
+var flow_run: bool = false
+var _flow_t: float = 0.0
+var _flow_chain: int = 0
+var _ride_gap: Vector3 = Vector3.ZERO
+var _ride_time: float = 0.0
+var _ride_cooldown: float = 0.0
+var _cylinder_phase: float = 0.0
+var _weapon_25d_glow: Sprite2D
 var _pull_grapple_speed: float = 0.0
+var pull_stuck: bool = false
+var quiet_hints: bool = false
 var _pull_grapple_min_hold: float = 0.14
 var _mouse_capture_cooldown: float = 0.0
 var _weapon_fire_cd: float = 0.0
@@ -330,6 +404,13 @@ var _wpn_sway_x: float = 0.0
 var _wpn_sway_y: float = 0.0
 var _wpn_throw_anim: float = 0.0
 var _kick_anim_t: float = 0.0
+var _legs_sprite: Sprite2D = null
+var _kick_leg_tex: Array[Texture2D] = []
+var _slide_leg_tex: Array[Texture2D] = []
+var _slide_leg_in: float = 0.0
+var _cape_sprite: Sprite2D = null
+var _cape_tex: Array[Texture2D] = []
+var _cape_in: float = 0.0
 var _kick_cd: float = 0.0
 var _kick_hitbox_timer: float = 0.0
 var _kick_hit_done: bool = false
@@ -365,6 +446,8 @@ var _slide_boost_cd: float = 0.0
 var _slide_dir: Vector3 = Vector3.FORWARD
 
 var _is_wallrunning: bool = false
+var _wall_run_speed: float = 0.0
+var _wall_curve: float = 0.0
 var _wall_normal: Vector3 = Vector3.ZERO
 var _wall_run_dir: Vector3 = Vector3.FORWARD
 var _wall_timer: float = 0.0
@@ -437,6 +520,7 @@ var _hitstop_end_ms: int = 0
 var _hitstop_scale: float = 1.0
 var _clear_slowmo_start_ms: int = 0
 var _clear_slowmo_dur_ms: int = 0
+var _clear_slowmo_from: float = 0.36
 var _fx_particles: Array[Dictionary] = []
 var _grind_sparks_fx: GPUParticles3D
 var _grind_sparks_pm: ParticleProcessMaterial
@@ -450,12 +534,12 @@ var _soft_particle_tex: Texture2D
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	moves = PerkMoves.new(self)
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.35
 	up_direction = Vector3.UP
 	_current_eye_height = stand_eye_height
 	_current_col_height = stand_collider_height
-	speed_cap_override = max_hard_speed
 	active_respawn = global_transform
 	sandbox_spawn = global_transform
 	for i in range(60):
@@ -552,6 +636,7 @@ func _exit_tree() -> void:
 		if pn != null and is_instance_valid(pn):
 			pn.queue_free()
 	_fx_particles.clear()
+	moves.dispose()
 	_clear_conjured_slabs()
 	_clear_fx_rings()
 	_clear_tracers()
@@ -629,24 +714,24 @@ func _setup_weapon_rig() -> void:
 
 	_weapon_model_paths = {
 		PerkType.PULL_GRAPPLE: "res://assets/sprites/pickups/0_smg.png",
-		PerkType.SIDE_DASH: "res://assets/sprites/pickups/1_sniper.png",
+		PerkType.GLIDE: "res://assets/sprites/pickups/1_revolver.png",
 		PerkType.GREAT_STOMP: "res://assets/sprites/pickups/2_shotgun.png",
-		PerkType.ACCELERATION: "res://assets/sprites/pickups/3_rocket.png",
-		PerkType.REPULSION_BLAST: "res://assets/sprites/pickups/4_doublebarrel.png",
-		PerkType.VELOCITY_CONVERTER: "res://assets/sprites/pickups/5_gravorb.png",
+		PerkType.REPULSION_BLAST: "res://assets/sprites/pickups/3_rocket.png",
+		PerkType.WRECKING_BALL: "res://assets/sprites/pickups/4_towcable.png",
+		PerkType.BLINK_ORB: "res://assets/sprites/pickups/5_gravorb.png",
 		PerkType.SPATIAL_ECHO: "res://assets/sprites/pickups/6_needler.png",
-		PerkType.KINETIC_RICOCHET: "res://assets/sprites/pickups/7_orbital.png",
+		PerkType.ENCORE: "res://assets/sprites/pickups/7_saw.png",
 		PerkType.CONCRETE_CONJURE: "res://assets/sprites/pickups/8_railgun.png",
 	}
 	_weapon_model_scales = {
 		PerkType.PULL_GRAPPLE: 1.0,
-		PerkType.SIDE_DASH: 1.0,
+		PerkType.GLIDE: 1.0,
 		PerkType.GREAT_STOMP: 1.0,
-		PerkType.ACCELERATION: 1.0,
 		PerkType.REPULSION_BLAST: 1.0,
-		PerkType.VELOCITY_CONVERTER: 1.0,
+		PerkType.WRECKING_BALL: 1.0,
+		PerkType.BLINK_ORB: 1.0,
 		PerkType.SPATIAL_ECHO: 1.0,
-		PerkType.KINETIC_RICOCHET: 1.0,
+		PerkType.ENCORE: 1.0,
 		PerkType.CONCRETE_CONJURE: 1.0,
 	}
 
@@ -659,12 +744,40 @@ func _setup_weapon_rig() -> void:
 	_weapon_25d_layer.layer = 1
 	add_child(_weapon_25d_layer)
 
+	for i in range(4):
+		_kick_leg_tex.append(Sprite25DAtlas.load_tex("res://assets/sprites/legs/kick_%d.png" % i))
+	for i in range(2):
+		_slide_leg_tex.append(Sprite25DAtlas.load_tex("res://assets/sprites/legs/slide_%d.png" % i))
+	for i in range(2):
+		_cape_tex.append(Sprite25DAtlas.load_tex("res://assets/sprites/legs/glide_%d.png" % i))
+	_cape_sprite = Sprite2D.new()
+	_cape_sprite.name = "CapeSprite25D"
+	_cape_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_cape_sprite.offset = Vector2(0.0, -CAPE_TAIL * 0.5)
+	_cape_sprite.visible = false
+	_weapon_25d_layer.add_child(_cape_sprite)
+	_legs_sprite = Sprite2D.new()
+	_legs_sprite.name = "LegsSprite25D"
+	_legs_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_legs_sprite.offset = Vector2(0.0, LEG_TAIL * 0.5)
+	_legs_sprite.visible = false
+	_weapon_25d_layer.add_child(_legs_sprite)
+
 	_weapon_25d_sprite = Sprite2D.new()
 	_weapon_25d_sprite.name = "WeaponSprite25D"
 	_weapon_25d_sprite.centered = true
+	_weapon_25d_sprite.offset = Vector2(0.0, GUN_TAIL * 0.5)
 	_weapon_25d_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_weapon_25d_sprite.visible = false
 	_weapon_25d_layer.add_child(_weapon_25d_sprite)
+
+	_weapon_25d_glow = Sprite2D.new()
+	_weapon_25d_glow.name = "WeaponGlow25D"
+	_weapon_25d_glow.centered = true
+	_weapon_25d_glow.offset = _weapon_25d_sprite.offset
+	_weapon_25d_glow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_weapon_25d_glow.visible = false
+	_weapon_25d_sprite.add_child(_weapon_25d_glow)
 
 	_weapon_25d_flash = Sprite2D.new()
 	_weapon_25d_flash.name = "WeaponFlash25D"
@@ -742,39 +855,15 @@ func _setup_grapple_visuals() -> void:
 	_grapple_root.add_child(_grapple_anchor)
 
 
+func _grounded_tone(col: Color, amount: float) -> Color:
+	var cold := clampf((col.b - col.r) * 2.0, 0.0, 1.0)
+	return col.lerp(Color(0.70, 0.65, 0.55, col.a), clampf(amount + cold * 0.35, 0.0, 0.95))
+
+
 func _spawn_fx_spark_burst(world_pos: Vector3, col: Color, count: int, speed_base: float, size_v: float = 0.09, life_dur: float = 0.34, grav_scale: float = 1.0) -> void:
-	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
-	if parent_node == null:
-		return
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = col
-	var bm := BoxMesh.new()
-	bm.size = Vector3(size_v, size_v, size_v * 2.2)
-	for i in range(count):
-		if _fx_particles.size() >= 120:
-			var old: Dictionary = _fx_particles.pop_front()
-			var old_n := old["node"] as Node3D
-			if is_instance_valid(old_n):
-				old_n.queue_free()
-		var mi := MeshInstance3D.new()
-		mi.mesh = bm
-		mi.material_override = mat
-		mi.top_level = true
-		parent_node.add_child(mi)
-		mi.global_position = world_pos
-		var rdir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.35, 1.15), randf_range(-1.0, 1.0)).normalized()
-		var vel := rdir * randf_range(speed_base * 0.55, speed_base * 1.25)
-		_fx_particles.append({
-			"node": mi,
-			"mat": mat,
-			"vel": vel,
-			"spin": Vector3(randf_range(-14.0, 14.0), randf_range(-14.0, 14.0), randf_range(-14.0, 14.0)),
-			"t": 0.0,
-			"dur": life_dur * randf_range(0.75, 1.25),
-			"grav": 22.0 * grav_scale,
-		})
+	var fx := ImpactFx.of(self)
+	if fx != null:
+		fx.sparks(world_pos, count, speed_base, _grounded_tone(col, 0.12), size_v * 0.75, life_dur)
 
 
 func _spawn_shell_casing(col: Color) -> void:
@@ -1053,54 +1142,9 @@ func _update_kinetic_particles() -> void:
 
 
 func _spawn_dust_burst(pos: Vector3, normal: Vector3, count: int = 10, power: float = 1.0) -> void:
-	var parent_n := get_parent()
-	if parent_n == null:
-		return
-	var n_dir := normal.normalized() if normal.length_squared() > 0.01 else Vector3.UP
-	var tan_a := n_dir.cross(Vector3.RIGHT if absf(n_dir.dot(Vector3.RIGHT)) < 0.85 else Vector3.FORWARD).normalized()
-	var tan_b := n_dir.cross(tan_a).normalized()
-	var soft_tex := _make_soft_particle_tex()
-
-	var dust_mat := StandardMaterial3D.new()
-	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	dust_mat.albedo_color = Color(0.64, 0.65, 0.64, 0.46)
-	dust_mat.albedo_texture = soft_tex
-	dust_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-
-	var chip_mat := StandardMaterial3D.new()
-	chip_mat.albedo_color = Color(0.32, 0.33, 0.34)
-	chip_mat.roughness = 0.92
-
-	for i in range(count):
-		var ang := (float(i) / float(maxi(count, 1))) * TAU + randf_range(-0.35, 0.35)
-		var rad_dir := (tan_a * cos(ang) + tan_b * sin(ang)).normalized()
-		var is_chip := (i % 3 == 0)
-		var mi := MeshInstance3D.new()
-		if is_chip:
-			var bm := BoxMesh.new()
-			var cs := randf_range(0.07, 0.16) * clampf(power, 0.6, 1.5)
-			bm.size = Vector3(cs, cs * 0.7, cs * 1.2)
-			mi.mesh = bm
-			mi.material_override = chip_mat
-		else:
-			var qm := QuadMesh.new()
-			var ds := randf_range(0.65, 1.45) * clampf(power, 0.6, 1.6)
-			qm.size = Vector2(ds, ds)
-			mi.mesh = qm
-			mi.material_override = dust_mat
-		parent_n.add_child(mi)
-		mi.global_position = pos + rad_dir * randf_range(0.1, 0.45) + n_dir * 0.14
-		var v := rad_dir * randf_range(2.2, 6.2) * power + n_dir * randf_range(1.2, 4.4) * power
-		_fx_particles.append({
-			"node": mi,
-			"vel": v,
-			"spin": Vector3(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0), randf_range(-10.0, 10.0)) if is_chip else Vector3.ZERO,
-			"t": 0.0,
-			"dur": randf_range(0.38, 0.68),
-			"grav": 18.0 if is_chip else -0.8,
-		})
+	var fx := ImpactFx.of(self)
+	if fx != null:
+		fx.dust(pos, normal.normalized() if normal.length_squared() > 0.01 else Vector3.UP, count, power)
 
 
 func _update_fx_particles(delta: float) -> void:
@@ -1134,8 +1178,9 @@ func _update_fx_particles(delta: float) -> void:
 func _update_cinematic_time_scale() -> void:
 	if is_dead:
 		return
-	if dash_slowmo_active or tutorial_slowmo_active:
+	if tutorial_slowmo_active:
 		return
+	var base_scale := 1.0
 	var now_ms := Time.get_ticks_msec()
 	if _clear_slowmo_dur_ms > 0:
 		var elapsed := now_ms - _clear_slowmo_start_ms
@@ -1145,20 +1190,20 @@ func _update_cinematic_time_scale() -> void:
 		else:
 			var t := clampf(float(elapsed) / float(_clear_slowmo_dur_ms), 0.0, 1.0)
 			var ease_t := t * t * (3.0 - 2.0 * t)
-			Engine.time_scale = lerpf(0.36, 1.0, ease_t)
+			Engine.time_scale = lerpf(_clear_slowmo_from, 1.0, ease_t)
 		return
 	if _hitstop_end_ms > 0:
 		if now_ms >= _hitstop_end_ms:
 			_hitstop_end_ms = 0
-			Engine.time_scale = 1.0
+			Engine.time_scale = base_scale
 		else:
-			Engine.time_scale = _hitstop_scale
-	elif absf(Engine.time_scale - 1.0) > 0.005:
-		Engine.time_scale = 1.0
+			Engine.time_scale = minf(_hitstop_scale, base_scale)
+	elif absf(Engine.time_scale - base_scale) > 0.005:
+		Engine.time_scale = base_scale
 
 
 func _trigger_kill_hitstop(dur_ms: int = 38, scale_v: float = 0.26) -> void:
-	if dash_slowmo_active or _clear_slowmo_dur_ms > 0:
+	if _clear_slowmo_dur_ms > 0:
 		return
 	_hitstop_end_ms = Time.get_ticks_msec() + dur_ms
 	_hitstop_scale = scale_v
@@ -1200,24 +1245,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("activate_perk") and not noclip_mode:
 			_cancel_reload_gesture()
 		return
-	if dash_slowmo_active:
-		if event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
-			_execute_side_dash(-1)
-			get_viewport().set_input_as_handled()
-		elif event.is_action_pressed("move_right") or event.is_action_pressed("ui_right"):
-			_execute_side_dash(1)
-			get_viewport().set_input_as_handled()
-		elif event.is_action_pressed("ui_cancel"):
-			_cancel_side_dash_slowmo()
-			get_viewport().set_input_as_handled()
-		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if absf(_dash_yaw_remaining) <= 0.001:
-			var mm := event as InputEventMouseMotion
-			rotate_y(-mm.relative.x * mouse_sensitivity)
-			_pitch = clampf(_pitch - mm.relative.y * mouse_sensitivity, deg_to_rad(-88.0), deg_to_rad(88.0))
-			_wpn_sway_x = clampf(_wpn_sway_x - mm.relative.x * 0.00055, -0.045, 0.045)
-			_wpn_sway_y = clampf(_wpn_sway_y + mm.relative.y * 0.00045, -0.035, 0.035)
+		var mm := event as InputEventMouseMotion
+		rotate_y(-mm.relative.x * mouse_sensitivity)
+		_pitch = clampf(_pitch - mm.relative.y * mouse_sensitivity, deg_to_rad(-88.0), deg_to_rad(88.0))
+		_wpn_sway_x = clampf(_wpn_sway_x - mm.relative.x * 0.00055, -0.045, 0.045)
+		_wpn_sway_y = clampf(_wpn_sway_y + mm.relative.y * 0.00045, -0.035, 0.035)
 	elif event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -1238,12 +1271,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		respawn_at_active()
 	elif event.is_action_pressed("warp_sandbox") and not single_map_mode:
 		teleport_to_sandbox()
-	elif event.is_action_pressed("warp_course") and not single_map_mode:
-		teleport_to_course(1)
-	elif event.is_action_pressed("warp_course_2") and not single_map_mode:
-		teleport_to_course(2)
-	elif event.is_action_pressed("warp_course_3") and not single_map_mode:
-		teleport_to_course(3)
 
 
 func _surf_vel(v: Vector3) -> Vector3:
@@ -1269,9 +1296,8 @@ func _look_surf_fwd() -> Vector3:
 
 
 func _physics_process(delta: float) -> void:
+	_update_updraft_rise()
 	if console_open or cassette_open:
-		if dash_slowmo_active:
-			_cancel_side_dash_slowmo()
 		_hitstop_end_ms = 0
 		_clear_slowmo_dur_ms = 0
 		Engine.time_scale = 1.0
@@ -1295,21 +1321,6 @@ func _physics_process(delta: float) -> void:
 		crosshair_bloom = maxf(0.0, crosshair_bloom - delta * 11.5)
 	if arena_clear_banner_timer > 0.0:
 		arena_clear_banner_timer = maxf(0.0, arena_clear_banner_timer - (delta / maxf(Engine.time_scale, 0.05)))
-
-	if dash_slowmo_active:
-		var elapsed_ms := Time.get_ticks_msec() - _dash_slowmo_start_ms
-		dash_slowmo_ratio = clampf(1.0 - float(elapsed_ms) / float(_dash_slowmo_duration_ms), 0.0, 1.0)
-		if elapsed_ms >= _dash_slowmo_duration_ms:
-			_cancel_side_dash_slowmo()
-
-	if _dash_input_lock_timer > 0.0:
-		_dash_input_lock_timer = maxf(0.0, _dash_input_lock_timer - delta)
-
-	if absf(_dash_yaw_remaining) > 0.0005:
-		var step_mag := minf(absf(_dash_yaw_remaining), _dash_turn_speed * delta)
-		var turn_step := signf(_dash_yaw_remaining) * step_mag
-		rotate_y(turn_step)
-		_dash_yaw_remaining -= turn_step
 
 	if _mouse_capture_cooldown > 0.0:
 		_mouse_capture_cooldown = maxf(0.0, _mouse_capture_cooldown - delta)
@@ -1352,10 +1363,6 @@ func _physics_process(delta: float) -> void:
 		_combat_hud_timer = maxf(0.0, _combat_hud_timer - delta)
 	var want_hp_hud := (in_combat_now or _combat_hud_timer > 0.0 or player_hp < player_max_hp - 0.5)
 	hp_hud_alpha = move_toward(hp_hud_alpha, 1.0 if want_hp_hud else 0.0, (5.5 if want_hp_hud else 1.8) * delta)
-	if ricochet_timer > 0.0:
-		ricochet_timer = maxf(0.0, ricochet_timer - delta)
-	if _ricochet_wall_suppress_timer > 0.0:
-		_ricochet_wall_suppress_timer = maxf(0.0, _ricochet_wall_suppress_timer - delta)
 
 	var move_scale := clampf(movement_time_scale, 0.35, 1.0)
 	var move_dt := delta * move_scale
@@ -1486,6 +1493,25 @@ func _physics_process(delta: float) -> void:
 
 	_update_grapple_targeting_and_input()
 
+	_update_wrecking(delta)
+	_update_fragile_hits(delta)
+	_update_tow(delta)
+	moves.update(delta)
+
+	if moves.process_move(move_dt, delta):
+		_update_collider_height(delta)
+		_update_state_enum()
+		_update_telemetry_and_visuals(delta)
+		return
+
+	if _ridden_rocket != null:
+		_process_rocket_ride(move_dt)
+		_update_collider_height(delta)
+		_update_state_enum()
+		_update_telemetry_and_visuals(delta)
+		return
+	_try_mount_rocket(delta)
+
 	if _active_rail != null:
 		_process_rail_grind(move_dt)
 		_update_collider_height(delta)
@@ -1504,12 +1530,13 @@ func _physics_process(delta: float) -> void:
 	if wish_dir.length_squared() > 0.0001:
 		wish_dir = wish_dir.normalized()
 
+	_update_arena_pace(delta)
 	var on_floor := is_on_floor() and not _just_launched
 	_just_launched = false
 
 	if not on_floor:
 		_air_time += move_dt
-		if _air_time > 0.055:
+		if _is_sliding and _air_time > 0.055 and not _is_ceiling_blocked():
 			_is_sliding = false
 		_pre_land_horiz_vel = Vector3(velocity.x, 0.0, velocity.z)
 		if velocity.y < 0.0:
@@ -1522,6 +1549,7 @@ func _physics_process(delta: float) -> void:
 		_recharge_air_jump()
 		_air_time = 0.0
 		_coyote_timer = coyote_time
+		_gain_wall_normal = Vector3.ZERO
 
 	if on_floor and _bounce_grace_timer <= 0.0 and not _is_sliding:
 		_peak_fall_speed = 0.0
@@ -1539,6 +1567,8 @@ func _physics_process(delta: float) -> void:
 			jumped_this_frame = true
 		elif on_floor or _coyote_timer > 0.0 or _bounce_grace_timer > 0.0:
 			_perform_jump_or_bounce(wish_dir)
+			jumped_this_frame = true
+		elif _try_wall_jump(wish_dir):
 			jumped_this_frame = true
 		elif double_jump_unlocked and air_jumps_left > 0:
 			_perform_air_double_jump(wish_dir)
@@ -1574,30 +1604,72 @@ func _physics_process(delta: float) -> void:
 	velocity *= move_scale
 	move_and_slide()
 	velocity /= move_scale
+	_undo_false_stop(pre_move_vel)
+	if _is_wallrunning:
+		_slip_past_wall_edge(pre_move_vel)
 
-	if speed_cap_override > max_hard_speed:
-		var post_hspd := Vector2(velocity.x, velocity.z).length()
-		var floor_cap := maxf(max_hard_speed, post_hspd + 0.6)
-		if speed_cap_override > floor_cap:
-			speed_cap_override = maxf(floor_cap, speed_cap_override - 5.5 * delta)
-
-	var did_perk_ricochet := false
-	if ricochet_timer > 0.0:
-		did_perk_ricochet = _check_perk_kinetic_ricochet(pre_move_vel)
-
-	if not did_perk_ricochet and not on_floor:
+	if not on_floor:
 		_catch_wall_from_collision(pre_move_vel, wish_dir)
 
-	if not did_perk_ricochet and grapple_mode != GrappleMode.NONE and _grapple_ricochet_cd <= 0.0:
+	if grapple_mode != GrappleMode.NONE and _grapple_ricochet_cd <= 0.0:
 		_check_grapple_wall_ricochet(pre_move_vel)
 
-	var void_y := -105.0 if active_course_id == 3 else -185.0
-	if global_position.y < void_y:
-		respawn_at_active()
+	if global_position.y < fall_limit_y:
+		die_from_fall()
 
+	_update_flow(move_dt)
 	_update_collider_height(delta)
 	_update_state_enum()
 	_update_telemetry_and_visuals(delta)
+
+
+func _update_flow(delta: float) -> void:
+	if not flow_run:
+		return
+	if bounce_chain != _flow_chain:
+		if bounce_chain > _flow_chain:
+			_flow_t = 0.0
+		_flow_chain = bounce_chain
+	if _active_rail != null or _ridden_rocket != null or grapple_mode != GrappleMode.NONE or moves.is_moving_player() or wrecking_timer > 0.0:
+		return
+	_flow_t += delta
+	var flat := _surf_vel(velocity)
+	if _flow_t > FLOW_REST and flat.length() > FLOW_HOLD:
+		_set_surf_vel(flat.move_toward(flat.normalized() * FLOW_HOLD, FLOW_BLEED * delta))
+
+
+func _undo_false_stop(pre_vel: Vector3) -> void:
+	var pre_h := Vector2(pre_vel.x, pre_vel.z).length()
+	if pre_h < 8.0 or Vector2(velocity.x, velocity.z).length() > pre_h * 0.6 or get_slide_collision_count() == 0:
+		return
+	var floor_n := Vector3.ZERO
+	for i in get_slide_collision_count():
+		var hit := get_slide_collision(i)
+		var n := hit.get_normal()
+		if absf(n.y) < 0.7:
+			return
+		if n.y < 0.0:
+			if hit.get_position().y > global_position.y + 0.45:
+				return
+			n = -n
+		floor_n += n
+	floor_n = floor_n.normalized()
+	velocity = pre_vel.slide(floor_n)
+	global_position += floor_n * 0.06
+
+
+func _slip_past_wall_edge(pre_vel: Vector3) -> void:
+	var pre_h := Vector3(pre_vel.x, 0.0, pre_vel.z)
+	var along := Vector3(velocity.x, 0.0, velocity.z).dot(_wall_run_dir)
+	if pre_h.length() < 8.0 or along > pre_h.dot(_wall_run_dir) * 0.7 or get_slide_collision_count() == 0:
+		return
+	var low := Vector3(0.0, -0.4, 0.0)
+	for off: Vector3 in [_wall_normal * 0.35, low, _wall_normal * 0.7, _wall_normal * 0.5 + low]:
+		if test_move(global_transform, off) or test_move(global_transform.translated(off), _wall_run_dir * 0.8):
+			continue
+		global_position += off
+		velocity = Vector3(_wall_run_dir.x * _wall_run_speed, minf(pre_vel.y, 0.0) if off.y < 0.0 else pre_vel.y, _wall_run_dir.z * _wall_run_speed)
+		return
 
 
 func is_in_start_room() -> bool:
@@ -1650,17 +1722,12 @@ func _normalize_start_speed(gate_forward: Vector3) -> void:
 	_pre_land_horiz_vel = _recent_horiz_vel
 	_accel_ramp = 0.0
 	_jump_buffer_timer = 0.0
-	speed_cap_override = max_hard_speed
 	bounce_chain = 0
 
 
 func _get_input_vector() -> Vector2:
-	if dash_slowmo_active:
-		return Vector2.ZERO
-	var x := 0.0 if _dash_input_lock_timer > 0.0 else Input.get_axis("move_left", "move_right")
+	var x := Input.get_axis("move_left", "move_right")
 	var y := Input.get_axis("move_forward", "move_backward")
-	if _dash_input_lock_timer > 0.0:
-		y = minf(y, 0.0)
 	var v := Vector2(x, y)
 	if v.length() > 1.0:
 		v = v.normalized()
@@ -1688,20 +1755,19 @@ func _on_landed(wish_dir: Vector3) -> void:
 			release_dir = release_dir.slerp(wish_dir.normalized(), 0.35).normalized()
 		var out_h_spd := 0.0
 		if release_spd > 1.0:
-			out_h_spd = minf(release_spd + 2.5, perk_max_speed)
-			if out_h_spd > max_hard_speed:
-				speed_cap_override = minf(maxf(speed_cap_override, out_h_spd), perk_max_speed)
+			out_h_spd = minf(maxf(release_spd + 1.5, 15.0), max_hard_speed)
 		elif wish_dir.length_squared() > 0.01:
 			out_h_spd = 9.0
 		var carry_h := release_dir * out_h_spd
-		var stomp_jump_y := clampf(22.5 + impact_speed * 0.12, 23.0, 28.5)
+		var stomp_jump_y := clampf(22.5 + impact_speed * 0.12, 23.0, 31.0)
+		moves.stomp_shock(impact_speed)
 		_set_surf_and_up(carry_h, stomp_jump_y)
 		_recent_horiz_vel = carry_h
 		_recent_horiz_timer = 0.22
 		_cam_land_vel -= 7.2
 		_cam_pitch_kick += 0.085
 		_shake_trauma = clampf(_shake_trauma + 0.58, 0.0, 1.0)
-		_trigger_kinetic_feedback("GREAT STOMP LAUNCH!", 2.5 if release_spd > 1.0 else 0.0, 1.15)
+		_trigger_kinetic_feedback("GREAT STOMP LAUNCH!", 1.5 if release_spd > 1.0 else 0.0, 1.15)
 		_trigger_world_impact(1.35, global_position)
 		_spawn_dust_burst(global_position, Vector3.UP, 16, 1.45)
 		return
@@ -1715,6 +1781,7 @@ func _on_landed(wish_dir: Vector3) -> void:
 		_shake_trauma = clampf(_shake_trauma + slam_power * 0.40, 0.0, 1.0)
 		_trigger_world_impact(clampf(0.85 + slam_power * 0.25, 0.85, 1.25), global_position)
 		_spawn_dust_burst(global_position, Vector3.UP, 14, clampf(slam_power, 0.85, 1.45))
+		ImpactFx.of(self).hit_props_around(global_position + Vector3(0.0, 0.8, 0.0), 2.6 + slam_power, 110.0 * slam_power, 12.0)
 
 		if Input.is_action_pressed("slide") and _jump_buffer_timer <= 0.0 and (_pre_land_horiz_vel.length() > 2.5 or wish_dir.length_squared() > 0.01):
 			_start_slide(wish_dir, true, slam_spd)
@@ -1735,6 +1802,24 @@ func _on_landed(wish_dir: Vector3) -> void:
 		_start_slide(wish_dir, true, impact_speed)
 	elif impact_speed > 10.0 and _jump_buffer_timer <= 0.0:
 		_trigger_world_impact(clampf(impact_speed / 22.0, 0.25, 0.75), global_position)
+
+
+func _update_arena_pace(delta: float) -> void:
+	var inside := false
+	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
+		var wa := n as WaveArena
+		if wa != null and wa.has_inside(global_position):
+			inside = true
+			break
+	_arena_pace = move_toward(_arena_pace, 1.0 if inside else 0.0, delta * 2.5)
+
+
+func get_run_speed() -> float:
+	return lerpf(base_run_speed, ARENA_RUN_SPEED, _arena_pace)
+
+
+func _get_arena_hop_gain(speed: float) -> float:
+	return ARENA_HOP_GAIN * (1.0 - smoothstep(ARENA_HOP_SPEEDS.x, ARENA_HOP_SPEEDS.y, speed)) * _arena_pace
 
 
 func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) -> void:
@@ -1760,6 +1845,7 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 			bounce_chain = 0
 
 	var pressing_back := input_vec.y > 0.35
+	var run_speed := get_run_speed()
 
 	if wish_dir.length_squared() > 0.001:
 		if speed < flow_threshold:
@@ -1771,15 +1857,15 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 		var speed_flow_t := smoothstep(flow_threshold * 0.65, flow_threshold * 1.15, speed)
 		var agility_t := maxf(smooth_t * 0.55, speed_flow_t)
 
-		var effective_accel := lerpf(heavy_start_accel, flow_ground_accel, agility_t)
+		var effective_accel := lerpf(heavy_start_accel, flow_ground_accel, agility_t) * lerpf(1.0, ARENA_ACCEL, _arena_pace)
 		var align := hvel.normalized().dot(wish_dir) if speed > 1.0 else 1.0
 
 		if speed > 1.2 and (align < -0.20 or (pressing_back and align < 0.0)):
 			var opp := clampf((-align - 0.10) / 0.90, 0.40, 1.0)
 			var brake_rate := (back_brake_ground + speed * 1.65) * opp
 			hvel = hvel.move_toward(Vector3.ZERO, brake_rate * delta)
-		elif speed <= base_run_speed + 0.25:
-			var target_vel := wish_dir * base_run_speed
+		elif speed <= run_speed + 0.25:
+			var target_vel := wish_dir * run_speed
 			var turn_boost := lerpf(1.9, 1.0, clampf(align, 0.0, 1.0))
 			hvel = hvel.move_toward(target_vel, effective_accel * turn_boost * delta)
 		else:
@@ -1787,7 +1873,7 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 			var steer_speed := lerpf(3.8, 6.6, speed_flow_t)
 			var new_dir := current_dir.slerp(wish_dir, clampf(steer_speed * delta, 0.0, 1.0)).normalized()
 			var decay := 0.0 if _bounce_grace_timer > 0.0 else flow_momentum_decay
-			var new_speed := maxf(base_run_speed, speed - decay * delta)
+			var new_speed := maxf(run_speed, speed - decay * delta)
 			hvel = new_dir * new_speed
 	else:
 		_accel_ramp = maxf(0.0, _accel_ramp - delta * 4.5)
@@ -1930,6 +2016,8 @@ func _process_air_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) 
 	if _is_slamming:
 		_slam_time += delta
 		if great_stomp_active:
+			if moves.process_dive(get_physics_process_delta_time()):
+				return
 			var stomp_accel := gravity + 88.0 + 125.0 * _slam_time
 			velocity.x = 0.0
 			velocity.z = 0.0
@@ -1964,10 +2052,12 @@ func _process_air_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) 
 			hvel = hvel.move_toward(Vector3.ZERO, air_brake * delta)
 		elif align > -0.45:
 			var redirect_rate := lerpf(air_redirect_strength, 3.6, smoothstep(flow_threshold, overdrive_threshold, speed))
+			if moves.steer_hold > 0.0:
+				redirect_rate *= 0.08
 			var steered_dir := cur_dir.slerp(wish_dir, clampf(redirect_rate * delta, 0.0, 1.0)).normalized()
 			hvel = steered_dir * hvel.length()
 	else:
-		hvel = hvel.move_toward(wish_dir * base_run_speed * 0.92, 38.0 * delta)
+		hvel = hvel.move_toward(wish_dir * get_run_speed() * 0.92, 38.0 * delta)
 
 	velocity.x = hvel.x
 	velocity.z = hvel.z
@@ -2009,6 +2099,7 @@ func _perform_air_double_jump(wish_dir: Vector3) -> void:
 
 
 func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
+	var off_beat := maxf(jump_buffer_time - _jump_buffer_timer, bounce_grace_window - _bounce_grace_timer)
 	_jump_buffer_timer = 0.0
 	_coyote_timer = 0.0
 
@@ -2041,6 +2132,12 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 
 		var bounce_dir := hvel.normalized().slerp(dir, 0.55).normalized() if speed > 1.0 else dir
 
+		var hop_gain := _get_arena_hop_gain(speed)
+		var on_beat := flow_run and off_beat <= FLOW_WINDOW and speed > base_run_speed
+		if on_beat:
+			hop_gain = lerpf(FLOW_GAIN.x, FLOW_GAIN.y, smoothstep(30.0, max_hard_speed, speed))
+		elif flow_run:
+			_flow_chain = bounce_chain
 		if _peak_fall_speed > 6.5:
 			if _was_slamming:
 				var excess_fall := maxf(0.0, _peak_fall_speed - slam_min_speed_gain_fall)
@@ -2049,6 +2146,8 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 				var eff_conv := lerpf(slam_fall_conversion, 0.24, high_t)
 				var headroom := maxf(0.0, eff_cap - speed)
 				speed_bonus = minf(excess_fall * eff_conv, headroom)
+				if on_beat:
+					speed_bonus = maxf(speed_bonus, hop_gain)
 				jump_y = jump_velocity * (1.06 if high_t > 0.25 else (1.04 if speed_bonus > 0.15 else 1.0))
 				speed += speed_bonus
 				var b_lbl := "SKY SLAM BOUNCE x%d" % bounce_chain if (high_t > 0.25 and speed_bonus > 0.5) else ("SLAM BOUNCE x%d" % bounce_chain if speed_bonus > 0.15 else "SLAM HOP x%d" % bounce_chain)
@@ -2060,13 +2159,16 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 				var headroom := maxf(0.0, drop_cap - speed)
 				speed_bonus = minf(maxf(0.0, _peak_fall_speed - 6.5) * drop_conv, headroom)
 				jump_y = jump_velocity * 1.05
+				var is_hop := hop_gain > speed_bonus
+				speed_bonus = maxf(speed_bonus, hop_gain)
 				speed += speed_bonus
-				_trigger_kinetic_feedback("KINETIC BOUNCE x%d" % bounce_chain, speed_bonus, clampf(0.48 + _peak_fall_speed * 0.025, 0.48, 0.92))
+				_trigger_kinetic_feedback(("PERFECT HOP x%d" if on_beat else "BUNNY HOP x%d" if is_hop else "KINETIC BOUNCE x%d") % bounce_chain, speed_bonus, clampf(0.48 + _peak_fall_speed * 0.025, 0.48, 0.92))
 		else:
 			if speed < bounce_flat_soft_cap:
 				speed_bonus = minf(bounce_flat_bonus, bounce_flat_soft_cap - speed)
+			speed_bonus = maxf(speed_bonus, hop_gain)
 			speed += speed_bonus
-			_trigger_kinetic_feedback("MOMENTUM HOP x%d" % bounce_chain, speed_bonus, 0.36)
+			_trigger_kinetic_feedback(("PERFECT HOP x%d" if on_beat else "MOMENTUM HOP x%d") % bounce_chain, speed_bonus, 0.36)
 
 		hvel = bounce_dir * speed
 	elif was_slide_hop:
@@ -2074,6 +2176,8 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 		max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
 		course_max_chain = maxi(course_max_chain, bounce_chain)
 		_chain_reset_timer = 0.0
+		if flow_run:
+			_flow_chain = bounce_chain
 		speed_bonus = 0.30 if speed < bounce_flat_soft_cap else 0.0
 		hvel = (hvel.normalized() if speed > 0.5 else dir) * (speed + speed_bonus)
 		jump_y = jump_velocity * 1.04
@@ -2090,8 +2194,21 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 	_accel_ramp = 1.0
 
 
-func _is_no_wallrun(body: Object) -> bool:
-	return body is Node and (body as Node).is_in_group(&"no_wallrun")
+func _is_no_wallrun(body: Object, side: Vector3 = Vector3.ZERO) -> bool:
+	var node := body as Node
+	if node == null or not node.is_in_group(&"no_wallrun"):
+		return false
+	return not node.has_meta(&"run_side") or side.dot(node.get_meta(&"run_side") as Vector3) < 0.5
+
+
+func _is_upright(normal: Vector3, body: Object) -> bool:
+	if not (body as Node).is_in_group(&"living_wall"):
+		return absf(normal.y) < 0.30
+	var spine: PackedVector3Array = body.get_meta(&"spine", PackedVector3Array())
+	if absf(normal.y) >= LIVE_WALL_LEAN or spine.size() < 2:
+		return absf(normal.y) < LIVE_WALL_LEAN
+	var near := _find_spine_step(spine)
+	return absf(normal.dot((spine[near + 1] - spine[near]).normalized())) < 0.6
 
 
 func _detect_wall_candidate() -> Dictionary:
@@ -2103,6 +2220,14 @@ func _detect_wall_candidate() -> Dictionary:
 
 	if _is_wallrunning and _wall_normal.length_squared() > 0.1:
 		var stick_dir := -_wall_normal.normalized()
+		var bend := PhysicsRayQueryParameters3D.create(origin_mid, origin_mid + (_wall_run_dir * 0.85 + stick_dir * 0.52).normalized() * 1.35, 1)
+		bend.collide_with_areas = false
+		var bend_hit := space.intersect_ray(bend)
+		if not bend_hit.is_empty() and not _is_no_wallrun(bend_hit["collider"], bend_hit["normal"]):
+			var bn: Vector3 = bend_hit["normal"]
+			var closing := -bn.dot(_wall_run_dir)
+			if _is_upright(bn, bend_hit["collider"]) and closing > 0.05 and closing < 0.75 and bn.dot(_wall_normal) > 0.60:
+				return {"found": true, "normal": Vector3(bn.x, 0.0, bn.z).normalized(), "side": -1 if bn.dot(global_basis.x) > 0.0 else 1, "body": bend_hit["collider"]}
 		var probes_keep: Array[Vector3] = [
 			origin_top,
 			origin_mid,
@@ -2116,9 +2241,9 @@ func _detect_wall_candidate() -> Dictionary:
 			var hk := space.intersect_ray(qk)
 			if not hk.is_empty():
 				var hn: Vector3 = hk["normal"]
-				if absf(hn.y) < 0.30 and hn.dot(_wall_normal) > 0.35:
+				if _is_upright(hn, hk["collider"]) and hn.dot(_wall_normal) > 0.35:
 					var side_k := -1 if hn.dot(global_basis.x) > 0.0 else 1
-					return {"found": true, "normal": Vector3(hn.x, 0.0, hn.z).normalized(), "side": side_k}
+					return {"found": true, "normal": Vector3(hn.x, 0.0, hn.z).normalized(), "side": side_k, "body": hk["collider"]}
 
 	var ray_checks := [
 		[ray_wall_left, -1],
@@ -2128,13 +2253,13 @@ func _detect_wall_candidate() -> Dictionary:
 	]
 	for rc in ray_checks:
 		var ray := rc[0] as RayCast3D
-		if ray != null and ray.is_colliding() and not _is_no_wallrun(ray.get_collider()):
+		if ray != null and ray.is_colliding() and not _is_no_wallrun(ray.get_collider(), ray.get_collision_normal()):
 			var hn := ray.get_collision_normal()
-			if absf(hn.y) < 0.30:
+			if _is_upright(hn, ray.get_collider()):
 				var d := ray.global_position.distance_to(ray.get_collision_point())
 				if d < best_dist:
 					best_dist = d
-					result = {"found": true, "normal": Vector3(hn.x, 0.0, hn.z).normalized(), "side": int(rc[1])}
+					result = {"found": true, "normal": Vector3(hn.x, 0.0, hn.z).normalized(), "side": int(rc[1]), "body": ray.get_collider()}
 
 	if result["found"]:
 		return result
@@ -2159,19 +2284,19 @@ func _detect_wall_candidate() -> Dictionary:
 			q.collide_with_areas = false
 			q.collide_with_bodies = true
 			var hit := space.intersect_ray(q)
-			if not hit.is_empty() and not _is_no_wallrun(hit["collider"]):
+			if not hit.is_empty() and not _is_no_wallrun(hit["collider"], hit["normal"]):
 				var hn: Vector3 = hit["normal"]
-				if absf(hn.y) < 0.30:
+				if _is_upright(hn, hit["collider"]):
 					var d: float = orig.distance_to(hit["position"] as Vector3)
 					if d < best_dist:
 						best_dist = d
-						result = {"found": true, "normal": Vector3(hn.x, 0.0, hn.z).normalized(), "side": side_i}
+						result = {"found": true, "normal": Vector3(hn.x, 0.0, hn.z).normalized(), "side": side_i, "body": hit["collider"]}
 
 	return result
 
 
 func _try_start_wallrun(wish_dir: Vector3) -> bool:
-	if ricochet_timer > 0.0 or _ricochet_wall_suppress_timer > 0.0:
+	if _updraft_clear_y != INF:
 		return false
 	if wall_stamina_depleted or wall_stamina < 0.06:
 		return false
@@ -2226,6 +2351,8 @@ func _begin_wallrun(wn: Vector3, side: int, wall_tangent: Vector3, hvel: Vector3
 	if entry_speed < wallrun_entry_soft_cap:
 		bonus = min(wallrun_entry_boost, wallrun_entry_soft_cap - entry_speed)
 	entry_speed += bonus
+	_wall_run_speed = entry_speed
+	_wall_curve = 0.0
 
 	var pull_in := -_wall_normal * 3.8
 	velocity.x = _wall_run_dir.x * entry_speed + pull_in.x
@@ -2238,7 +2365,7 @@ func _begin_wallrun(wn: Vector3, side: int, wall_tangent: Vector3, hvel: Vector3
 func _catch_wall_from_collision(pre_vel: Vector3, wish_dir: Vector3) -> bool:
 	if _is_wallrunning or is_on_floor() or grapple_mode != GrappleMode.NONE or _active_rail != null:
 		return false
-	if ricochet_timer > 0.0 or _ricochet_wall_suppress_timer > 0.0 or _just_launched:
+	if _just_launched:
 		return false
 	if wall_stamina_depleted or wall_stamina < 0.06:
 		return false
@@ -2249,7 +2376,7 @@ func _catch_wall_from_collision(pre_vel: Vector3, wish_dir: Vector3) -> bool:
 	for i in range(get_slide_collision_count()):
 		var col := get_slide_collision(i)
 		var wn := col.get_normal()
-		if absf(wn.y) >= 0.30 or _is_no_wallrun(col.get_collider()):
+		if not _is_upright(wn, col.get_collider()) or _is_no_wallrun(col.get_collider(), wn):
 			continue
 		wn = Vector3(wn.x, 0.0, wn.z).normalized()
 		if _wall_regrab_timer > 0.0 and wn.dot(_last_wall_normal) > 0.78:
@@ -2266,24 +2393,35 @@ func _catch_wall_from_collision(pre_vel: Vector3, wish_dir: Vector3) -> bool:
 
 
 func _process_wallrun(delta: float, _wish_dir: Vector3) -> void:
-	_wall_timer += delta
-
 	var cand := _detect_wall_candidate()
-	if not cand["found"]:
+	var has_wall: bool = cand["found"] and (cand["normal"] as Vector3).dot(_wall_normal) > 0.64
+	var alive: bool = has_wall and (cand["body"] as Node).is_in_group(&"living_wall")
+	if absf(_wall_curve) < ROUND_WALL and not alive:
+		_wall_timer += delta
+	if not has_wall:
 		_wall_lose_grace += delta
-		if _wall_lose_grace > 0.085:
+		if _wall_lose_grace > (0.30 if absf(_wall_curve) > ROUND_WALL else 0.12):
 			_end_wallrun()
 			return
+		_wall_run_dir = _wall_run_dir.rotated(Vector3.UP, _wall_curve * delta)
+		_wall_normal = _wall_normal.rotated(Vector3.UP, _wall_curve * delta)
 	else:
 		_wall_lose_grace = 0.0
-		_wall_normal = _wall_normal.slerp(cand["normal"], clamp(14.0 * delta, 0.0, 1.0)).normalized()
+		var old_dir := _wall_run_dir
+		_wall_normal = cand["normal"]
 		_wall_side_int = int(cand["side"])
 		var wall_tangent := _wall_normal.cross(Vector3.UP).normalized()
 		if wall_tangent.dot(_wall_run_dir) < 0.0:
 			wall_tangent = -wall_tangent
 		_wall_run_dir = wall_tangent
+		var most := _wall_run_speed / 10.0
+		_wall_curve = clampf(_wall_curve * (1.0 - 2.0 * delta) + old_dir.signed_angle_to(_wall_run_dir, Vector3.UP) * 2.0, -most, most)
 
 	var along_speed := Vector3(velocity.x, 0.0, velocity.z).dot(_wall_run_dir)
+	if along_speed > _wall_run_speed * 0.62:
+		along_speed = maxf(along_speed, _wall_run_speed)
+	if alive and along_speed < LIVE_WALL_PACE:
+		along_speed = move_toward(along_speed, LIVE_WALL_PACE, LIVE_WALL_PULL * delta)
 	wall_stamina = maxf(0.0, wall_stamina - delta / maxf(wallrun_max_duration, 0.5))
 
 	if wall_stamina <= 0.0:
@@ -2312,19 +2450,111 @@ func _process_wallrun(delta: float, _wish_dir: Vector3) -> void:
 				_wall_cap_notified = true
 				kinetic_event.emit("WALL SPEED CAP", 0.0, 0.25, global_position)
 
-	var wall_stick := -_wall_normal * 4.2
+	_wall_run_speed = along_speed
+	var wall_stick := -_wall_normal * ((9.0 if alive else 4.2) if has_wall else 0.0)
 	velocity.x = _wall_run_dir.x * along_speed + wall_stick.x
 	velocity.z = _wall_run_dir.z * along_speed + wall_stick.z
 
 	var grav_t := clampf(1.0 - wall_stamina, 0.0, 1.0)
 	var cur_wall_grav := lerpf(wallrun_gravity_start, wallrun_gravity_end, grav_t * grav_t)
-	velocity.y -= cur_wall_grav * delta
+	if alive:
+		_recharge_air_jump()
+		velocity.y = move_toward(velocity.y, _get_living_wall_climb(cand["body"], along_speed), LIVE_WALL_CLIMB * delta)
+	else:
+		velocity.y -= cur_wall_grav * delta
 
 	_wall_step_timer += delta
 	var step_interval := clampf(2.6 / maxf(along_speed, 8.0), 0.13, 0.25)
 	if _wall_step_timer >= step_interval:
 		_wall_step_timer = 0.0
 		footstep_triggered.emit(clampf(along_speed / 16.0, 0.55, 1.0), true)
+
+
+func _find_spine_step(spine: PackedVector3Array) -> int:
+	var near := 0
+	var best := INF
+	for i in spine.size() - 1:
+		var gap := Vector2(spine[i].x - global_position.x, spine[i].z - global_position.z).length_squared()
+		if gap < best:
+			best = gap
+			near = i
+	return near
+
+
+func _get_living_wall_climb(body: Node, speed: float) -> float:
+	var spine: PackedVector3Array = body.get_meta(&"spine", PackedVector3Array())
+	if spine.size() < 2:
+		return 0.0
+	var near := _find_spine_step(spine)
+	var step := spine[near + 1] - spine[near]
+	var flat := Vector3(step.x, 0.0, step.z)
+	var rise := step.y / maxf(flat.length(), 0.01) * signf(flat.dot(_wall_run_dir)) * speed
+	return rise + clampf((spine[near].y - global_position.y - 0.9) * LIVE_WALL_HOLD, -10.0, 10.0)
+
+
+func _get_wall_gain(speed: float, wall_normal: Vector3) -> float:
+	if wall_normal.dot(_gain_wall_normal) > 0.9:
+		return 0.3
+	return lerpf(WALL_GAIN_SLOW, WALL_GAIN_FAST, smoothstep(WALL_GAIN_SPEEDS.x, WALL_GAIN_SPEEDS.y, speed))
+
+
+func _find_wall_to_push(wish_dir: Vector3) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var chest := global_position + Vector3(0.0, 0.95, 0.0)
+	var look := _look_surf_fwd()
+	var right := look.cross(Vector3.UP).normalized()
+	var best: Dictionary = {}
+	var best_dist := WALL_JUMP_REACH
+	for way: Vector3 in [look, right, -right, (look + right).normalized(), (look - right).normalized(), wish_dir, _surf_vel(velocity).normalized()]:
+		if way.length_squared() < 0.5:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(chest, chest + way * WALL_JUMP_REACH, 1)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or absf((hit["normal"] as Vector3).y) > 0.3 or _is_no_wallrun(hit["collider"], hit["normal"]):
+			continue
+		var dist := chest.distance_to(hit["position"])
+		if dist < best_dist:
+			best_dist = dist
+			best = hit
+	return best
+
+
+func _try_wall_jump(wish_dir: Vector3) -> bool:
+	var hit := _find_wall_to_push(wish_dir)
+	if hit.is_empty():
+		return false
+	var wn := _surf_vel(hit["normal"]).normalized()
+	if wn.dot(_gain_wall_normal) > 0.9:
+		return false
+	_jump_buffer_timer = 0.0
+	var speed := maxf(_surf_vel(velocity).length(), _recent_horiz_vel.length() if _recent_horiz_timer > 0.0 else 0.0)
+	var gain := _get_wall_gain(speed, wn)
+	var aim := wish_dir if wish_dir.length_squared() > 0.01 else _look_surf_fwd()
+	var into := aim.dot(wn)
+	var out := aim if into > 0.35 else (aim - wn * into + wn * WALL_JUMP_OUT).normalized()
+	_gain_wall_normal = wn
+	_last_wall_normal = wn
+	_wall_regrab_timer = wall_regrab_cooldown
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	_slam_time = 0.0
+	_peak_fall_speed = 0.0
+	_just_launched = true
+	floor_snap_length = 0.0
+	var push := out * minf(maxf(speed + gain, 12.5), _effective_speed_cap())
+	_set_surf_and_up(push, WALL_JUMP_UP)
+	_recent_horiz_vel = push
+	_recent_horiz_timer = 0.2
+	bounce_chain += 1
+	max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+	course_max_chain = maxi(course_max_chain, bounce_chain)
+	_chain_reset_timer = 0.0
+	_cam_roll += clampf(wn.dot(global_basis.x) * 0.05, -0.05, 0.05)
+	_spawn_dust_burst(hit["position"], wn, 7, 0.8)
+	KineticAudio.play_world_3d("kick_impact_02", hit["position"], -5.0, 1.12, 0.06, 14.0, 80.0, KineticAudio.BUS_WORLD)
+	_trigger_kinetic_feedback("WALL JUMP x%d" % bounce_chain, gain, 0.62)
+	return true
 
 
 func _perform_wall_kick(wish_dir: Vector3) -> void:
@@ -2334,9 +2564,8 @@ func _perform_wall_kick(wish_dir: Vector3) -> void:
 	var sweet_spot_kick := (_wall_timer <= wallrun_cap_delay + 0.12)
 
 	var cur_speed := Vector3(velocity.x, 0.0, velocity.z).length()
-	var bonus := wall_kick_forward_bonus if sweet_spot_kick else (wall_kick_forward_bonus * 0.45)
-	if cur_speed >= wall_kick_soft_cap:
-		bonus *= 0.25
+	var bonus := _get_wall_gain(cur_speed, kick_normal) * (1.0 if sweet_spot_kick else 0.4)
+	_gain_wall_normal = kick_normal
 
 	var look_fwd := -global_basis.z
 	look_fwd.y = 0.0
@@ -2380,7 +2609,7 @@ func _end_wallrun() -> void:
 
 
 func _try_start_vault(wish_dir: Vector3) -> void:
-	if _is_wallrunning or velocity.y < -22.0:
+	if _updraft_clear_y != INF or _is_wallrunning or velocity.y < -22.0:
 		return
 	var look_fwd := -global_basis.z
 	look_fwd.y = 0.0
@@ -2398,7 +2627,7 @@ func _try_start_vault(wish_dir: Vector3) -> void:
 			var top_pt := ray_mantle_down.get_collision_point()
 			var top_n := ray_mantle_down.get_collision_normal()
 			var lift := top_pt.y - global_position.y
-			if top_n.y > 0.72 and lift > 0.25 and lift < 2.15:
+			if top_n.y > 0.72 and lift > 0.25 and lift < 2.15 and not _is_ledge_buried(top_pt):
 				_begin_vault_to(top_pt, look_fwd)
 				return
 
@@ -2426,12 +2655,19 @@ func _try_start_vault(wish_dir: Vector3) -> void:
 	var top_p: Vector3 = top_hit["position"]
 	var top_norm: Vector3 = top_hit["normal"]
 	var lift_h := top_p.y - global_position.y
-	if top_norm.y > 0.72 and lift_h > 0.25 and lift_h < 2.25:
+	if top_norm.y > 0.72 and lift_h > 0.25 and lift_h < 2.25 and not _is_ledge_buried(top_p):
 		var q_head := PhysicsRayQueryParameters3D.create(top_p + Vector3(0.0, 0.25, 0.0), top_p + Vector3(0.0, 1.85, 0.0), 1)
 		q_head.collide_with_areas = false
 		q_head.collide_with_bodies = true
 		if space.intersect_ray(q_head).is_empty():
 			_begin_vault_to(top_p, probe_dir)
+
+
+func _is_ledge_buried(top_pt: Vector3) -> bool:
+	var q := PhysicsPointQueryParameters3D.new()
+	q.position = top_pt + Vector3(0.0, 0.45, 0.0)
+	q.collision_mask = 1
+	return not get_world_3d().direct_space_state.intersect_point(q, 1).is_empty()
 
 
 func _begin_vault_to(top_pt: Vector3, fwd_dir: Vector3) -> void:
@@ -2571,9 +2807,18 @@ func _process_rail_lean(delta: float) -> void:
 
 
 func try_attach_rail(rail: GrindRail) -> void:
-	if _active_rail != null or _rail_cooldown > 0.0 or rail == null:
+	if _updraft_clear_y != INF or _active_rail != null or _rail_cooldown > 0.0 or rail == null:
 		return
-	if rail.get_rail_length() < 0.5:
+	if moves.is_moving_player():
+		return
+	var rail_len := rail.get_rail_length()
+	if rail_len < 0.5:
+		return
+	var attach_offset := rail.get_closest_offset_world(global_position + collider.position)
+	var tangent := rail.sample_world_tangent(attach_offset)
+	var ref_dir := velocity if _surf_vel(velocity).length() > 1.5 else _look_surf_fwd()
+	var travel_dir := 1.0 if tangent.dot(ref_dir) >= 0.0 else -1.0
+	if (rail_len - attach_offset if travel_dir > 0.0 else attach_offset) < RAIL_END_MARGIN:
 		return
 
 	_end_wallrun()
@@ -2592,11 +2837,8 @@ func try_attach_rail(rail: GrindRail) -> void:
 		_rail_lean_net = 0.0
 	_rail_lean_rail = rail
 	_recharge_air_jump()
-	_rail_offset = rail.get_closest_offset_world(global_position + collider.position)
-
-	var tangent := rail.sample_world_tangent(_rail_offset)
-	var ref_dir := velocity if velocity.length() > 1.5 else _look_surf_fwd()
-	_rail_dir = 1.0 if tangent.dot(ref_dir) >= 0.0 else -1.0
+	_rail_offset = attach_offset
+	_rail_dir = travel_dir
 
 	var incoming_3d := maxf(velocity.length(), _recent_horiz_vel.length())
 	var entry_gain := minf(rail_entry_boost, maxf(0.0, rail_entry_soft_cap - incoming_3d))
@@ -2621,6 +2863,8 @@ func _process_rail_grind(delta: float) -> void:
 		_rail_speed = minf(_effective_speed_cap(), _rail_speed + absf(t_now.y) * rail_down_accel * delta)
 	elif t_now.y < 0.14 and _rail_speed < rail_flat_soft_cap:
 		_rail_speed = minf(rail_flat_soft_cap, _rail_speed + rail_flat_accel * delta)
+	if _rail_speed < _active_rail.remembered_speed:
+		_rail_speed = minf(_active_rail.remembered_speed, _rail_speed + 24.0 * delta)
 	_process_rail_lean(delta)
 
 	if not intro_locked and not tutorial_completed_lock:
@@ -2689,12 +2933,14 @@ func _find_aim_assist_anchor(range_override: float = -1.0) -> Node3D:
 		var anchor := node as Node3D
 		if anchor == null or not anchor.is_inside_tree() or not anchor.has_method(&"get_anchor_point"):
 			continue
+		if anchor is WeaponProjectile and (anchor as WeaponProjectile).kind == WeaponProjectile.ProjKind.ROCKET:
+			continue
 
 		var pt: Vector3 = anchor.call(&"get_anchor_point")
 		var to_pt := pt - origin
 		var dist := to_pt.length()
 		var max_r: float = float(anchor.get(&"assist_max_range")) + (grapple_falling_range_bonus if falling_assist else 0.0)
-		if range_override > 0.0:
+		if range_override > 0.0 and not anchor is MawAnchor:
 			max_r = range_override
 		if dist < 2.2 or dist > max_r:
 			continue
@@ -2726,7 +2972,7 @@ func _find_aim_assist_anchor(range_override: float = -1.0) -> Node3D:
 
 func _update_grapple_targeting_and_input() -> void:
 	var raw_anchor := _find_aim_assist_anchor()
-	var assist_anchor: Node3D = raw_anchor if grapple_unlocked else null
+	var assist_anchor: Node3D = raw_anchor if grapple_unlocked and not is_holding_rocket_ride() else null
 
 	if _locked_anchor != assist_anchor:
 		if _locked_anchor != null and is_instance_valid(_locked_anchor) and _locked_anchor.has_method(&"set_targeted"):
@@ -2763,35 +3009,37 @@ func _update_grapple_targeting_and_input() -> void:
 
 	if grapple_mode == GrappleMode.TETHER and (not grapple_unlocked or not Input.is_action_pressed("grapple_tether")):
 		_release_grapple(false, true)
-	elif grapple_mode == GrappleMode.PULL and not Input.is_action_pressed("activate_perk") and _grapple_time >= _pull_grapple_min_hold:
+	elif grapple_mode == GrappleMode.PULL and not pull_stuck and not Input.is_action_pressed("activate_perk") and _grapple_time >= _pull_grapple_min_hold:
 		_release_grapple(false, true)
 
 	if _mouse_capture_cooldown <= 0.0 and not reload_active and not tutorial_slowmo_active:
-		if Input.is_action_just_pressed("activate_perk") and not noclip_mode:
-			if dash_slowmo_active:
-				_cancel_side_dash_slowmo()
+		if moves.placing:
+			moves.update_placing(get_physics_process_delta_time())
+		elif Input.is_action_just_pressed("activate_perk") and not noclip_mode:
+			if _ridden_rocket != null:
+				if _ride_time > RIDE_SETTLE:
+					_leave_rocket_for_good()
 			elif not perks.is_empty():
+				var was_pulled := grapple_mode == GrappleMode.PULL
 				_try_use_active_perk(perk_has_anchor, perk_anchor_pos)
+				if perk_anchor is MawAnchor and not was_pulled and grapple_mode == GrappleMode.PULL:
+					pull_stuck = true
 
-		if not perks.is_empty():
+		if not perks.is_empty() and not moves.placing and not moves.is_fire_locked():
 			var idx := clampi(active_perk_index, 0, perks.size() - 1)
 			var p_type: int = int(perks[idx]["type"])
 			var is_drawn := bool(perks[idx]["gun_drawn"])
 			var has_ammo := int(perks[idx]["ammo"]) > 0
 			var wants_fire := Input.is_action_pressed("use_perk") if (is_drawn and is_gun_auto(p_type) and has_ammo) else Input.is_action_just_pressed("use_perk")
 			if wants_fire:
-				if dash_slowmo_active:
-					_cancel_side_dash_slowmo()
-				elif _weapon_fire_cd <= 0.0:
+				if _weapon_fire_cd <= 0.0:
 					_try_fire_active_weapon()
 
-	if _mouse_capture_cooldown <= 0.0 and Input.is_action_just_pressed("grapple_tether"):
+	if _mouse_capture_cooldown <= 0.0 and Input.is_action_just_pressed("grapple_tether") and not is_holding_rocket_ride():
 		if not grapple_unlocked:
 			kinetic_event.emit("NO GRAPPLE IN THIS LEVEL" if GameSettings.owns_upgrade(GameSettings.UPGRADE_GRAPPLE) else "GRAPPLE LOCKED", 0.0, 0.25, global_position)
 		elif grapple_stamina_depleted or grapple_stamina < 0.06:
 			pass
-		elif dash_slowmo_active:
-			_cancel_side_dash_slowmo()
 		elif has_target:
 			_start_grapple(resolved_pos, assist_anchor)
 		else:
@@ -2852,12 +3100,14 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 	var dist := to_anchor.length()
 
 	if grapple_mode == GrappleMode.PULL:
-		if dist < 2.6 or _grapple_time > 1.65 or dist > pull_grapple_max_range + 16.0:
+		if dist < 3.4 and _tether_track_node == null and _pull_through_fragile(to_anchor / maxf(dist, 0.01)):
+			return
+		if dist < 2.6 or not pull_stuck and (_grapple_time > 1.65 or dist > pull_grapple_max_range + 16.0):
 			velocity.y = maxf(velocity.y, 8.2)
 			_release_grapple(false, false)
 			return
 		var pull_dir := to_anchor / dist
-		var target_pull := maxf(40.0, _effective_speed_cap())
+		var target_pull := maxf(PULL_SPEED, _pull_grapple_speed)
 		_pull_grapple_speed = move_toward(_pull_grapple_speed, target_pull, 52.0 * delta)
 		velocity = pull_dir * _pull_grapple_speed + Vector3(0.0, 1.4, 0.0)
 		return
@@ -2937,6 +3187,7 @@ func _release_grapple(with_jump_boost: bool = false, shape_arc: bool = false) ->
 	var held_time := _grapple_time
 	var stored_entry := _grapple_entry_speed
 	grapple_mode = GrappleMode.NONE
+	pull_stuck = false
 	_tether_track_node = null
 	_grapple_time = 0.0
 	grapple_time_ratio = clampf(1.0 - grapple_stamina, 0.0, 1.0)
@@ -3031,26 +3282,67 @@ func _update_grapple_visuals() -> void:
 	_grapple_anchor.global_position = grapple_point
 
 
-func apply_speed_arrestor(min_exit_speed: float, max_exit_speed: float) -> void:
-	speed_cap_override = max_hard_speed
+func ride_slipstream(gain: float, floor_speed: float, soft_cap: float, chain: int) -> void:
+	var before := maxf(_surf_vel(velocity).length(), _recent_horiz_vel.length())
+	if _active_rail != null:
+		before = _rail_speed
+	var after := maxf(before, minf(maxf(before + gain, floor_speed), soft_cap))
+	_recharge_air_jump()
+	grapple_stamina = minf(1.0, grapple_stamina + 0.5)
+	grapple_stamina_depleted = false
+	wall_stamina = minf(1.0, wall_stamina + 0.5)
+	wall_stamina_depleted = false
+	if is_instance_valid(_ridden_rocket):
+		_ridden_rocket.life = RIDE_LIFE
+		_ride_speed = minf(_ride_speed + gain, max_hard_speed)
+		_shake_trauma = minf(1.0, _shake_trauma + 0.08)
+		_trigger_kinetic_feedback("ROCKET REFUELLED x%d" % chain, gain, 0.6)
+		return
+	if _active_rail != null:
+		_rail_speed = after
+	else:
+		var flat := _surf_vel(velocity)
+		var dir := flat.normalized() if flat.length() > 1.0 else _look_surf_fwd()
+		_set_surf_vel(dir * after)
+		_recent_horiz_vel = dir * after
+		_recent_horiz_timer = 0.2
+	_shake_trauma = minf(1.0, _shake_trauma + 0.08)
+	_trigger_kinetic_feedback("SLIPSTREAM x%d" % chain, after - before, 0.42)
+
+
+func get_hit_by_tram(tram_dir: Vector3, amount: float) -> void:
+	moves.cancel_move()
+	_end_wallrun()
+	_release_grapple()
+	if _active_rail != null:
+		_detach_rail()
+	_rail_cooldown = 0.6
+	_is_sliding = false
+	_just_launched = true
+	floor_snap_length = 0.0
+	velocity = tram_dir * 13.0 + Vector3(0.0, 11.0, 0.0)
+	_recent_horiz_vel = tram_dir * 13.0
+	take_damage(amount, global_position - tram_dir * 3.0, 0.0, "TRAM")
+	_shake_trauma = 1.0
+	KineticAudio.play_world_3d("metal_slam_01", global_position, 3.0, 0.8, 0.05, 26.0, 160.0, KineticAudio.BUS_WORLD)
+
+
+func hold_back_to(top_speed: float) -> void:
 	var hvel := _surf_vel(velocity)
-	var spd := hvel.length()
-	var target_spd := spd
-	if spd > min_exit_speed:
-		var t := clampf((spd - min_exit_speed) / 40.0, 0.0, 1.0)
-		target_spd = lerpf(min_exit_speed, max_exit_speed, t)
-		var damped := hvel.normalized() * target_spd
-		_set_surf_vel(damped)
-		_recent_horiz_vel = damped
-		_recent_horiz_timer = 0.16
-	if _active_rail != null and _rail_speed > max_exit_speed:
-		var rt := clampf((_rail_speed - min_exit_speed) / 40.0, 0.0, 1.0)
-		_rail_speed = maxf(rail_min_speed, lerpf(min_exit_speed, max_exit_speed, rt))
+	if hvel.length() > top_speed:
+		_set_surf_vel(hvel.normalized() * top_speed)
+	_recent_horiz_vel = _recent_horiz_vel.limit_length(top_speed)
+	if _active_rail != null:
+		_rail_speed = maxf(rail_min_speed, minf(_rail_speed, top_speed))
 	velocity.y = minf(velocity.y, 4.0)
-	_trigger_kinetic_feedback("SPEED ARRESTED -> %.0f M/S" % target_spd, 0.0, 0.45)
 
 
-func apply_bounce_pad(launch_dir: Vector3, base_impulse: float, preserve_ratio: float, pad_pos: Vector3) -> void:
+func feel_drag(hard: float) -> void:
+	_cam_pitch_kick -= 0.05 * hard
+	_shake_trauma = clampf(_shake_trauma + 0.22 * hard, 0.0, 1.0)
+
+
+func _ready_for_launch() -> void:
 	_end_wallrun()
 	_release_grapple()
 	_recharge_air_jump()
@@ -3075,9 +3367,22 @@ func apply_bounce_pad(launch_dir: Vector3, base_impulse: float, preserve_ratio: 
 	_peak_fall_speed = 0.0
 	_just_launched = true
 	floor_snap_length = 0.0
+
+
+func leap_up(speed: float, drift: float) -> void:
+	_ready_for_launch()
+	var flat := _recent_horiz_vel if _recent_horiz_vel.length() > horiz_speed else Vector3(velocity.x, 0.0, velocity.z)
+	if flat.length() < drift:
+		var ahead := Vector3(-camera.global_basis.z.x, 0.0, -camera.global_basis.z.z).normalized()
+		flat = (flat + ahead * drift).limit_length(drift)
+	velocity = Vector3(flat.x, speed, flat.z)
+	_cam_pitch_kick += 0.05
+
+
+func apply_bounce_pad(launch_dir: Vector3, base_impulse: float, preserve_ratio: float, pad_pos: Vector3) -> void:
+	_ready_for_launch()
 	KineticAudio.play_world_3d("pad_spring_01" if (randi() % 2 == 0) else "pad_spring_02", pad_pos, -2.5, 0.92, 0.06, 16.0, 110.0, KineticAudio.BUS_WORLD)
 	KineticAudio.play_world_3d("pneumatic_boost", pad_pos, -4.5, 0.78, 0.05, 16.0, 110.0, KineticAudio.BUS_WORLD)
-
 	var dir := launch_dir.normalized()
 
 	var cur_hvel := Vector3(velocity.x, 0.0, velocity.z)
@@ -3131,16 +3436,18 @@ func notify_checkpoint(
 	is_start: bool,
 	is_finish: bool,
 	course_id: int = 1,
-	course_title: String = "COURSE 1"
+	course_title: String = "CUSTOM LEVEL"
 ) -> void:
 	total_checkpoints = cp_total
 	if is_start:
 		clear_perks()
+		_save_loadout()
 		player_hp = player_max_hp
 		get_tree().call_group(&"perk_pickups", &"reset_pickup", false)
 		get_tree().call_group(&"kinetic_enemies", &"reset_enemy")
 		get_tree().call_group(&"arena_barriers", &"reset_barrier")
 		get_tree().call_group(&"arena_triggers", &"reset_trigger")
+		get_tree().call_group(&"resettable_set_pieces", &"reset_set_piece")
 		for proj in get_tree().get_nodes_in_group(&"weapon_projectiles"):
 			if is_instance_valid(proj):
 				proj.queue_free()
@@ -3184,7 +3491,8 @@ func notify_checkpoint(
 		var tut_dirs := get_tree().get_nodes_in_group(&"tutorial_director")
 		if not tut_dirs.is_empty():
 			if not tutorial_completed_lock:
-				finished_run_valid = course_active and active_course_id == course_id and not quick_test_active
+				if course_active:
+					finished_run_valid = active_course_id == course_id and not quick_test_active
 				_append_ghost_sample()
 				course_active = false
 				for td in tut_dirs:
@@ -3194,7 +3502,7 @@ func notify_checkpoint(
 			return
 		if course_active and active_course_id == course_id:
 			course_active = false
-			var was_unbeaten := (course_id >= 1 and course_id <= 3 and GameSettings.get_best_time(course_id) < 0.0)
+			var was_unbeaten := GameSettings.get_best_time(course_id) < 0.0
 			last_finish_unlocked_cassette = was_unbeaten
 			_append_ghost_sample()
 			GameSettings.submit_course_time(course_id, course_timer, _ghost_samples)
@@ -3206,10 +3514,27 @@ func notify_checkpoint(
 		if active_course_id == course_id and cp_index > current_checkpoint:
 			current_checkpoint = cp_index
 			active_respawn = spawn_xform
-			if course_id == 3 and (cp_index == 1 or cp_index == 3) and not perks.is_empty():
-				clear_perks()
+			_drop_ride_rockets()
+			_save_loadout()
 			course_checkpoint.emit(cp_index, cp_total, course_timer, horiz_speed)
 			_trigger_kinetic_feedback("CHECKPOINT %d/%d" % [cp_index, cp_total], 0.0, 0.45)
+
+
+func _drop_ride_rockets() -> void:
+	for i in range(perks.size() - 1, -1, -1):
+		if is_rocket_ride_slot(perks[i]):
+			perks.remove_at(i)
+			if active_perk_index > i:
+				active_perk_index -= 1
+	active_perk_index = clampi(active_perk_index, 0, maxi(perks.size() - 1, 0))
+	_clear_loose_rockets()
+
+
+func _clear_loose_rockets() -> void:
+	for n in get_tree().get_nodes_in_group(&"weapon_projectiles"):
+		var r := n as WeaponProjectile
+		if r != null and r.kind == WeaponProjectile.ProjKind.ROCKET and r != _ridden_rocket:
+			r.queue_free()
 
 
 func _append_ghost_sample() -> void:
@@ -3225,7 +3550,6 @@ func get_run_ghost_samples() -> PackedFloat32Array:
 
 
 func respawn_at_active() -> void:
-	_cancel_side_dash_slowmo()
 	_cancel_reload_gesture()
 	tutorial_slowmo_active = false
 	get_tree().call_group(&"tutorial_director", &"cancel_active_prompt")
@@ -3268,11 +3592,14 @@ func respawn_at_active() -> void:
 	_was_slamming = false
 	great_stomp_active = false
 	_great_stomp_stored_speed = 0.0
-	_dash_yaw_remaining = 0.0
-	_dash_turn_speed = 0.0
-	_dash_input_lock_timer = 0.0
-	ricochet_timer = 0.0
-	_ricochet_wall_suppress_timer = 0.0
+
+	wrecking_timer = 0.0
+	moves.cancel()
+	_end_tow()
+	if _ridden_rocket != null:
+		_dismount_rocket()
+	_ride_cooldown = 0.0
+	_saw_blade = null
 	_echo_history.clear()
 	_echo_clock = 0.0
 	_echo_sample_accum = 0.0
@@ -3283,7 +3610,6 @@ func respawn_at_active() -> void:
 			pn.queue_free()
 	_fx_particles.clear()
 	_clear_conjured_slabs()
-	speed_cap_override = max_hard_speed
 	if quick_test_active:
 		if quick_test_perk >= 0 and quick_test_perk <= 8:
 			collect_perk(quick_test_perk)
@@ -3309,11 +3635,12 @@ func respawn_at_active() -> void:
 		course_peak_speed = 0.0
 		course_max_chain = 0
 	if course_active or current_zone.begins_with("COURSE"):
-		clear_perks()
+		_restore_loadout()
 	get_tree().call_group(&"perk_pickups", &"reset_pickup", false)
 	get_tree().call_group(&"kinetic_enemies", &"reset_enemy")
 	get_tree().call_group(&"arena_barriers", &"reset_barrier")
 	get_tree().call_group(&"arena_triggers", &"reset_trigger")
+	get_tree().call_group(&"resettable_set_pieces", &"reset_set_piece")
 	for proj in get_tree().get_nodes_in_group(&"weapon_projectiles"):
 		if is_instance_valid(proj):
 			proj.queue_free()
@@ -3323,7 +3650,6 @@ func respawn_at_active() -> void:
 
 
 func teleport_to_location(pos: Vector3, yaw_deg: float, zone_label: String, is_course_zone: bool = false, course_id: int = 1) -> void:
-	_cancel_side_dash_slowmo()
 	var xform := Transform3D(Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), 0.0)), pos)
 	active_respawn = xform
 	course_active = false
@@ -3338,75 +3664,85 @@ func teleport_to_location(pos: Vector3, yaw_deg: float, zone_label: String, is_c
 
 
 func _effective_speed_cap() -> float:
-	return minf(maxf(max_hard_speed, speed_cap_override), perk_max_speed)
+	return max_hard_speed
 
 
 static func get_perk_name(perk_type: int) -> String:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
 			return "PULL GRAPPLE"
-		PerkType.SIDE_DASH:
-			return "SIDE DASH"
+		PerkType.GLIDE:
+			return "GLIDE"
 		PerkType.GREAT_STOMP:
 			return "GREAT STOMP"
-		PerkType.ACCELERATION:
-			return "ACCELERATION"
 		PerkType.REPULSION_BLAST:
-			return "REPULSION BLAST"
-		PerkType.VELOCITY_CONVERTER:
-			return "VELOCITY CONVERTER"
+			return "JUMP MINE"
+		PerkType.WRECKING_BALL:
+			return "WRECKING BALL"
+		PerkType.BLINK_ORB:
+			return "BLINK ORB"
 		PerkType.SPATIAL_ECHO:
-			return "SPATIAL ECHO"
-		PerkType.KINETIC_RICOCHET:
-			return "KINETIC RICOCHET"
+			return "REWIND"
+		PerkType.ENCORE:
+			return "ENCORE"
 		PerkType.CONCRETE_CONJURE:
 			return "CONCRETE CONJURE"
 		_:
 			return "PERK"
 
 
+func get_perk_label(perk_type: int) -> String:
+	if perk_type == PerkType.REPULSION_BLAST and is_holding_rocket_ride():
+		return "PULL TO ROCKET"
+	if perk_type == PerkType.REPULSION_BLAST:
+		for held in perks:
+			if int(held["type"]) == perk_type:
+				return "%s x%d" % [get_perk_name(perk_type), int(held.get("uses", PerkMoves.MINE_USES))]
+	return get_perk_name(perk_type)
+
+
 static func get_perk_subtitle(perk_type: int) -> String:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
 			return "[SHIFT] Zip-Pull  |  [LMB] Vortex SMG (36x4)"
-		PerkType.SIDE_DASH:
-			return "[SHIFT] 90° Dash  |  [LMB] Bolt Sniper (1x5)"
+		PerkType.GLIDE:
+			return "[SHIFT] Hold to Glide: Down is Speed, Up is Height  |  [LMB] Redline Revolver (6x4)"
 		PerkType.GREAT_STOMP:
-			return "[SHIFT] Super Stomp  |  [LMB] Kinetic Shotgun (2x4)"
-		PerkType.ACCELERATION:
-			return "[SHIFT] +10 m/s  |  [LMB] Grapple Rocket (1-Shot)"
+			return "[SHIFT] Launch, Dive, Swoop  |  [LMB] Kinetic Shotgun (2x4)"
 		PerkType.REPULSION_BLAST:
-			return "[SHIFT] Recoil Blast  |  [LMB] Breach Double-Barrel (1x5)"
-		PerkType.VELOCITY_CONVERTER:
-			return "[SHIFT] Sky Launch  |  [LMB] Grav-Orb Launcher (1-Shot)"
+			return "[SHIFT] Throw a Mine, Fly Through It (3x)  |  [LMB] Grapple Rocket (1x)"
+		PerkType.WRECKING_BALL:
+			return "[SHIFT] Smash Cracked Walls  |  [LMB] Tow Cable (2x2)"
+		PerkType.BLINK_ORB:
+			return "[SHIFT] Hold: Send Orb, Let Go: Be There  |  [LMB] Grav-Orb (1x)"
 		PerkType.SPATIAL_ECHO:
-			return "[SHIFT] Rewind Pos  |  [LMB] Ricochet Needler (8x4)"
-		PerkType.KINETIC_RICOCHET:
-			return "[SHIFT] 118% Bounce  |  [LMB] Orbital Cannon (1x3)"
+			return "[SHIFT] Hold to Rewind Yourself  |  [LMB] Needler (6x3)"
+		PerkType.ENCORE:
+			return "[SHIFT] Twice on the Beat: Guns Change  |  [LMB] Return Saw (5x)"
 		PerkType.CONCRETE_CONJURE:
-			return "[SHIFT] Mid-Air Slab  |  [LMB] Railgun Sniper (1x4)"
+			return "[SHIFT] Ground or Wall, [LMB] Places It  |  [LMB] Railgun (1x4)"
 		_:
-			return "[SHIFT] Perk  |  [LMB] Gun"
+			return "[SHIFT] Ability  |  [LMB] Gun"
 
 
 static func get_gun_name(perk_type: int) -> String:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
 			return "VORTEX SMG"
-		PerkType.SIDE_DASH:
-			return "BOLT SNIPER"
+		PerkType.GLIDE:
+			return "REDLINE REVOLVER"
 		PerkType.GREAT_STOMP:
 			return "KINETIC SHOTGUN"
-		PerkType.ACCELERATION:
-			return "GRAPPLE ROCKET"
 		PerkType.REPULSION_BLAST:
-			return "BREACH DOUBLE-BARREL"
-		PerkType.VELOCITY_CONVERTER:
+			return "GRAPPLE ROCKET"
+		PerkType.WRECKING_BALL:
+			return "TOW CABLE"
+		PerkType.BLINK_ORB:
 			return "GRAV-ORB LAUNCHER"
 		PerkType.SPATIAL_ECHO:
 			return "RICOCHET NEEDLER"
-		PerkType.KINETIC_RICOCHET:
-			return "ORBITAL CANNON"
+		PerkType.ENCORE:
+			return "RETURN SAW"
 		PerkType.CONCRETE_CONJURE:
 			return "RAILGUN SNIPER"
 		_:
@@ -3416,6 +3752,7 @@ static func get_gun_name(perk_type: int) -> String:
 static func is_gun_auto(perk_type: int) -> bool:
 	return (
 		perk_type == PerkType.PULL_GRAPPLE
+		or perk_type == PerkType.GLIDE
 		or perk_type == PerkType.SPATIAL_ECHO
 	)
 
@@ -3424,22 +3761,16 @@ static func get_gun_max_ammo(perk_type: int) -> int:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
 			return 36
-		PerkType.SIDE_DASH:
-			return 1
+		PerkType.GLIDE:
+			return 6
 		PerkType.GREAT_STOMP:
 			return 2
-		PerkType.ACCELERATION:
-			return 1
-		PerkType.REPULSION_BLAST:
-			return 1
-		PerkType.VELOCITY_CONVERTER:
-			return 1
+		PerkType.WRECKING_BALL:
+			return 2
 		PerkType.SPATIAL_ECHO:
-			return 8
-		PerkType.KINETIC_RICOCHET:
-			return 1
-		PerkType.CONCRETE_CONJURE:
-			return 1
+			return 6
+		PerkType.ENCORE:
+			return 5
 		_:
 			return 1
 
@@ -3448,19 +3779,13 @@ static func get_gun_max_reloads(perk_type: int) -> int:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
 			return 3
-		PerkType.SIDE_DASH:
-			return 4
+		PerkType.GLIDE:
+			return 3
 		PerkType.GREAT_STOMP:
 			return 3
-		PerkType.ACCELERATION:
-			return 0
-		PerkType.REPULSION_BLAST:
-			return 4
-		PerkType.VELOCITY_CONVERTER:
-			return 0
+		PerkType.WRECKING_BALL:
+			return 1
 		PerkType.SPATIAL_ECHO:
-			return 3
-		PerkType.KINETIC_RICOCHET:
 			return 2
 		PerkType.CONCRETE_CONJURE:
 			return 3
@@ -3471,19 +3796,17 @@ static func get_gun_max_reloads(perk_type: int) -> int:
 static func get_gun_reload_steps(perk_type: int) -> Array[String]:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
-			return ["UP", "DOWN", "UP", "DOWN", "UP", "DOWN", "UP", "DOWN", "UP", "DOWN"]
-		PerkType.SIDE_DASH:
-			return ["UP", "RIGHT", "DOWN", "LEFT"]
+			return ["UP", "DOWN", "UP"]
+		PerkType.GLIDE:
+			return ["LEFT", "DOWN", "RIGHT"]
 		PerkType.GREAT_STOMP:
 			return ["DOWN", "UP"]
-		PerkType.REPULSION_BLAST:
+		PerkType.WRECKING_BALL:
 			return ["DOWN", "RIGHT", "UP"]
 		PerkType.SPATIAL_ECHO:
-			return ["LEFT", "RIGHT", "LEFT", "RIGHT"]
-		PerkType.KINETIC_RICOCHET:
-			return ["LEFT", "DOWN", "RIGHT", "UP", "DOWN", "UP"]
+			return ["LEFT", "RIGHT"]
 		PerkType.CONCRETE_CONJURE:
-			return ["DOWN", "LEFT", "RIGHT", "DOWN", "UP"]
+			return ["DOWN", "LEFT", "UP"]
 		_:
 			return []
 
@@ -3494,8 +3817,6 @@ static func get_gun_reload_threshold(perk_type: int) -> float:
 			return 38.0
 		PerkType.SPATIAL_ECHO:
 			return 52.0
-		PerkType.KINETIC_RICOCHET:
-			return 58.0
 		PerkType.CONCRETE_CONJURE:
 			return 60.0
 		_:
@@ -3505,19 +3826,17 @@ static func get_gun_reload_threshold(perk_type: int) -> float:
 static func get_gun_reload_hint(perk_type: int) -> String:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
-			return "CRANK 5x: ↑↓↑↓↑↓↑↓↑↓"
-		PerkType.SIDE_DASH:
-			return "BOLT CYCLE: ↑ → ↓ ←"
+			return "CRANK: ↑ ↓ ↑"
+		PerkType.GLIDE:
+			return "SWING OUT: ← ↓ →"
 		PerkType.GREAT_STOMP:
 			return "PUMP: ↓ ↑"
-		PerkType.REPULSION_BLAST:
-			return "BREAK & SNAP: ↓ → ↑"
+		PerkType.WRECKING_BALL:
+			return "REWIND SPOOL: ↓ → ↑"
 		PerkType.SPATIAL_ECHO:
-			return "SHAKE FEED: ← → ← →"
-		PerkType.KINETIC_RICOCHET:
-			return "HEAVY BREACH: ← ↓ → ↑ ↓ ↑"
+			return "SHAKE FEED: ← →"
 		PerkType.CONCRETE_CONJURE:
-			return "COIL RACK: ↓ ← → ↓ ↑"
+			return "COIL RACK: ↓ ← ↑"
 		_:
 			return "SINGLE-SHOT"
 
@@ -3525,23 +3844,23 @@ static func get_gun_reload_hint(perk_type: int) -> String:
 static func get_gun_subtitle(perk_type: int) -> String:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
-			return "Hold [LMB] 36-rd Auto SMG  |  Reload: 5x ↑↓"
-		PerkType.SIDE_DASH:
-			return "[LMB] 155 DMG Auto-Lock Sniper  |  Reload: ↑→↓←"
+			return "Hold [LMB] 36-rd Auto SMG  |  Reload: ↑↓↑"
+		PerkType.GLIDE:
+			return "[LMB] Hits Harder the Faster You Move  |  Reload: ←↓→"
 		PerkType.GREAT_STOMP:
 			return "[LMB] 2-Shot Pump Buckshot + Kick  |  Reload: ↓↑"
-		PerkType.ACCELERATION:
-			return "[LMB] 1-Shot Grappleable Rocket (185 AoE)"
 		PerkType.REPULSION_BLAST:
-			return "[LMB] 1-Shot Twin-Barrel Mega-Kick  |  Reload: ↓→↑"
-		PerkType.VELOCITY_CONVERTER:
-			return "[LMB] 1-Shot Grappleable Vortex Orb (170 AoE)"
+			return "[LMB] Rocket  |  [RMB] Up Close to Ride It"
+		PerkType.WRECKING_BALL:
+			return "[LMB] Harpoon and Drag  |  [LMB] Again to Hurl  |  Reload: ↓→↑"
+		PerkType.BLINK_ORB:
+			return "[LMB] Vortex Orb That Gathers Enemies (170 AoE)"
 		PerkType.SPATIAL_ECHO:
-			return "Hold [LMB] 8-rd Homing Needler  |  Reload: ←→←→"
-		PerkType.KINETIC_RICOCHET:
-			return "[LMB] 280 DMG Explosive Beam  |  Reload: ←↓→↑↓↑"
+			return "Hold [LMB] 6-rd Homing Needler  |  Reload: ←→"
+		PerkType.ENCORE:
+			return "[LMB] Blade That Flies Back to You"
 		PerkType.CONCRETE_CONJURE:
-			return "[LMB] 200 DMG Piercing Railgun  |  Reload: ↓←→↓↑"
+			return "[LMB] 200 DMG Piercing Railgun  |  Reload: ↓←↑"
 		_:
 			return "[LMB] Fire"
 
@@ -3549,32 +3868,36 @@ static func get_gun_subtitle(perk_type: int) -> String:
 static func get_perk_color(perk_type: int) -> Color:
 	match perk_type:
 		PerkType.PULL_GRAPPLE:
-			return Color(0.24, 0.68, 0.72)
-		PerkType.SIDE_DASH:
-			return Color(0.62, 0.40, 0.74)
+			return Color(0.36, 0.52, 0.52)
+		PerkType.GLIDE:
+			return Color(0.50, 0.44, 0.56)
 		PerkType.GREAT_STOMP:
-			return Color(0.86, 0.44, 0.22)
-		PerkType.ACCELERATION:
-			return Color(0.80, 0.78, 0.28)
+			return Color(0.68, 0.38, 0.22)
 		PerkType.REPULSION_BLAST:
-			return Color(0.82, 0.24, 0.26)
-		PerkType.VELOCITY_CONVERTER:
-			return Color(0.86, 0.68, 0.28)
+			return Color(0.62, 0.24, 0.20)
+		PerkType.WRECKING_BALL:
+			return Color(0.74, 0.58, 0.24)
+		PerkType.BLINK_ORB:
+			return Color(0.60, 0.37, 0.40)
 		PerkType.SPATIAL_ECHO:
-			return Color(0.28, 0.74, 0.50)
-		PerkType.KINETIC_RICOCHET:
-			return Color(0.80, 0.34, 0.56)
+			return Color(0.36, 0.52, 0.38)
+		PerkType.ENCORE:
+			return Color(0.76, 0.73, 0.64)
 		PerkType.CONCRETE_CONJURE:
-			return Color(0.32, 0.62, 0.84)
+			return Color(0.36, 0.48, 0.60)
 		_:
 			return Color(0.76, 0.78, 0.78)
 
 
-func collect_perk(perk_type: int) -> void:
+func collect_perk(perk_type: int, place: int = PickupPlace.QUEUE) -> Dictionary:
 	var clamped_t := clampi(perk_type, 0, 8)
+	if place != PickupPlace.QUEUE and clamped_t == PerkType.REPULSION_BLAST:
+		_drop_spare_rockets()
 	var max_a := get_gun_max_ammo(clamped_t)
 	var max_r := get_gun_max_reloads(clamped_t)
-	perks.append({
+	if place == PickupPlace.SECTION_START:
+		_pad_batch += 1
+	var slot := {
 		"type": clamped_t,
 		"ammo": max_a,
 		"max_ammo": max_a,
@@ -3582,15 +3905,95 @@ func collect_perk(perk_type: int) -> void:
 		"max_reloads": max_r,
 		"committed_gun": false,
 		"gun_drawn": false,
-	})
-	var slot_idx := perks.size() - 1
-	if perks.size() == 1:
+		"batch": 0 if place == PickupPlace.QUEUE else _pad_batch,
+	}
+	if _boost_pending > 0.0:
+		slot["boost"] = true
+		slot["boost_left"] = _boost_pending
+		_boost_pending = 0.0
+	var was_armed := is_gun_in_hand()
+	var slot_idx := perks.size()
+	var takes_over := perks.is_empty()
+	if place != PickupPlace.QUEUE:
+		slot_idx = 0
+		for i in range(perks.size()):
+			if place == PickupPlace.SECTION_NEXT and int(perks[i].get("batch", 0)) == _pad_batch:
+				slot_idx = i + 1
+		takes_over = slot_idx == 0
+	if takes_over and reload_active:
+		_cancel_reload_gesture()
+	perks.insert(slot_idx, slot)
+	if takes_over:
 		active_perk_index = 0
+	elif slot_idx <= active_perk_index:
+		active_perk_index += 1
 	var p_name := get_perk_name(clamped_t)
 	var p_sub := get_perk_subtitle(clamped_t)
 	var p_col := get_perk_color(clamped_t)
 	perk_collected.emit(clamped_t, p_name, p_sub, p_col, slot_idx)
 	kinetic_event.emit("PERK: " + p_name, 0.0, 0.48, global_position)
+	if takes_over and was_armed:
+		_draw_active_weapon(slot)
+	return slot
+
+
+func _drop_spare_rockets() -> void:
+	for i in range(perks.size() - 1, -1, -1):
+		if int(perks[i]["type"]) == PerkType.REPULSION_BLAST and int(perks[i].get("batch", 0)) > 0:
+			perks.remove_at(i)
+			if active_perk_index > i:
+				active_perk_index -= 1
+	active_perk_index = clampi(active_perk_index, 0, maxi(perks.size() - 1, 0))
+
+
+func is_gun_in_hand() -> bool:
+	if perks.is_empty():
+		return false
+	return bool(perks[clampi(active_perk_index, 0, perks.size() - 1)]["gun_drawn"])
+
+
+func is_gun_dry(slot: Dictionary) -> bool:
+	return int(slot["ammo"]) <= 0 and int(slot.get("reloads_left", 0)) <= 0
+
+
+func collect_arena_weapon(perk_type: int) -> Dictionary:
+	for held in perks:
+		if int(held["type"]) != perk_type or not is_gun_dry(held):
+			continue
+		if perk_type == PerkType.WRECKING_BALL and _towed_enemy != null:
+			continue
+		if perk_type == PerkType.ENCORE and is_instance_valid(_saw_blade):
+			continue
+		held["ammo"] = get_gun_max_ammo(perk_type)
+		held["reloads_left"] = get_gun_max_reloads(perk_type)
+		held["max_reloads"] = held["reloads_left"]
+		held["gun_drawn"] = true
+		weapon_sfx_requested.emit("cock_up", 1.5, 1.10, 0.20)
+		kinetic_event.emit(get_gun_name(perk_type) + " REFILLED", 0.0, 0.40, global_position)
+		return held
+	var was_empty := perks.is_empty()
+	var slot := collect_perk(perk_type, PickupPlace.QUEUE)
+	if was_empty:
+		_draw_active_weapon(slot)
+	else:
+		slot["gun_drawn"] = true
+	return slot
+
+
+func _save_loadout() -> void:
+	_saved_loadout.clear()
+	for held in perks:
+		_saved_loadout.append([held, held.duplicate()])
+	_saved_loadout_index = active_perk_index
+
+
+func _restore_loadout() -> void:
+	clear_perks()
+	for entry in _saved_loadout:
+		var held: Dictionary = entry[0]
+		held.merge(entry[1], true)
+		perks.append(held)
+	active_perk_index = clampi(_saved_loadout_index, 0, maxi(perks.size() - 1, 0))
 
 
 func holds_perk(entry: Dictionary) -> bool:
@@ -3601,39 +4004,25 @@ func holds_perk(entry: Dictionary) -> bool:
 
 
 func equip_arena_weapon(perk_type: int) -> void:
-	clear_perks()
-	collect_perk(perk_type)
-	if not perks.is_empty():
-		perks[0]["gun_drawn"] = true
-		perks[0]["committed_gun"] = true
-		active_perk_index = 0
-		_wpn_equip_dip = 0.24
-		weapon_sfx_requested.emit("weapon_switch", 0.0, 1.04, 0.12)
-
-
-func drop_empty_guns() -> void:
-	for i in range(perks.size() - 1, -1, -1):
-		if int(perks[i]["ammo"]) <= 0 and int(perks[i].get("reloads_left", 0)) <= 0:
-			perks.remove_at(i)
-	active_perk_index = clampi(active_perk_index, 0, maxi(perks.size() - 1, 0))
-
-
-func draw_collected_weapon() -> void:
-	if perks.is_empty():
-		return
-	active_perk_index = perks.size() - 1
-	_draw_active_weapon(perks[active_perk_index])
+	collect_arena_weapon(perk_type)
 
 
 func notify_prompt_dismissed() -> void:
 	_mouse_capture_cooldown = maxf(_mouse_capture_cooldown, 0.14)
 
 
+func _drop_all_guns() -> void:
+	moves.cancel()
+	_drop_towed_enemy()
+	_saw_blade = null
+	clear_perks()
+
+
 func clear_perks() -> void:
-	_cancel_side_dash_slowmo()
 	_cancel_reload_gesture()
 	perks.clear()
 	active_perk_index = 0
+	_boost_pending = 0.0
 
 
 func notify_mouse_recaptured() -> void:
@@ -3643,8 +4032,11 @@ func notify_mouse_recaptured() -> void:
 func _cycle_active_perk(step: int) -> void:
 	if perks.size() <= 1:
 		return
+	var was_armed := is_gun_in_hand()
 	active_perk_index = posmod(active_perk_index + step, perks.size())
 	perk_switched.emit(active_perk_index, int(perks[active_perk_index]["type"]))
+	if was_armed and not is_gun_in_hand():
+		_draw_active_weapon(perks[active_perk_index])
 
 
 func _consume_active_perk() -> int:
@@ -3652,12 +4044,19 @@ func _consume_active_perk() -> int:
 		return -1
 	active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
 	var p_type: int = int(perks[active_perk_index]["type"])
+	var was_armed := is_gun_in_hand()
+	if p_type == PerkType.WRECKING_BALL and _towed_enemy != null:
+		_drop_towed_enemy()
+	elif p_type == PerkType.ENCORE:
+		_saw_blade = null
 	perks.remove_at(active_perk_index)
 	if perks.is_empty():
 		active_perk_index = 0
 	else:
 		active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
 	perk_used.emit(p_type, get_perk_name(p_type), get_perk_color(p_type))
+	if was_armed and not perks.is_empty() and not is_gun_in_hand():
+		_draw_active_weapon(perks[active_perk_index])
 	return p_type
 
 
@@ -3668,25 +4067,131 @@ func _try_use_active_perk(has_anchor: bool, anchor_pos: Vector3) -> void:
 	active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
 	var slot: Dictionary = perks[active_perk_index]
 	var p_type: int = int(slot["type"])
+	if moves.is_busy():
+		return
+	if p_type == PerkType.ENCORE:
+		moves.press_encore(slot)
+		return
+	if is_rocket_ride_slot(slot):
+		_pull_to_rocket()
+		return
+	if p_type == PerkType.REPULSION_BLAST:
+		if not moves.throw_mine(slot):
+			drop_perk_slot(slot)
+		return
+	if _activate_perk(p_type, has_anchor, anchor_pos):
+		_consume_active_perk()
+
+
+func drop_perk_slot(slot: Dictionary) -> void:
+	for i in range(perks.size()):
+		if not is_same(perks[i], slot):
+			continue
+		var keep: Dictionary = perks[clampi(active_perk_index, 0, perks.size() - 1)]
+		active_perk_index = i
+		_consume_active_perk()
+		for k in range(perks.size()):
+			if is_same(perks[k], keep):
+				active_perk_index = k
+		return
+
+
+func give_back_perk(perk_type: int) -> void:
+	for held in perks:
+		if int(held["type"]) == perk_type:
+			return
+	collect_perk(perk_type, PickupPlace.SECTION_START)
+
+
+func encore_guns(slot: Dictionary, seconds: float, perfect: bool) -> void:
+	drop_perk_slot(slot)
+	for held in perks:
+		held["boost"] = true
+		held["boost_left"] = seconds
+	if perks.is_empty():
+		_boost_pending = seconds
+	_shake_trauma = clampf(_shake_trauma + 0.3, 0.0, 1.0)
+	_spawn_fx_ring(global_position + Vector3(0.0, 0.9, 0.0), Vector3.UP, get_perk_color(PerkType.ENCORE), 0.4, 6.0)
+	_trigger_kinetic_feedback("PERFECT ENCORE" if perfect else "ENCORE", 0.0, 1.0)
+
+
+func is_encore_on() -> bool:
+	return get_gun_power() > 1.0
+
+
+func get_gun_power() -> float:
+	if perks.is_empty():
+		return 1.0
+	return ENCORE_GUN_POWER if bool(perks[clampi(active_perk_index, 0, perks.size() - 1)].get("boost", false)) else 1.0
+
+
+func _activate_perk(p_type: int, has_anchor: bool, anchor_pos: Vector3) -> bool:
 	match p_type:
 		PerkType.PULL_GRAPPLE:
-			_activate_pull_grapple_perk(has_anchor, anchor_pos)
-		PerkType.SIDE_DASH:
-			_begin_side_dash_slowmo()
+			return _activate_pull_grapple_perk(has_anchor, anchor_pos)
+		PerkType.GLIDE:
+			moves.start_glide(perks[active_perk_index])
+			return false
 		PerkType.GREAT_STOMP:
 			_activate_great_stomp_perk()
-		PerkType.ACCELERATION:
-			_activate_acceleration_perk()
-		PerkType.REPULSION_BLAST:
-			_activate_repulsion_blast_perk()
-		PerkType.VELOCITY_CONVERTER:
-			_activate_velocity_converter_perk()
+
+		PerkType.WRECKING_BALL:
+			_activate_wrecking_ball_perk()
+		PerkType.BLINK_ORB:
+			moves.throw_orb()
 		PerkType.SPATIAL_ECHO:
-			_activate_spatial_echo_perk()
-		PerkType.KINETIC_RICOCHET:
-			_activate_kinetic_ricochet_perk()
+			if _echo_history.size() < 8:
+				kinetic_event.emit("NOTHING TO REWIND YET", 0.0, 0.25, global_position)
+				return false
+			if _ridden_rocket != null:
+				_dismount_rocket()
+			moves.start_rewind()
 		PerkType.CONCRETE_CONJURE:
-			_activate_concrete_conjure_perk()
+			moves.start_placing()
+	return true
+
+
+func is_rocket_ride_slot(slot: Dictionary) -> bool:
+	return bool(slot.get("rides_rocket", false))
+
+
+func is_holding_rocket_ride() -> bool:
+	return not perks.is_empty() and is_rocket_ride_slot(perks[clampi(active_perk_index, 0, perks.size() - 1)])
+
+
+func _find_own_rocket() -> WeaponProjectile:
+	var best: WeaponProjectile = null
+	for n in get_tree().get_nodes_in_group(&"weapon_projectiles"):
+		var r := n as WeaponProjectile
+		if r == null or r.kind != WeaponProjectile.ProjKind.ROCKET or r.is_queued_for_deletion() or r.is_ridden:
+			continue
+		if best == null or r.life > best.life:
+			best = r
+	return best
+
+
+func _pull_to_rocket() -> void:
+	var rocket := _find_own_rocket()
+	if rocket == null:
+		kinetic_event.emit("FIRE THE ROCKET FIRST", 0.0, 0.3, global_position)
+		return
+	if _gap_to_rocket(rocket) > RIDE_REACH:
+		kinetic_event.emit("TOO FAR FROM THE ROCKET", 0.0, 0.3, global_position)
+		return
+	_mount_rocket(rocket)
+
+
+func _leave_rocket_for_good() -> void:
+	var flat := _surf_vel(velocity)
+	_dismount_rocket()
+	velocity = flat + Vector3(0.0, 6.5, 0.0)
+	_recent_horiz_vel = flat
+	_recent_horiz_timer = 0.22
+	for held in perks:
+		if int(held["type"]) == PerkType.REPULSION_BLAST:
+			drop_perk_slot(held)
+			break
+	_trigger_kinetic_feedback("OFF THE ROCKET", 0.0, 0.6)
 
 
 func _find_pull_grapple_point(has_anchor: bool, anchor_pos: Vector3) -> Dictionary:
@@ -3706,12 +4211,14 @@ func _find_pull_grapple_point(has_anchor: bool, anchor_pos: Vector3) -> Dictiona
 	return {"hit": true, "pos": hit_p}
 
 
-func _activate_pull_grapple_perk(has_anchor: bool, anchor_pos: Vector3) -> void:
+func _activate_pull_grapple_perk(has_anchor: bool, anchor_pos: Vector3) -> bool:
 	var target := _find_pull_grapple_point(has_anchor, anchor_pos)
 	if not target["hit"]:
 		kinetic_event.emit("NO GRAPPLE TARGET", 0.0, 0.25, global_position)
-		return
-	_consume_active_perk()
+		return false
+	if _ridden_rocket != null:
+		_dismount_rocket()
+	moves.cancel_move()
 	if _active_rail != null:
 		_detach_rail()
 	_end_wallrun()
@@ -3727,66 +4234,17 @@ func _activate_pull_grapple_perk(has_anchor: bool, anchor_pos: Vector3) -> void:
 	floor_snap_length = 0.0
 	_just_launched = true
 	var cur_spd := maxf(velocity.length(), _recent_horiz_vel.length())
-	_pull_grapple_speed = clampf(maxf(cur_spd + 5.0, 26.0), 26.0, maxf(42.0, _effective_speed_cap()))
-	_trigger_kinetic_feedback("PULL GRAPPLE", 5.0, 0.85)
-
-
-func _begin_side_dash_slowmo() -> void:
-	dash_slowmo_active = true
-	dash_slowmo_ratio = 1.0
-	_dash_slowmo_start_ms = Time.get_ticks_msec()
-	_dash_entry_fwd = _look_surf_fwd()
-	Engine.time_scale = 0.10
-
-
-func _cancel_side_dash_slowmo() -> void:
-	if dash_slowmo_active:
-		dash_slowmo_active = false
-		dash_slowmo_ratio = 0.0
-		Engine.time_scale = 1.0
-
-
-func _execute_side_dash(dir_sign: int) -> void:
-	dash_slowmo_active = false
-	dash_slowmo_ratio = 0.0
-	Engine.time_scale = 1.0
-	_consume_active_perk()
-
-	if _active_rail != null:
-		_detach_rail()
-	_end_wallrun()
-	_release_grapple()
-	_is_sliding = false
-	_is_slamming = false
-	_was_slamming = false
-	great_stomp_active = false
-	_great_stomp_stored_speed = 0.0
-	_slam_time = 0.0
-	_just_launched = true
-	floor_snap_length = 0.0
-
-	var base_fwd := _dash_entry_fwd
-	if base_fwd.length_squared() < 0.0004:
-		base_fwd = _look_surf_fwd()
-	var side_vec := Vector3(-base_fwd.z, 0.0, base_fwd.x) * float(dir_sign)
-	side_vec = side_vec.normalized()
-
-	var cur_h := maxf(_surf_vel(velocity).length(), _recent_horiz_vel.length())
-	var dash_spd := clampf(maxf(cur_h + 3.5, 24.0), 24.0, _effective_speed_cap())
-	var dash_up := clampf(maxf(velocity.y, 6.2), 6.2, 8.2)
-	_set_surf_and_up(side_vec * dash_spd, dash_up)
-	_recent_horiz_vel = _surf_vel(velocity)
-	_recent_horiz_timer = 0.22
-
-	_dash_yaw_remaining = 0.0
-	_dash_turn_speed = 0.0
-	_dash_input_lock_timer = 0.12
-	_cam_roll += -float(dir_sign) * deg_to_rad(6.0)
-	_trigger_kinetic_feedback("SIDE DASH RIGHT" if dir_sign > 0 else "SIDE DASH LEFT", 3.5, 0.90)
+	var pull_gain := 3.0
+	_pull_grapple_speed = clampf(maxf(cur_spd + pull_gain, 24.0), 24.0, max_hard_speed)
+	_trigger_kinetic_feedback("PULL GRAPPLE", pull_gain, 0.85)
+	return true
 
 
 func _activate_great_stomp_perk() -> void:
-	_consume_active_perk()
+	if _ridden_rocket != null:
+		_dismount_rocket()
+	moves.cancel_move()
+
 	if _active_rail != null:
 		_detach_rail()
 	_end_wallrun()
@@ -3798,9 +4256,7 @@ func _activate_great_stomp_perk() -> void:
 		_just_launched = true
 		floor_snap_length = 0.0
 		var release_dir := _look_surf_fwd()
-		var out_h_spd := minf(stored_spd + 2.5, perk_max_speed) if stored_spd > 1.0 else 0.0
-		if out_h_spd > max_hard_speed:
-			speed_cap_override = minf(maxf(speed_cap_override, out_h_spd), perk_max_speed)
+		var out_h_spd := minf(maxf(stored_spd + 1.5, 15.0), max_hard_speed) if stored_spd > 1.0 else 0.0
 		var out_h := release_dir * out_h_spd
 		_set_surf_and_up(out_h, 24.0)
 		_recent_horiz_vel = out_h
@@ -3808,10 +4264,11 @@ func _activate_great_stomp_perk() -> void:
 		_cam_land_vel -= 6.8
 		_cam_pitch_kick += 0.085
 		_shake_trauma = clampf(_shake_trauma + 0.55, 0.0, 1.0)
-		_trigger_kinetic_feedback("GREAT STOMP LAUNCH!", 2.5 if stored_spd > 1.0 else 0.0, 1.15)
+		_trigger_kinetic_feedback("GREAT STOMP LAUNCH!", 1.5 if stored_spd > 1.0 else 0.0, 1.15)
 		_trigger_world_impact(1.35, global_position)
 	else:
 		great_stomp_active = true
+		moves.start_dive()
 		_great_stomp_stored_speed = stored_spd
 		_is_slamming = true
 		_was_slamming = true
@@ -3821,269 +4278,316 @@ func _activate_great_stomp_perk() -> void:
 		kinetic_event.emit("GREAT STOMP DIVE", 0.0, 0.70, global_position)
 
 
-func _activate_acceleration_perk() -> void:
-	_consume_active_perk()
-	if _active_rail != null:
-		_rail_speed = minf(_rail_speed + 10.0, perk_max_speed)
-		speed_cap_override = minf(maxf(speed_cap_override, _rail_speed), perk_max_speed)
-		_cam_pitch_kick += 0.045
-		_trigger_kinetic_feedback("OVERCAP SURGE", 10.0, 1.05)
+func _get_world_parent() -> Node:
+	if get_tree() != null and get_tree().current_scene != null:
+		return get_tree().current_scene
+	return get_parent()
+
+
+func _activate_wrecking_ball_perk() -> void:
+	wrecking_duration = 4.0
+	wrecking_timer = wrecking_duration
+	_wrecking_min_speed = 16.0
+	_wrecking_hits.clear()
+	_trigger_kinetic_feedback("WRECKING BALL", 0.0, 0.95)
+	KineticAudio.play_world_3d("metal_slam_01", global_position, 0.0, 0.72, 0.04, 22.0, 140.0, KineticAudio.BUS_WORLD)
+
+
+func _update_wrecking(delta: float) -> void:
+	_wrecking_warn_cd = maxf(0.0, _wrecking_warn_cd - delta)
+	if wrecking_timer <= 0.0:
 		return
-
-	var cur_h := _surf_vel(velocity)
-	var cur_spd := cur_h.length()
-	var boost_dir := cur_h.normalized() if cur_spd > 1.0 else _look_surf_fwd()
-	var new_spd := minf(cur_spd + 10.0, perk_max_speed)
-	speed_cap_override = minf(maxf(speed_cap_override, new_spd), perk_max_speed)
-	_set_surf_vel(boost_dir * new_spd)
-	_recent_horiz_vel = _surf_vel(velocity)
-	_recent_horiz_timer = 0.22
-	_cam_pitch_kick += 0.045
-	_trigger_kinetic_feedback("OVERCAP SURGE", 10.0, 1.05)
-
-
-func _activate_repulsion_blast_perk() -> void:
-	_consume_active_perk()
-	if _active_rail != null:
-		_detach_rail()
-	_end_wallrun()
-	_release_grapple()
-	_is_sliding = false
-	_is_slamming = false
-	_was_slamming = false
-	great_stomp_active = false
-	_great_stomp_stored_speed = 0.0
-	_just_launched = true
-	floor_snap_length = 0.0
-
-	var aim_dir := (-camera.global_basis.z).normalized()
-	var blast_dir := -aim_dir
-	var impulse := blast_dir * 19.5
-	var new_vel := velocity + impulse
-	if blast_dir.y > 0.55:
-		new_vel.y = clampf(maxf(velocity.y, 0.0) + blast_dir.y * 20.0, 14.0, 27.0)
-	elif blast_dir.y > -0.15:
-		new_vel.y = maxf(new_vel.y, 6.2)
-
-	var new_h := Vector3(new_vel.x, 0.0, new_vel.z).length()
-	if new_h > perk_max_speed:
-		var h_clamped := Vector3(new_vel.x, 0.0, new_vel.z).normalized() * perk_max_speed
-		new_vel.x = h_clamped.x
-		new_vel.z = h_clamped.z
-		new_h = perk_max_speed
-	if new_h > max_hard_speed:
-		speed_cap_override = minf(maxf(speed_cap_override, new_h), perk_max_speed)
-	velocity = new_vel
-	_recent_horiz_vel = _surf_vel(velocity)
-	_recent_horiz_timer = 0.22
-	_cam_pitch_kick += 0.065
-	_spawn_parkour_particles(camera.global_position + aim_dir * 1.1, aim_dir, 0.95)
-	_trigger_kinetic_feedback("REPULSION BLAST", 0.0, 0.95)
-
-
-func _activate_velocity_converter_perk() -> void:
-	_consume_active_perk()
-	if _active_rail != null:
-		_detach_rail()
-	_end_wallrun()
-	_release_grapple()
-	_is_sliding = false
-	_is_slamming = false
-	_was_slamming = false
-	great_stomp_active = false
-	_great_stomp_stored_speed = 0.0
-	_just_launched = true
-	floor_snap_length = 0.0
-
-	var cur_h := maxf(_surf_vel(velocity).length(), _recent_horiz_vel.length())
-	var launch_y := clampf(13.0 + cur_h * 0.62, 16.0, 40.0)
-	var rem_h := clampf(cur_h * 0.36, 9.5, 16.5)
-	var fwd := _surf_vel(velocity).normalized() if _surf_vel(velocity).length() > 1.2 else _look_surf_fwd()
-	_set_surf_and_up(fwd * rem_h, launch_y)
-	_recent_horiz_vel = fwd * rem_h
-	_recent_horiz_timer = 0.20
-	_cam_pitch_kick += 0.095
-	var est_h := (launch_y * launch_y) / (2.0 * gravity)
-	_spawn_parkour_particles(global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP, 1.0)
-	_trigger_kinetic_feedback("VELOCITY CONVERT +%.0fM" % est_h, 0.0, 1.05)
-
-
-func _activate_spatial_echo_perk() -> void:
-	if not echo_ready:
-		kinetic_event.emit("ECHO BUILDING...", 0.0, 0.25, global_position)
+	wrecking_timer = maxf(0.0, wrecking_timer - delta)
+	for id in _wrecking_hits.keys():
+		_wrecking_hits[id] = float(_wrecking_hits[id]) - delta
+		if float(_wrecking_hits[id]) <= 0.0:
+			_wrecking_hits.erase(id)
+	var dir := velocity.normalized() if velocity.length() > 3.0 else _recent_horiz_vel.normalized()
+	var spd := maxf(velocity.length(), _recent_horiz_vel.length())
+	if spd < 2.0:
 		return
-	_consume_active_perk()
-	if _active_rail != null:
-		_detach_rail()
-	_end_wallrun()
-	_release_grapple()
-	_is_sliding = false
-	_is_slamming = false
-	_was_slamming = false
-	great_stomp_active = false
-	_great_stomp_stored_speed = 0.0
-	_just_launched = true
-	floor_snap_length = 0.0
+	var mid := global_position + Vector3(0.0, _current_col_height * 0.5, 0.0)
+	var reach := mid + dir * (spd * delta * 2.0 + 0.6)
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w == null or not w.is_solid() or not w.is_swept(mid, reach):
+			continue
+		if spd < _wrecking_min_speed:
+			if _wrecking_warn_cd <= 0.0:
+				_wrecking_warn_cd = 0.8
+				kinetic_event.emit("TOO SLOW TO BREAK IT", 0.0, 0.40, global_position)
+			continue
+		_smash_through(w, dir, spd)
+	if spd < _wrecking_min_speed:
+		return
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned or _wrecking_hits.has(e.get_instance_id()):
+			continue
+		var pt := e.get_aim_target_pos()
+		if Geometry3D.get_closest_point_to_segment(pt, mid, reach).distance_to(pt) > 2.7:
+			continue
+		_wrecking_hits[e.get_instance_id()] = 0.7
+		var killed := e.take_damage(50.0 + spd * 5.5, pt, dir * (spd + 16.0) + Vector3(0.0, 6.0, 0.0))
+		notify_enemy_hit(killed, e.is_minor_enemy())
+		_spawn_rubble(pt, dir, spd, 5)
+		_wreck_impact(pt, dir)
 
-	var cur_h_vec := _surf_vel(velocity)
-	var fall_harvest := absf(minf(velocity.y, 0.0)) * 1.12
-	var keep_spd := maxf(maxf(cur_h_vec.length(), _recent_horiz_vel.length()), maxf(velocity.length() * 1.02, fall_harvest))
-	if fall_harvest > 12.0:
-		keep_spd = maxf(keep_spd + 4.5, 30.0)
+
+func _smash_through(w: BreakableWall, dir: Vector3, spd: float) -> void:
+	var hit := w.shatter(global_position + Vector3(0.0, 0.9, 0.0), dir, spd)
+	if w is FleshWall:
+		_shake_trauma = clampf(_shake_trauma + 0.55, 0.0, 1.0)
 	else:
-		keep_spd = maxf(keep_spd, 20.0)
-	keep_spd = minf(keep_spd, perk_max_speed)
-	if keep_spd > max_hard_speed:
-		speed_cap_override = minf(maxf(speed_cap_override, keep_spd), perk_max_speed)
-
-	var out_dir := _look_surf_fwd()
-	if cur_h_vec.length() > 8.0 and cur_h_vec.normalized().dot(out_dir) > 0.35:
-		out_dir = cur_h_vec.normalized().slerp(out_dir, 0.65).normalized()
-
-	var dest := echo_target_pos + Vector3(0.0, 0.35, 0.0)
-	global_position = dest
-	var out_y := clampf(maxf(velocity.y, 10.4), 10.4, 13.5)
-	_set_surf_and_up(out_dir * keep_spd, out_y)
-	_recent_horiz_vel = out_dir * keep_spd
-	_recent_horiz_timer = 0.24
-	_echo_history.clear()
-	echo_ready = false
-	_spawn_parkour_particles(dest + Vector3(0.0, 0.65, 0.0), out_dir, 0.95)
-	_trigger_kinetic_feedback("SPATIAL ECHO  %.0f M/S" % keep_spd, 0.0, 1.05)
-
-
-func _activate_kinetic_ricochet_perk() -> void:
-	_consume_active_perk()
-	if _is_wallrunning:
-		_end_wallrun()
-	ricochet_timer = ricochet_duration
-	_spawn_parkour_particles(global_position + Vector3(0.0, 0.9, 0.0), _look_surf_fwd(), 0.65)
-	_trigger_kinetic_feedback("RICOCHET ARMED (3.5S)", 0.0, 0.65)
+		_blast_behind_wall(hit, dir)
+		_spawn_rubble(hit, dir, spd, 9)
+		_wreck_impact(hit, dir, 1.0)
+	KineticAudio.play_body_smash(w.get_smash_sound())
+	wrecking_timer = minf(wrecking_timer + WRECKING_WALL_SEC, maxf(wrecking_duration, wrecking_timer))
+	var out_spd := minf(maxf(spd + 1.5, 15.0), _effective_speed_cap()) if spd > 1.0 else spd
+	if velocity.length() > 1.0:
+		velocity = velocity.normalized() * out_spd
+	else:
+		velocity = dir * out_spd
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.22
+	bounce_chain += 1
+	max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+	course_max_chain = maxi(course_max_chain, bounce_chain)
+	_chain_reset_timer = 0.0
+	_cam_pitch_kick -= 0.055
+	_cam_land_vel -= 1.7
+	shockwave_triggered.emit(0.85, hit)
+	_trigger_kill_hitstop(74, 0.07)
+	_trigger_kinetic_feedback("SMASHED THROUGH  +%.1f SEC" % WRECKING_WALL_SEC, 1.5, 1.25)
 
 
-func _activate_concrete_conjure_perk() -> void:
-	_consume_active_perk()
-	var fwd := _look_surf_fwd()
-	var spawn_pos := global_position + fwd * 2.2 + Vector3(0.0, -0.58, 0.0)
-	var yaw := atan2(-fwd.x, -fwd.z)
-
-	var body := StaticBody3D.new()
-	body.name = "ConjuredConcreteSlab"
-	body.collision_layer = 1
-	body.collision_mask = 0
-	body.position = spawn_pos
-	body.rotation = Vector3(0.0, yaw, 0.0)
-
-	var slab_sz := Vector3(6.8, 0.68, 9.8)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.24, 0.42, 0.56, 0.92)
-	mat.emission_enabled = true
-	mat.emission = Color(0.36, 0.80, 1.0)
-	mat.emission_energy_multiplier = 1.25
-	mat.roughness = 0.42
-	mat.metallic = 0.25
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = slab_sz
-	mi.mesh = bm
-	mi.material_override = mat
-	body.add_child(mi)
-
-	var col := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = slab_sz
-	col.shape = bs
-	body.add_child(col)
-
-	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
-	if parent_node != null:
-		parent_node.add_child(body)
-		_conjured_slabs.append({"node": body, "mat": mat, "life": 4.5})
-
-	_spawn_parkour_particles(spawn_pos + Vector3(0.0, 0.35, 0.0), Vector3.UP, 0.80)
-	_trigger_kinetic_feedback("CONCRETE CONJURE", 0.0, 0.72)
+func notify_wall_smashed(w: BreakableWall, from: Vector3, dir: Vector3, spd: float) -> void:
+	var hit := w.shatter(from, dir, spd)
+	_blast_behind_wall(hit, dir)
+	var near := clampf(1.0 - global_position.distance_to(hit) / 70.0, 0.15, 1.0)
+	_spawn_rubble(hit, dir, spd, 7)
+	_wreck_impact(hit, dir, near)
+	if from.distance_to(global_position) < 5.0:
+		KineticAudio.play_body_smash(w.get_smash_sound())
+	_trigger_kill_hitstop(60, 0.12)
+	kinetic_event.emit("WALL BROKEN", 0.0, 0.70, hit)
 
 
-func _check_perk_kinetic_ricochet(pre_vel: Vector3) -> bool:
-	var count := get_slide_collision_count()
-	if count <= 0:
+func break_wall_with_body(w: BreakableWall, from: Vector3, vel: Vector3) -> bool:
+	var spd := vel.length()
+	if spd < 0.5:
 		return false
-	var pre_h := _surf_vel(pre_vel)
-	var pre_speed := maxf(maxf(pre_h.length(), pre_vel.length()), _recent_horiz_vel.length())
-	if pre_speed < 5.0:
+	if w.fragile and spd < 36.0:
+		_smash_fragile(w, from, vel / spd, maxf(spd, 18.0))
+	elif w.fragile or spd > 26.0:
+		notify_wall_smashed(w, from, vel / spd, spd)
+	else:
+		w.take_hit(spd * 5.0, w.get_nearest_point(from), vel / spd)
 		return false
+	return true
 
-	for i in range(count):
-		var col := get_slide_collision(i)
-		var wn := col.get_normal()
-		if wn.y < 0.65:
-			var is_ceiling := wn.y <= -0.60
-			var out_speed := clampf(maxf(pre_speed * 1.18, 28.0), 28.0, perk_max_speed)
-			if out_speed > max_hard_speed:
-				speed_cap_override = minf(maxf(speed_cap_override, out_speed), perk_max_speed)
 
-			var new_vel := Vector3.ZERO
-			if is_ceiling:
-				var reflected_3d := pre_vel.bounce(wn)
-				var ref_3d_dir := reflected_3d.normalized() if reflected_3d.length() > 0.5 else wn
-				new_vel = ref_3d_dir * out_speed
-			else:
-				var wn_h := Vector3(wn.x, 0.0, wn.z)
-				if wn_h.length_squared() < 0.001:
-					continue
-				wn_h = wn_h.normalized()
-				var in_h := pre_h if pre_h.length() > 1.0 else (_recent_horiz_vel if _recent_horiz_vel.length() > 1.0 else _look_surf_fwd() * pre_speed)
-				var in_dir := in_h.normalized()
-				var ref_h := in_dir.bounce(wn_h)
-				if ref_h.dot(wn_h) < 0.15:
-					ref_h = (ref_h + wn_h * 0.45).normalized()
-				else:
-					ref_h = ref_h.normalized()
-				new_vel = Vector3(ref_h.x * out_speed, maxf(pre_vel.y, 9.4), ref_h.z * out_speed)
+func hurt_wall(w: BreakableWall, amount: float, at: Vector3, dir: Vector3) -> bool:
+	if w == null or not w.is_solid():
+		return false
+	hitmarker_timer = maxf(hitmarker_timer, 0.08)
+	if not w.take_hit(maxf(amount, maxf(24.0, w._get_toughness() * 0.06)), at, dir):
+		return false
+	var near := clampf(1.0 - global_position.distance_to(at) / 40.0, 0.0, 1.0)
+	_shake_trauma = clampf(_shake_trauma + 0.16 * near, 0.0, 1.0)
+	if not w.fragile:
+		_blast_behind_wall(at, dir)
+		_wreck_impact(at, dir, near)
+	return true
 
-			if _active_rail != null:
-				_detach_rail()
-			_end_wallrun()
-			_release_grapple()
-			_is_sliding = false
-			_is_slamming = false
-			_was_slamming = false
-			great_stomp_active = false
-			_just_launched = true
-			floor_snap_length = 0.0
-			ricochet_timer = 0.0
-			_ricochet_wall_suppress_timer = 0.55
-			_last_wall_normal = wn
-			_wall_regrab_timer = 0.55
 
-			global_position += wn * 0.35
-			velocity = new_vel
-			_recent_horiz_vel = _surf_vel(velocity)
-			_recent_horiz_timer = 0.24
-			bounce_chain += 1
-			max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
-			course_max_chain = maxi(course_max_chain, bounce_chain)
-			_chain_reset_timer = 0.0
+func _drill_walls(origin: Vector3, dir: Vector3, max_range: float, amount: float) -> Vector3:
+	var end := origin + dir * max_range
+	var fx := ImpactFx.of(self)
+	var from := origin
+	for k in 5:
+		var q := PhysicsRayQueryParameters3D.create(from, end, 1)
+		q.collide_with_areas = false
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit.is_empty():
+			return end
+		var at: Vector3 = hit["position"]
+		var w := hit["collider"] as BreakableWall
+		if w == null or not hurt_wall(w, amount, at, dir):
+			if w == null:
+				fx.hit_wall(hit, dir, clampf(amount / 160.0, 0.5, 1.3))
+			return at
+		from = at + dir * 0.7
+	return from
 
-			_spawn_parkour_particles(col.get_position() + wn * 0.16, wn, 1.15)
-			_trigger_kinetic_feedback("KINETIC RICOCHET x118%", out_speed - pre_speed, 1.15)
+
+func break_fragile_around(pos: Vector3, radius: float) -> void:
+	ImpactFx.of(self).hit_props_around(pos, radius * 1.15, 170.0, 15.0)
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w == null or not w.fragile or not w.is_solid():
+			continue
+		var near := w.get_nearest_point(pos)
+		if near.distance_to(pos) < radius:
+			_smash_fragile(w, pos, (near - pos).normalized() if near.distance_to(pos) > 0.3 else _look_surf_fwd(), 26.0)
+
+
+func _update_fragile_hits(delta: float) -> void:
+	var forced := moves.is_gliding() or grapple_mode == GrappleMode.PULL or great_stomp_active
+	var dir := velocity.normalized()
+	var spd := velocity.length()
+	if not forced and Vector2(velocity.x, velocity.z).length() < BARGE_SPEED:
+		return
+	var mid := global_position + Vector3(0.0, _current_col_height * 0.5, 0.0)
+	var reach := mid + dir * (spd * delta * 2.0 + 0.6)
+	if forced or wrecking_timer > 0.0 or spd > PROP_BARGE_SPEED:
+		_barge_props(mid, dir, spd)
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w == null or not w.fragile or not w.is_solid() or not w.is_swept(mid, reach):
+			continue
+		_smash_fragile(w, mid, dir, spd)
+		if not forced:
+			velocity.x *= BARGE_KEEP
+			velocity.z *= BARGE_KEEP
+
+
+func _barge_props(mid: Vector3, dir: Vector3, spd: float) -> void:
+	if ImpactFx.of(self).hit_props_around(mid + dir * 0.7, 0.95, 50.0 + spd * 7.0, minf(spd * 0.75, 24.0), dir) > 0:
+		_shake_trauma = clampf(_shake_trauma + 0.14, 0.0, 1.0)
+
+
+func _pull_through_fragile(dir: Vector3) -> bool:
+	var spd := maxf(velocity.length(), PULL_SPEED * 0.75)
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w == null or not w.fragile or not w.is_solid() or not w.is_swept(grapple_point, grapple_point):
+			continue
+		_smash_fragile(w, global_position + Vector3(0.0, 1.0, 0.0), dir, spd)
+		_release_grapple(false, false)
+		velocity = dir * spd + Vector3(0.0, 2.0, 0.0)
+		return true
+	return false
+
+
+func _kick_fragile(origin: Vector3, fwd: Vector3) -> bool:
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w == null or not w.is_solid() or not w.is_swept(origin, origin + fwd * 3.8):
+			continue
+		if w.fragile:
+			_smash_fragile(w, origin, fwd, 30.0)
+			return true
+		if hurt_wall(w, 90.0 + _kick_launch_speed * 7.0, w.get_nearest_point(origin + fwd * 2.0), fwd):
 			return true
 	return false
 
 
+func _can_kick_through(origin: Vector3, e: KineticEnemy) -> bool:
+	var space := get_world_3d().direct_space_state
+	for target: Vector3 in [e.get_aim_target_pos(), e.global_position + Vector3(0.0, 0.7, 0.0)]:
+		var from := origin
+		for k in 3:
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, target, 1))
+			if hit.is_empty():
+				return true
+			var w := hit["collider"] as BreakableWall
+			if w == null or not w.fragile:
+				break
+			var dir := (target - origin).normalized()
+			_smash_fragile(w, origin, dir, 30.0)
+			from = (hit["position"] as Vector3) + dir * 0.7
+	return false
+
+
+func _smash_fragile(w: BreakableWall, from: Vector3, dir: Vector3, spd: float) -> void:
+	var hit := w.shatter(from, dir, spd)
+	_blast_behind_wall(hit, dir)
+	_shake_trauma = clampf(_shake_trauma + 0.22, 0.0, 1.0)
+	if from.distance_to(global_position) < 4.0:
+		_feel_smash(w, dir)
+
+
+func _feel_smash(w: BreakableWall, dir: Vector3) -> void:
+	KineticAudio.play_body_smash(w.get_smash_sound())
+	_shake_trauma = clampf(_shake_trauma + 0.26, 0.0, 1.0)
+	_cam_pitch_kick -= 0.035
+	_cam_roll += 0.03 * signf(dir.dot(global_basis.x) + 0.01)
+	_trigger_kill_hitstop(42, 0.16)
+
+
+func carry_throw_to_wall(from: Vector3, vel: Vector3) -> void:
+	var spd := vel.length()
+	if spd < 20.0:
+		return
+	var dir := vel / spd
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir * 34.0, 1))
+	if hit.is_empty() or not hit["collider"] is BreakableWall:
+		return
+	var w := hit["collider"] as BreakableWall
+	var at: Vector3 = hit["position"]
+	_spawn_rubble(from, dir, spd, 5)
+	get_tree().create_timer(from.distance_to(at) / spd).timeout.connect(func() -> void:
+		if is_instance_valid(w) and w.is_solid():
+			notify_wall_smashed(w, at - dir, dir, spd)
+	)
+
+
+func _blast_behind_wall(hit: Vector3, dir: Vector3) -> void:
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or e == _towed_enemy or not e.is_alive or not e.is_spawned or e.is_being_thrown():
+			continue
+		var off := e.get_aim_target_pos() - hit
+		var along := off.dot(dir)
+		if along < 0.0 or along > 14.0 or (off - dir * along).length() > 3.0 + along * 0.45:
+			continue
+		var killed := e.take_damage(lerpf(130.0, 55.0, along / 14.0), e.get_aim_target_pos(), dir * 24.0 + Vector3(0.0, 7.0, 0.0))
+		notify_enemy_hit(killed, e.is_minor_enemy())
+
+
+func _wreck_impact(pos: Vector3, dir: Vector3, weight: float = 0.45) -> void:
+	_spawn_dust_burst(pos, -dir, 14, 1.45)
+	_spawn_fx_spark_burst(pos, Color(0.92, 0.72, 0.16), 8, 17.0, 0.12, 0.40, 0.8)
+	KineticAudio.play_world_3d("rubble_scatter_01" if (randi() % 2 == 0) else "rubble_scatter_02", pos, 2.0, 0.92, 0.08, 24.0, 170.0, KineticAudio.BUS_WORLD)
+	KineticAudio.play_world_3d("slam_concrete_01" if (randi() % 2 == 0) else "slam_concrete_02", pos, 2.5, 0.84, 0.06, 26.0, 180.0, KineticAudio.BUS_WORLD)
+	_shake_trauma = clampf(_shake_trauma + 0.42 + 0.30 * weight, 0.0, 1.0)
+	if weight < 0.5:
+		return
+	_spawn_fx_ring(pos, dir, Color(0.96, 0.88, 0.70), 0.30, 11.0)
+	_spawn_fx_ring(pos + dir * 1.5, dir, Color(0.92, 0.72, 0.16), 0.46, 7.0)
+	KineticAudio.play_world_3d("explosion_3d", pos, 0.5, 0.62, 0.05, 28.0, 220.0, KineticAudio.BUS_WORLD)
+	KineticAudio.play_world_3d("metal_slam_01", pos, -1.0, 0.58, 0.05, 24.0, 180.0, KineticAudio.BUS_WORLD)
+	get_tree().create_timer(0.34).timeout.connect(KineticAudio.play_world_3d.bind("rubble_scatter_02", pos + dir * 6.0, 0.5, 0.74, 0.08, 24.0, 170.0, KineticAudio.BUS_WORLD))
+	get_tree().create_timer(0.72).timeout.connect(KineticAudio.play_world_3d.bind("rubble_scatter_01", pos + dir * 9.0, -3.5, 0.66, 0.08, 22.0, 150.0, KineticAudio.BUS_WORLD))
+
+
+func _spawn_rubble(pos: Vector3, dir: Vector3, spd: float, count: int) -> void:
+	var parent_node := _get_world_parent()
+	for i in range(count):
+		var spread := Vector3(randf_range(-0.34, 0.34), randf_range(-0.10, 0.30), randf_range(-0.34, 0.34))
+		var out := (dir + spread).normalized()
+		var proj := WeaponProjectile.new()
+		parent_node.add_child(proj)
+		proj.setup(WeaponProjectile.ProjKind.RUBBLE, pos + out * randf_range(0.6, 1.8), out * (spd * movement_time_scale + randf_range(12.0, 24.0)), self)
+
+
 func _update_echo_history(delta: float) -> void:
+	if moves.mode == PerkMoves.Mode.REWIND:
+		if _echo_ghost != null:
+			_echo_ghost.visible = false
+		return
 	_echo_clock += delta
 	_echo_sample_accum += delta
 	if _echo_sample_accum >= 0.05 or _echo_history.is_empty():
 		_echo_sample_accum = 0.0
-		_echo_history.append({"t": _echo_clock, "pos": global_position})
-		while _echo_history.size() > 48:
+		_echo_history.append({"t": _echo_clock, "pos": global_position, "hp": player_hp, "spd": velocity.length()})
+		while _echo_history.size() > 60:
 			_echo_history.remove_at(0)
 
 	var target_t := _echo_clock - 1.45
-	if _echo_history.size() >= 2 and float(_echo_history[0]["t"]) <= target_t + 0.65:
+	if _echo_history.size() >= 2 and float(_echo_history[0]["t"]) <= target_t + 0.95:
 		var chosen_pos: Vector3 = _echo_history[0]["pos"]
 		for entry in _echo_history:
 			if float(entry["t"]) <= target_t:
@@ -4135,9 +4639,10 @@ func _clear_conjured_slabs() -> void:
 
 
 func _spawn_fx_ring(world_pos: Vector3, normal_dir: Vector3, col: Color, dur: float, max_scale: float) -> void:
+	var tone := _grounded_tone(col, 0.6)
 	var ring := MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.72
+	torus.inner_radius = 0.84
 	torus.outer_radius = 0.92
 	torus.rings = 24
 	torus.ring_segments = 8
@@ -4145,7 +4650,7 @@ func _spawn_fx_ring(world_pos: Vector3, normal_dir: Vector3, col: Color, dur: fl
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
+	mat.albedo_color = Color(tone.r, tone.g, tone.b, 0.42)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	ring.material_override = mat
 
@@ -4202,25 +4707,6 @@ func teleport_to_sandbox() -> void:
 	_trigger_kinetic_feedback("SANDBOX", 0.0, 0.35)
 
 
-func teleport_to_course(course_id: int = 1) -> void:
-	active_course_id = course_id
-	course_best_time = course_best_times.get(course_id, -1.0)
-	if course_id == 3:
-		active_respawn = course_3_spawn
-		current_zone = "COURSE 3"
-	elif course_id == 2:
-		active_respawn = course_2_spawn
-		current_zone = "COURSE 2"
-	else:
-		active_respawn = course_spawn
-		current_zone = "COURSE 1"
-	course_active = false
-	current_checkpoint = -1
-	zone_changed.emit(current_zone)
-	respawn_at_active()
-	_trigger_kinetic_feedback(current_zone, 0.0, 0.50)
-
-
 func _is_in_active_combat() -> bool:
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
@@ -4242,6 +4728,7 @@ func heal_player(amount: float, label: String = "") -> void:
 
 
 func on_arena_cleared(gate_pos: Vector3 = Vector3.ZERO) -> void:
+	_drop_all_guns()
 	player_hp = player_max_hp
 	heal_flash = 1.0
 	_combat_hud_timer = minf(_combat_hud_timer, 2.5)
@@ -4253,16 +4740,25 @@ func on_arena_cleared(gate_pos: Vector3 = Vector3.ZERO) -> void:
 	_trigger_world_impact(1.25, global_position)
 	_spawn_arena_clear_fx(gate_pos)
 	arena_cleared.emit(gate_pos)
-	if not dash_slowmo_active:
-		_hitstop_end_ms = 0
-		_clear_slowmo_start_ms = Time.get_ticks_msec()
-		_clear_slowmo_dur_ms = 620
-		Engine.time_scale = 0.36
+	_hitstop_end_ms = 0
+	_clear_slowmo_start_ms = Time.get_ticks_msec()
+	_clear_slowmo_dur_ms = 620
+	_clear_slowmo_from = 0.36
+	Engine.time_scale = 0.36
 
 
-func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -> void:
-	if noclip_mode:
+func start_slow_moment(from_scale: float, dur_ms: int) -> void:
+	_hitstop_end_ms = 0
+	_clear_slowmo_start_ms = Time.get_ticks_msec()
+	_clear_slowmo_dur_ms = dur_ms
+	_clear_slowmo_from = from_scale
+	Engine.time_scale = from_scale
+
+
+func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float, land_on_target: bool = false) -> void:
+	if noclip_mode or moves.mode == PerkMoves.Mode.REWIND:
 		return
+	moves.cancel_move()
 	_end_wallrun()
 	_release_grapple()
 	if _active_rail != null:
@@ -4297,6 +4793,13 @@ func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -
 	var horiz_pull := Vector3.ZERO
 	if to_center.length() > 3.0:
 		horiz_pull = to_center.normalized() * clampf(to_center.length() * 0.42, 10.0, 20.0)
+	if land_on_target:
+		var climb := return_target.y - global_position.y
+		var air_sec := (up_spd + sqrt(maxf(0.0, up_spd * up_spd - 2.0 * gravity * climb))) / gravity
+		horiz_pull = (to_center / maxf(air_sec, 0.1)).limit_length(34.0)
+		_updraft_clear_y = return_target.y + 1.0
+		_updraft_target = return_target
+		set_collision_mask_value(1, false)
 	velocity = Vector3(horiz_pull.x, up_spd, horiz_pull.z)
 	_recent_horiz_vel = Vector3(velocity.x, 0.0, velocity.z)
 	_recent_horiz_timer = 0.25
@@ -4305,6 +4808,18 @@ func apply_void_updraft(return_target: Vector3, up_spd: float, hp_cost: float) -
 	_spawn_parkour_particles(global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP, 1.05)
 	weapon_sfx_requested.emit("mortar_fire", 1.5, 0.62, 0.85)
 	_trigger_kinetic_feedback("VOID UPDRAFT! -%d HP" % int(round(hp_cost)), 0.0, 0.95)
+
+
+func _update_updraft_rise() -> void:
+	if _updraft_clear_y == INF:
+		return
+	var off := Vector2(global_position.x - _updraft_target.x, global_position.z - _updraft_target.z).length()
+	var over_spot := global_position.y >= _updraft_clear_y and off < 2.2
+	var coming_down := velocity.y <= 0.0 and global_position.y < _updraft_clear_y + 2.0
+	if over_spot or coming_down or is_dead:
+		_updraft_clear_y = INF
+		if not noclip_mode:
+			set_collision_mask_value(1, true)
 
 
 func set_god_mode(enabled: bool) -> void:
@@ -4318,6 +4833,7 @@ func set_god_mode(enabled: bool) -> void:
 func set_noclip_mode(enabled: bool) -> void:
 	if noclip_mode == enabled:
 		return
+	moves.cancel()
 	noclip_mode = enabled
 	if noclip_mode:
 		_saved_collision_layer = collision_layer
@@ -4423,9 +4939,19 @@ func _spawn_player_death_explosion(from_pos: Vector3) -> void:
 	_spawn_fx_spark_burst(lens_p, Color(0.14, 0.12, 0.12), 10, 12.0, 0.15, 0.95, 0.50)
 
 
+func die_from_fall() -> void:
+	if is_dead:
+		return
+	if quick_test_active or noclip_mode:
+		respawn_at_active()
+		return
+	_trigger_player_death(FALL_CAUSE, player_hp, global_position)
+
+
 func _trigger_player_death(cause_src: String, final_dmg: float, from_pos: Vector3) -> void:
 	if is_dead:
 		return
+	moves.cancel()
 	var src := cause_src.strip_edges().to_upper()
 	if src.is_empty():
 		src = "HOSTILE FIRE"
@@ -4433,7 +4959,6 @@ func _trigger_player_death(cause_src: String, final_dmg: float, from_pos: Vector
 	is_dead = true
 	_death_cam_t = 0.0
 	_death_roll_dir = 1.0 if randf() >= 0.5 else -1.0
-	_cancel_side_dash_slowmo()
 	_cancel_reload_gesture()
 	_release_grapple()
 	if _active_rail != null:
@@ -4454,7 +4979,7 @@ func _trigger_player_death(cause_src: String, final_dmg: float, from_pos: Vector
 	away.y = 0.0
 	var away_dir := away.normalized() if away.length_squared() > 0.01 else (global_basis.z).normalized()
 	_death_push_vel = away_dir * 7.5 + Vector3(0.0, 4.2, 0.0)
-	death_cause_text = "ELIMINATED BY " + src
+	death_cause_text = "YOU FELL" if src == FALL_CAUSE else "ELIMINATED BY " + src
 	death_cause_timer = 3.2
 	_spawn_player_death_explosion(from_pos)
 	KineticAudio.play_death_cue()
@@ -4471,13 +4996,14 @@ func notify_shielded_hit(pos: Vector3) -> void:
 	hitmarker_kill = false
 	_spawn_fx_spark_burst(pos, Color(0.28, 0.92, 1.0), 6, 12.0, 0.08, 0.24, 0.70)
 	_spawn_fx_ring(pos, Vector3.UP, Color(0.28, 0.92, 1.0), 0.16, 2.2)
-	kinetic_event.emit("SHIELDED — DESTROY SHIELD PYLON!", 0.0, 0.42, pos)
+	kinetic_event.emit("SHIELDED. DESTROY THE TRANSFORMER!", 0.0, 0.42, pos)
 
 
 func notify_enemy_hit(killed: bool, is_minor: bool = false) -> void:
 	hitmarker_timer = 0.24 if (killed and is_minor) else (0.32 if killed else 0.16)
 	hitmarker_kill = killed
 	if killed:
+		moves.notify_kill()
 		if is_minor:
 			crosshair_bloom = minf(1.4, crosshair_bloom + 0.18)
 			if player_hp < player_max_hp:
@@ -4489,17 +5015,22 @@ func notify_enemy_hit(killed: bool, is_minor: bool = false) -> void:
 		shockwave_triggered.emit(0.45, global_position)
 		_trigger_kill_hitstop(38, 0.26)
 		if player_hp < player_max_hp:
-			heal_player(30.0)
-			kinetic_event.emit("HOSTILE ELIMINATED  +30 HP", 0.0, 0.78, global_position)
+			heal_player(KILL_HEAL)
+			kinetic_event.emit("HOSTILE ELIMINATED  +%d HP" % int(KILL_HEAL), 0.0, 0.78, global_position)
 		else:
 			kinetic_event.emit("HOSTILE ELIMINATED", 0.0, 0.74, global_position)
 
 
 func notify_projectile_explosion(pos: Vector3, radius: float, proj: Node3D) -> void:
+	var was_riding := _ridden_rocket != null and _ridden_rocket == proj
+	if was_riding:
+		_on_ridden_rocket_blast(pos)
 	if _tether_track_node == proj:
 		_tether_track_node = null
 		_release_grapple(true, true)
 	var is_big := radius > 7.5
+	break_fragile_around(pos, radius * 0.8)
+	ImpactFx.of(self).blast(pos, radius)
 	KineticAudio.play_world_3d("explosion_3d", pos, 3.0 if is_big else -2.5, 0.90 if is_big else 1.22, 0.06, 26.0, 220.0, KineticAudio.BUS_WEAPONS)
 	if is_big:
 		KineticAudio.play_world_3d("rubble_scatter_01" if (randi() % 2 == 0) else "rubble_scatter_02", pos, -2.0, 0.88, 0.08, 22.0, 170.0, KineticAudio.BUS_WORLD)
@@ -4512,15 +5043,13 @@ func notify_projectile_explosion(pos: Vector3, radius: float, proj: Node3D) -> v
 	var diff := (global_position + Vector3(0.0, 0.9, 0.0)) - pos
 	var dist := diff.length()
 	var push_rad := 9.0 if is_big else 5.5
-	if dist < push_rad and dist > 0.1:
+	if dist < push_rad and dist > 0.1 and not was_riding:
 		var push_dir := diff / dist
 		var strength := lerpf(15.0 if is_big else 7.0, 5.0 if is_big else 2.2, clampf(dist / push_rad, 0.0, 1.0))
 		velocity += push_dir * strength + Vector3(0.0, 6.5 if is_big else 3.2, 0.0)
 		_just_launched = true
 		floor_snap_length = 0.0
 		var hspd := _surf_vel(velocity).length()
-		if hspd > max_hard_speed:
-			speed_cap_override = minf(maxf(speed_cap_override, hspd), perk_max_speed)
 
 
 func _update_gun_aim_assist() -> void:
@@ -4540,7 +5069,7 @@ func _update_gun_aim_assist() -> void:
 
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
-		if e == null or not e.is_alive or not e.is_spawned:
+		if e == null or e == _towed_enemy or not e.is_alive or not e.is_spawned:
 			continue
 		var pt := e.get_aim_target_pos()
 		var to_e := pt - origin
@@ -4643,20 +5172,20 @@ func _draw_active_weapon(slot: Dictionary) -> void:
 	match p_type:
 		PerkType.PULL_GRAPPLE:
 			weapon_sfx_requested.emit("weapon_switch", 1.5, 1.18, 0.15)
-		PerkType.SIDE_DASH:
-			weapon_sfx_requested.emit("cock_up", 2.0, 0.94, 0.22)
+		PerkType.GLIDE:
+			weapon_sfx_requested.emit("cock_up", 2.0, 1.12, 0.22)
 		PerkType.GREAT_STOMP:
 			weapon_sfx_requested.emit("cock_down", 2.5, 0.72, 0.28)
-		PerkType.ACCELERATION:
-			weapon_sfx_requested.emit("cock_down", 2.4, 0.62, 0.35)
 		PerkType.REPULSION_BLAST:
-			weapon_sfx_requested.emit("weapon_switch", 1.5, 1.32, 0.18)
-		PerkType.VELOCITY_CONVERTER:
+			weapon_sfx_requested.emit("cock_down", 2.4, 0.62, 0.35)
+		PerkType.WRECKING_BALL:
+			weapon_sfx_requested.emit("cock_down", 1.8, 0.92, 0.28)
+		PerkType.BLINK_ORB:
 			weapon_sfx_requested.emit("cock_up", 1.8, 0.80, 0.22)
 		PerkType.SPATIAL_ECHO:
 			weapon_sfx_requested.emit("weapon_switch", 1.2, 1.48, 0.14)
-		PerkType.KINETIC_RICOCHET:
-			weapon_sfx_requested.emit("cock_up", 2.0, 1.28, 0.20)
+		PerkType.ENCORE:
+			weapon_sfx_requested.emit("cock_up", 2.0, 1.42, 0.20)
 		PerkType.CONCRETE_CONJURE:
 			weapon_sfx_requested.emit("cock_down", 2.2, 0.82, 0.25)
 		_:
@@ -4675,12 +5204,19 @@ func _try_fire_active_weapon() -> void:
 		_draw_active_weapon(slot)
 		return
 
+	if p_type == PerkType.WRECKING_BALL and _towed_enemy != null:
+		_hurl_towed_enemy()
+		return
+	if p_type == PerkType.ENCORE and is_instance_valid(_saw_blade):
+		return
+
 	var rem_ammo: int = int(slot["ammo"])
 	var rem_reloads: int = int(slot.get("reloads_left", 0))
 	if rem_ammo <= 0:
 		if rem_reloads > 0 and not get_gun_reload_steps(p_type).is_empty():
 			_begin_reload_gesture(p_type)
 			return
+
 		_weapon_fire_cd = 0.20
 		_wpn_kick_z = 0.022
 		_wpn_kick_pitch = 0.026
@@ -4695,25 +5231,28 @@ func _try_fire_active_weapon() -> void:
 	match p_type:
 		PerkType.PULL_GRAPPLE:
 			_fire_vortex_smg()
-		PerkType.SIDE_DASH:
-			_fire_bolt_sniper()
+		PerkType.GLIDE:
+			_fire_redline_revolver()
 		PerkType.GREAT_STOMP:
 			_fire_kinetic_shotgun()
-		PerkType.ACCELERATION:
-			_fire_grapple_rocket()
 		PerkType.REPULSION_BLAST:
-			_fire_breach_double_barrel()
-		PerkType.VELOCITY_CONVERTER:
+			_fire_grapple_rocket()
+		PerkType.WRECKING_BALL:
+			_fire_tow_cable()
+		PerkType.BLINK_ORB:
 			_fire_grav_orb_launcher()
 		PerkType.SPATIAL_ECHO:
 			_fire_ricochet_needler()
-		PerkType.KINETIC_RICOCHET:
-			_fire_orbital_cannon()
+		PerkType.ENCORE:
+			_fire_return_saw()
 		PerkType.CONCRETE_CONJURE:
 			_fire_railgun_sniper()
 
 	if _is_in_active_combat():
 		_weapon_fire_cd *= arena_fire_cooldown_mult
+	if get_gun_power() > 1.0:
+		_weapon_fire_cd *= 0.8
+		_shake_trauma = clampf(_shake_trauma + 0.12, 0.0, 1.0)
 
 	if cur_ammo <= 0:
 		if rem_reloads > 0 and not get_gun_reload_steps(p_type).is_empty():
@@ -4729,7 +5268,7 @@ func _muzzle_pos(depth: float = 0.85) -> Vector3:
 	if _weapon_25d_sprite != null and _weapon_25d_sprite.visible and _weapon_25d_sprite.texture != null and camera != null:
 		var vp_sz := get_viewport().get_visible_rect().size
 		if vp_sz.x > 16.0 and vp_sz.y > 16.0:
-			var h_px := float(_weapon_25d_sprite.texture.get_height())
+			var h_px := float(_weapon_25d_sprite.texture.get_height()) - GUN_TAIL
 			var tip_off := Vector2(0.0, -h_px * _weapon_25d_sprite.scale.y * 0.40).rotated(_weapon_25d_sprite.rotation)
 			var screen_tip := _weapon_25d_sprite.position + tip_off
 			screen_tip.x = clampf(screen_tip.x, vp_sz.x * 0.36, vp_sz.x * 0.64)
@@ -4738,7 +5277,47 @@ func _muzzle_pos(depth: float = 0.85) -> Vector3:
 	return camera.global_position + camera.global_basis * Vector3(0.0, -0.22, -maxf(depth, 0.25))
 
 
-func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, knock: float, col: Color, thick: float = 0.045) -> void:
+func _find_encore_dir(origin: Vector3, dir: Vector3, max_range: float, cone: float) -> Vector3:
+	var best := dir
+	var best_ang := cone
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var to := e.get_aim_target_pos() - origin
+		var ang := dir.angle_to(to)
+		if to.length() < max_range and ang < best_ang and get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + to * 0.97, 1)).is_empty():
+			best_ang = ang
+			best = to.normalized()
+	return best
+
+
+func _encore_chain(from: Vector3, first: KineticEnemy, jumps: int, reach: float, dmg: float, col: Color) -> void:
+	var done: Array[KineticEnemy] = [first]
+	var at := from
+	for k in jumps:
+		var best: KineticEnemy = null
+		var best_d := reach
+		for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+			var e := n as KineticEnemy
+			if e == null or not e.is_alive or not e.is_spawned or done.has(e):
+				continue
+			var d := e.get_aim_target_pos().distance_to(at)
+			if d < best_d:
+				best_d = d
+				best = e
+		if best == null:
+			return
+		var to := best.get_aim_target_pos()
+		_spawn_tracer(at, to, col, 0.24, 0.09)
+		_spawn_fx_spark_burst(to, col, 6, 12.0, 0.08, 0.26, 0.85)
+		done.append(best)
+		at = to
+		var killed := best.take_damage(dmg, to, Vector3.UP * 6.0)
+		notify_enemy_hit(killed, best.is_minor_enemy())
+
+
+func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, knock: float, col: Color, thick: float = 0.045, heft: float = 1.0) -> KineticEnemy:
 	var space := get_world_3d().direct_space_state
 	var end_pt := origin + dir * max_range
 	var q_wall := PhysicsRayQueryParameters3D.create(origin, end_pt, 1)
@@ -4766,20 +5345,22 @@ func _ray_hit_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, 
 
 	var muzzle_d := clampf(origin.distance_to(end_pt) * 0.34, 0.24, 0.85)
 	_spawn_tracer(_muzzle_pos(muzzle_d), end_pt, col, 0.17, thick)
+	var fx := ImpactFx.of(self)
+	fx.hit_props(origin, end_pt, dmg * get_gun_power(), dir * minf(5.0 + knock * 0.5, 20.0))
 	var is_pellet := dmg < 20.0
 	if hit_enemy != null:
 		_spawn_fx_spark_burst(end_pt, col, 2 if is_pellet else 6, 11.5, 0.075, 0.26, 0.85)
 		if not is_pellet or randf() < 0.35:
 			_spawn_fx_ring(end_pt, -dir, col, 0.16, 1.65)
-		var killed := hit_enemy.take_damage(dmg, end_pt, dir * knock)
+		var killed := hit_enemy.take_damage(dmg * get_gun_power(), end_pt, dir * knock, lerpf(heft, 1.0, clampf((origin.distance_to(end_pt) - 4.0) / 16.0, 0.0, 1.0)))
 		notify_enemy_hit(killed, hit_enemy.is_minor_enemy())
+	elif not wall_hit.is_empty() and wall_hit["collider"] is BreakableWall:
+		hurt_wall(wall_hit["collider"] as BreakableWall, dmg * get_gun_power(), end_pt, dir)
 	elif not wall_hit.is_empty():
-		var wn: Vector3 = wall_hit["normal"]
-		_spawn_fx_spark_burst(end_pt + wn * 0.08, col.lerp(Color(1.0, 0.92, 0.75), 0.45), 1 if is_pellet else 4, 8.5, 0.055, 0.22, 1.0)
+		fx.hit_wall(wall_hit, dir, clampf(dmg / 130.0, 0.14, 1.2))
 		if not is_pellet or randf() < 0.25:
 			KineticAudio.play_world_3d("concrete_chip_01" if (randi() % 2 == 0) else "concrete_chip_02", end_pt, -9.5 if is_pellet else -5.5, 1.05, 0.12, 12.0, 95.0, KineticAudio.BUS_WORLD)
-		if not is_pellet or randf() < 0.28:
-			_spawn_fx_ring(end_pt + wn * 0.04, wn, col, 0.14, 0.95)
+	return hit_enemy
 
 
 func _trigger_weapon_punch(kick_z: float, kick_pitch: float, flash_col: Color, flash_scale: float = 1.0) -> void:
@@ -4812,24 +5393,13 @@ func _fire_vortex_smg() -> void:
 	var spread_x := randf_range(-0.095, 0.095)
 	var spread_y := randf_range(-0.075, 0.075)
 	var dir := (fwd + camera.global_basis.x * spread_x + camera.global_basis.y * spread_y).normalized()
+	if is_encore_on():
+		dir = _find_encore_dir(origin, dir, 82.0, 0.62)
 	_ray_hit_shot(origin, dir, 82.0, 24.0, 5.5, Color(0.95, 0.68, 0.30), 0.040)
 	_cam_pitch_kick += 0.012
 	_shake_trauma = clampf(_shake_trauma + 0.058, 0.0, 1.0)
 	_trigger_weapon_punch(0.055, 0.075, Color(0.90, 0.86, 0.76), 0.88)
 	weapon_sfx_requested.emit("smg", -1.2, 1.12, 0.35)
-
-
-func _fire_bolt_sniper() -> void:
-	_weapon_fire_cd = 0.22
-	var origin := camera.global_position
-	var dir := (-camera.global_basis.z).normalized()
-	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
-		dir = (gun_lock_pos - origin).normalized()
-	_ray_hit_shot(origin, dir, 155.0, 155.0, 18.0, Color(0.96, 0.64, 0.26), 0.092)
-	_cam_pitch_kick += 0.078
-	_shake_trauma = clampf(_shake_trauma + 0.36, 0.0, 1.0)
-	_trigger_weapon_punch(0.18, 0.28, Color(0.92, 0.88, 0.78), 1.48)
-	weapon_sfx_requested.emit("rifle", 2.8, 0.96, 0.95)
 
 
 func _fire_kinetic_shotgun() -> void:
@@ -4844,7 +5414,13 @@ func _fire_kinetic_shotgun() -> void:
 		var sx := randf_range(-0.085, 0.085) if is_core else randf_range(-0.145, 0.145)
 		var sy := randf_range(-0.068, 0.068) if is_core else randf_range(-0.11, 0.11)
 		var d := (base_d + camera.global_basis.x * sx + camera.global_basis.y * sy).normalized()
-		_ray_hit_shot(origin, d, 92.0, 18.0, 9.0, Color(0.94, 0.62, 0.28), 0.042)
+		_ray_hit_shot(origin, d, 92.0, 18.0, 9.0, Color(0.94, 0.62, 0.28), 0.042, 6.0)
+
+	if is_encore_on():
+		var here := global_position + Vector3(0.0, 0.9, 0.0)
+		moves.hurt_around(here, 10.0, 170.0, 26.0)
+		moves.clear_bullets(here, 14.0)
+		_spawn_fx_ring(here, Vector3.UP, Color(0.94, 0.62, 0.28), 0.32, 10.0)
 
 	if fwd.y < -0.45:
 		if _active_rail != null:
@@ -4857,8 +5433,6 @@ func _fire_kinetic_shotgun() -> void:
 		if recoil.y > 2.0:
 			velocity.y = clampf(maxf(velocity.y, recoil.y + 3.5), 6.0, 22.0)
 		var new_h := _surf_vel(velocity).length()
-		if new_h > max_hard_speed:
-			speed_cap_override = minf(maxf(speed_cap_override, new_h), perk_max_speed)
 		_recent_horiz_vel = _surf_vel(velocity)
 		_recent_horiz_timer = 0.22
 	_cam_pitch_kick += 0.11
@@ -4869,53 +5443,20 @@ func _fire_kinetic_shotgun() -> void:
 
 func _fire_grapple_rocket() -> void:
 	_weapon_fire_cd = 0.40
+	if int(perks[active_perk_index].get("batch", 0)) > 0:
+		_clear_loose_rockets()
 	var origin := _muzzle_pos()
 	var dir := (-camera.global_basis.z).normalized()
-	var proj := WeaponProjectile.new()
-	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
-	if parent_node != null:
-		parent_node.add_child(proj)
-		proj.setup(WeaponProjectile.ProjKind.ROCKET, origin + dir * 1.1, dir * 22.0, self)
+	for spread: float in ([0.0, -0.16, 0.16] if is_encore_on() else [0.0]):
+		var proj := WeaponProjectile.new()
+		_get_world_parent().add_child(proj)
+		var way := dir.rotated(camera.global_basis.y.normalized(), spread)
+		proj.setup(WeaponProjectile.ProjKind.ROCKET, origin + way * 1.1, way * (34.0 if spread != 0.0 else (RIDE_LAUNCH if is_holding_rocket_ride() else 22.0)), self)
 	_cam_pitch_kick += 0.08
 	_shake_trauma = clampf(_shake_trauma + 0.36, 0.0, 1.0)
 	_trigger_weapon_punch(0.19, 0.24, Color(0.88, 0.84, 0.72), 1.6)
 	weapon_sfx_requested.emit("rocket_launch", 2.8, 0.85, 0.90)
-	kinetic_event.emit("GRAPPLE ROCKET LAUNCHED [RMB] TO HOOK!", 0.0, 0.72, global_position)
-
-
-func _fire_breach_double_barrel() -> void:
-	_weapon_fire_cd = 0.28
-	var origin := camera.global_position
-	var fwd := (-camera.global_basis.z).normalized()
-	var lock_dir := (gun_lock_pos - origin).normalized() if (gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned) else fwd
-
-	for i in range(18):
-		var fan_t := lerpf(-0.22, 0.22, float(i) / 17.0)
-		var base_d := fwd.slerp(lock_dir, 0.64 if absf(fan_t) < 0.11 else 0.22).normalized()
-		var sx := fan_t + randf_range(-0.022, 0.022)
-		var sy := randf_range(-0.060, 0.060)
-		var d := (base_d + camera.global_basis.x * sx + camera.global_basis.y * sy).normalized()
-		_ray_hit_shot(origin, d, 108.0, 16.0, 12.0, Color(0.95, 0.56, 0.26), 0.048)
-
-	if fwd.y < -0.45:
-		if _active_rail != null:
-			_detach_rail()
-		_end_wallrun()
-		_just_launched = true
-		floor_snap_length = 0.0
-		var recoil := -fwd * 18.5
-		velocity += recoil
-		if recoil.y > 1.8:
-			velocity.y = clampf(maxf(velocity.y, recoil.y + 4.4), 7.5, 26.0)
-		var new_h := _surf_vel(velocity).length()
-		if new_h > max_hard_speed:
-			speed_cap_override = minf(maxf(speed_cap_override, new_h), perk_max_speed)
-		_recent_horiz_vel = _surf_vel(velocity)
-		_recent_horiz_timer = 0.22
-	_cam_pitch_kick += 0.135
-	_shake_trauma = clampf(_shake_trauma + 0.62, 0.0, 1.0)
-	_trigger_weapon_punch(0.24, 0.40, Color(0.88, 0.78, 0.68), 2.1)
-	weapon_sfx_requested.emit("flak", 3.0, 0.74, 1.0)
+	kinetic_event.emit("ROCKET AWAY" if quiet_hints else "ROCKET AWAY - HOLD [%s] TO RIDE IT" % GameSettings.get_action_bind_label("activate_perk"), 0.0, 0.72, global_position)
 
 
 func _fire_grav_orb_launcher() -> void:
@@ -4926,7 +5467,7 @@ func _fire_grav_orb_launcher() -> void:
 	var parent_node := get_tree().current_scene if get_tree() != null and get_tree().current_scene != null else get_parent()
 	if parent_node != null:
 		parent_node.add_child(proj)
-		proj.setup(WeaponProjectile.ProjKind.GRAV_ORB, origin + dir * 1.2, dir * 16.5, self)
+		proj.setup(WeaponProjectile.ProjKind.GRAV_ORB, origin + dir * 1.2, dir * (16.5 + _get_carried_speed(dir)), self)
 	_cam_pitch_kick += 0.072
 	_shake_trauma = clampf(_shake_trauma + 0.30, 0.0, 1.0)
 	_trigger_weapon_punch(0.18, 0.22, Color(0.86, 0.82, 0.72), 1.55)
@@ -4951,62 +5492,6 @@ func _fire_ricochet_needler() -> void:
 	weapon_sfx_requested.emit("disc_fire", -1.5, 1.28, 0.28)
 
 
-func _fire_orbital_cannon() -> void:
-	_weapon_fire_cd = 0.30
-	var origin := camera.global_position
-	var dir := (-camera.global_basis.z).normalized()
-	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
-		dir = (gun_lock_pos - origin).normalized()
-
-	var space := get_world_3d().direct_space_state
-	var end_pt := origin + dir * 185.0
-	var q_wall := PhysicsRayQueryParameters3D.create(origin, end_pt, 1)
-	q_wall.collide_with_areas = false
-	q_wall.collide_with_bodies = true
-	var wall_hit := space.intersect_ray(q_wall)
-	if not wall_hit.is_empty():
-		end_pt = wall_hit["position"]
-
-	var seg_len := origin.distance_to(end_pt)
-	var impact_pt := end_pt
-	var hit_ids: Dictionary = {}
-	var muzzle_d := clampf(seg_len * 0.34, 0.26, 0.85)
-	var m_pos := _muzzle_pos(muzzle_d)
-	_spawn_tracer(m_pos, end_pt, Color(1.0, 0.72, 0.28), 0.32, 0.16)
-	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
-		var e := n as KineticEnemy
-		if e == null or not e.is_alive or not e.is_spawned:
-			continue
-		var pt := e.get_aim_target_pos()
-		var proj := (pt - origin).dot(dir)
-		if proj > 0.3 and proj < seg_len:
-			var closest := origin + dir * proj
-			if closest.distance_to(pt) <= 2.15:
-				hit_ids[e.get_instance_id()] = true
-				impact_pt = closest
-				var killed := e.take_damage(280.0, closest, dir * 32.0)
-				notify_enemy_hit(killed, e.is_minor_enemy())
-
-	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
-		var e := n as KineticEnemy
-		if e == null or not e.is_alive or not e.is_spawned or hit_ids.has(e.get_instance_id()):
-			continue
-		var d_blast := impact_pt.distance_to(e.get_aim_target_pos())
-		if d_blast <= 8.5:
-			var falloff := lerpf(1.0, 0.45, clampf(d_blast / 8.5, 0.0, 1.0))
-			var bdir := (e.get_aim_target_pos() - impact_pt).normalized()
-			var killed := e.take_damage(130.0 * falloff, impact_pt, bdir * 20.0)
-			notify_enemy_hit(killed, e.is_minor_enemy())
-
-	_spawn_fx_ring(impact_pt, Vector3.UP, Color(0.90, 0.84, 0.74), 0.38, 7.8)
-	_trigger_world_impact(1.15, impact_pt)
-	velocity += -dir * 8.5
-	_cam_pitch_kick += 0.115
-	_shake_trauma = clampf(_shake_trauma + 0.56, 0.0, 1.0)
-	_trigger_weapon_punch(0.24, 0.38, Color(0.92, 0.88, 0.78), 2.1)
-	weapon_sfx_requested.emit("rifle", 3.5, 0.62, 1.0)
-
-
 func _fire_railgun_sniper() -> void:
 	_weapon_fire_cd = 0.24
 	var origin := camera.global_position
@@ -5014,19 +5499,15 @@ func _fire_railgun_sniper() -> void:
 	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
 		dir = (gun_lock_pos - origin).normalized()
 
-	var space := get_world_3d().direct_space_state
-	var end_pt := origin + dir * 165.0
-	var q_wall := PhysicsRayQueryParameters3D.create(origin, end_pt, 1)
-	q_wall.collide_with_areas = false
-	q_wall.collide_with_bodies = true
-	var wall_hit := space.intersect_ray(q_wall)
-	if not wall_hit.is_empty():
-		end_pt = wall_hit["position"]
+	var end_pt := _drill_walls(origin, dir, 165.0, 320.0 * get_gun_power())
+	ImpactFx.of(self).hit_props(origin, end_pt, 320.0, dir * 24.0, 8)
 
 	var seg_len := origin.distance_to(end_pt)
 	var muzzle_d := clampf(seg_len * 0.34, 0.26, 0.85)
 	var m_pos := _muzzle_pos(muzzle_d)
-	_spawn_tracer(m_pos, end_pt, Color(0.32, 0.92, 1.0), 0.28, 0.135)
+	_spawn_tracer(m_pos, end_pt, Color(0.86, 0.62, 0.34), 0.28, 0.135)
+	var last_hit: KineticEnemy = null
+	var last_pt := end_pt
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
 		if e == null or not e.is_alive or not e.is_spawned:
@@ -5036,13 +5517,350 @@ func _fire_railgun_sniper() -> void:
 		if proj > 0.3 and proj < seg_len:
 			var closest := origin + dir * proj
 			if closest.distance_to(pt) <= 2.0:
-				var killed := e.take_damage(200.0, closest, dir * 26.0)
+				if last_hit == null or proj > (last_pt - origin).dot(dir):
+					last_hit = e
+					last_pt = pt
+				var killed := e.take_damage(200.0 * get_gun_power(), closest, dir * 72.0)
 				notify_enemy_hit(killed, e.is_minor_enemy())
+	if is_encore_on():
+		_encore_chain(last_pt, last_hit, 3, 34.0, 200.0, Color(0.32, 0.92, 1.0))
 
 	_cam_pitch_kick += 0.095
 	_shake_trauma = clampf(_shake_trauma + 0.44, 0.0, 1.0)
 	_trigger_weapon_punch(0.21, 0.32, Color(0.48, 0.95, 1.0), 1.70)
 	weapon_sfx_requested.emit("rifle", 3.2, 0.78, 1.0)
+
+
+func _get_carried_speed(dir: Vector3) -> float:
+	return maxf(0.0, velocity.dot(dir)) * movement_time_scale
+
+
+func _get_locked_aim_dir(origin: Vector3) -> Vector3:
+	if gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy.is_alive and gun_lock_enemy.is_spawned:
+		return (gun_lock_pos - origin).normalized()
+	return (-camera.global_basis.z).normalized()
+
+
+func get_redline() -> float:
+	return clampf((maxf(velocity.length(), horiz_speed) - 8.0) / 20.0, 0.0, 1.0)
+
+
+func _fire_redline_revolver() -> void:
+	var heat := get_redline()
+	var bite := heat * heat
+	_weapon_fire_cd = lerpf(0.24, 0.10, bite)
+	_cylinder_phase += 1.0
+	var origin := camera.global_position
+	var dir := _get_locked_aim_dir(origin)
+	var dmg := lerpf(40.0, 200.0, bite)
+	var col := Color(0.94, 0.74, 0.44).lerp(Color(1.0, 0.24, 0.12), heat)
+	if is_encore_on():
+		dmg = maxf(dmg, 70.0)
+		var first := _ray_hit_shot(origin, dir, 165.0, dmg, 9.0 + bite * 44.0, col, 0.13)
+		if first != null:
+			_encore_chain(first.get_aim_target_pos(), first, 2, 26.0, dmg, col)
+	elif heat >= 0.85:
+		_pierce_shot(origin, dir, 165.0, dmg, 1.6, col, 0.13)
+	else:
+		_ray_hit_shot(origin, dir, 140.0, dmg, 9.0 + bite * 44.0, col, lerpf(0.045, 0.10, heat))
+	_cam_pitch_kick += lerpf(0.030, 0.10, heat)
+	_shake_trauma = clampf(_shake_trauma + lerpf(0.10, 0.46, heat), 0.0, 1.0)
+	_trigger_weapon_punch(lerpf(0.10, 0.22, heat), lerpf(0.14, 0.34, heat), col, lerpf(0.85, 1.95, heat))
+	weapon_sfx_requested.emit("rifle", lerpf(-3.0, 3.4, heat), lerpf(1.52, 0.86, heat), lerpf(0.35, 1.0, heat))
+	if not is_encore_on():
+		_push_back_from_shot(dir, REVOLVER_PUSH * smoothstep(0.35, 1.0, bite))
+	if heat >= 0.85:
+		kinetic_event.emit("REDLINE", 0.0, 0.40, global_position)
+
+
+func _push_back_from_shot(dir: Vector3, strength: float) -> void:
+	if strength < 0.05 or _ridden_rocket != null:
+		return
+	var flat := _surf_vel(velocity)
+	var flat_speed := flat.length()
+	var facing := _surf_vel(dir).dot(flat / flat_speed) if flat_speed > 0.5 else 0.0
+	var cost := strength * (0.5 + 0.5 * facing)
+	if _active_rail != null:
+		_rail_speed = maxf(minf(_rail_speed, rail_min_speed), _rail_speed - cost)
+		return
+	var pushed := (flat - _surf_vel(dir) * strength).limit_length(maxf(flat_speed - cost, strength))
+	_set_surf_vel(pushed)
+	_recent_horiz_vel = pushed
+	_recent_horiz_timer = 0.16
+	if velocity.y < 0.0 and dir.y < 0.0:
+		velocity.y = minf(0.0, velocity.y - dir.y * strength)
+
+
+func _pierce_shot(origin: Vector3, dir: Vector3, max_range: float, dmg: float, radius: float, col: Color, thick: float) -> void:
+	var end_pt := _drill_walls(origin, dir, max_range, dmg * get_gun_power())
+	ImpactFx.of(self).hit_props(origin, end_pt, dmg, dir * 18.0, 6)
+	var seg_len := origin.distance_to(end_pt)
+	_spawn_tracer(_muzzle_pos(clampf(seg_len * 0.34, 0.26, 0.85)), end_pt, col, 0.24, thick)
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var pt := e.get_aim_target_pos()
+		var along := (pt - origin).dot(dir)
+		if along <= 0.3 or along >= seg_len or (origin + dir * along).distance_to(pt) > radius:
+			continue
+		_spawn_fx_spark_burst(pt, col, 6, 12.0, 0.08, 0.26, 0.85)
+		var killed := e.take_damage(dmg * get_gun_power(), pt, dir * 52.0)
+		notify_enemy_hit(killed, e.is_minor_enemy())
+
+
+func _fire_tow_cable() -> void:
+	_weapon_fire_cd = 0.32
+	var origin := camera.global_position
+	var dir := _get_locked_aim_dir(origin)
+	var end_pt := origin + dir * 52.0
+	var wall_hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin, end_pt, 1))
+	if not wall_hit.is_empty():
+		end_pt = wall_hit["position"]
+	var best: KineticEnemy = null
+	var best_along := origin.distance_to(end_pt)
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		var pt := e.get_aim_target_pos()
+		var along := (pt - origin).dot(dir)
+		if along > 0.3 and along < best_along and (origin + dir * along).distance_to(pt) <= 1.7:
+			best_along = along
+			best = e
+	if best != null:
+		end_pt = best.get_aim_target_pos()
+	_spawn_tracer(_muzzle_pos(0.6), end_pt, Color(0.82, 0.74, 0.52), 0.20, 0.07)
+	_cam_pitch_kick += 0.05
+	_shake_trauma = clampf(_shake_trauma + 0.24, 0.0, 1.0)
+	_trigger_weapon_punch(0.17, 0.22, Color(0.92, 0.82, 0.60), 1.2)
+	weapon_sfx_requested.emit("mortar_fire", 1.0, 1.42, 0.55)
+	ImpactFx.of(self).hit_props(origin, end_pt, 110.0, dir * 14.0)
+	if best == null:
+		if not wall_hit.is_empty() and not wall_hit["collider"] is BreakableWall:
+			ImpactFx.of(self).hit_wall(wall_hit, dir, 0.7)
+		elif not wall_hit.is_empty():
+			hurt_wall(wall_hit["collider"] as BreakableWall, 110.0 * get_gun_power(), end_pt, dir)
+		return
+	if not best.can_be_towed():
+		notify_enemy_hit(best.take_damage(110.0 * get_gun_power(), end_pt, dir * 20.0), best.is_minor_enemy())
+		return
+	hitmarker_timer = maxf(hitmarker_timer, 0.12)
+	_towed_enemy = best
+	_tow_time_left = 7.0
+	best.begin_tow(self)
+	KineticAudio.play_world_3d("grapple_zip", end_pt, 0.0, 0.86, 0.05, 20.0, 130.0, KineticAudio.BUS_WORLD)
+	kinetic_event.emit("HOOKED - AIM AND [LMB] TO HURL IT", 0.0, 0.60, global_position)
+
+
+func _hurl_towed_enemy() -> void:
+	var e := _towed_enemy
+	_end_tow()
+	if e == null or not is_instance_valid(e) or not e.is_alive:
+		return
+	_weapon_fire_cd = 0.38
+	var origin := camera.global_position
+	var aim := (-camera.global_basis.z).normalized()
+	var target := origin + aim * 45.0
+	var chase: KineticEnemy = null
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin, target, 1))
+	var at_wall: bool = not hit.is_empty() and hit["collider"] is BreakableWall
+	if not at_wall and gun_lock_enemy != null and is_instance_valid(gun_lock_enemy) and gun_lock_enemy != e:
+		target = gun_lock_pos
+		chase = gun_lock_enemy
+	elif not hit.is_empty():
+		target = hit["position"]
+	var spd := clampf(38.0 + horiz_speed * 0.8, 38.0, 72.0)
+	e.whip_round(origin, aim, camera.global_basis.x)
+	e.release_tow((target - e.get_aim_target_pos()).normalized() * spd, true, chase, get_gun_power())
+	if is_encore_on():
+		moves.mark_bomb(e)
+	_cam_pitch_kick -= 0.05
+	_shake_trauma = clampf(_shake_trauma + 0.34, 0.0, 1.0)
+	_trigger_weapon_punch(0.20, 0.26, Color(0.92, 0.82, 0.60), 1.0)
+	weapon_sfx_requested.emit("mortar_fire", 2.0, 0.92, 0.75)
+	kinetic_event.emit("HURLED", 0.0, 0.70, global_position)
+
+
+func _update_tow(delta: float) -> void:
+	if _towed_enemy == null:
+		return
+	_tow_time_left -= delta
+	if not is_instance_valid(_towed_enemy) or not _towed_enemy.is_alive or not _towed_enemy.is_being_towed():
+		_end_tow()
+		return
+	if _tow_time_left <= 0.0:
+		var e := _towed_enemy
+		_end_tow()
+		e.release_tow(Vector3.ZERO, false)
+		return
+	if _tow_line == null:
+		_tow_line = MeshInstance3D.new()
+		_tow_line.mesh = BoxMesh.new()
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.12, 0.11, 0.10)
+		mat.roughness = 0.7
+		_tow_line.material_override = mat
+		_tow_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_tow_line.top_level = true
+		add_child(_tow_line)
+	var hand := camera.global_position + camera.global_basis * Vector3(0.22, -0.42, -0.35)
+	_place_tracer_ribbon(_tow_line, hand, _towed_enemy.get_aim_target_pos(), 0.07)
+
+
+func _end_tow() -> void:
+	_towed_enemy = null
+	_tow_time_left = 0.0
+	if _tow_line != null:
+		_tow_line.visible = false
+
+
+func _drop_towed_enemy() -> void:
+	var e := _towed_enemy
+	_end_tow()
+	if e != null and is_instance_valid(e) and e.is_alive:
+		e.release_tow(Vector3.ZERO, false)
+
+
+func is_towing() -> bool:
+	return _towed_enemy != null
+
+
+func _fire_return_saw() -> void:
+	_weapon_fire_cd = 0.16
+	var origin := _muzzle_pos()
+	var dir := _get_locked_aim_dir(origin)
+	_saw_blade = WeaponProjectile.new()
+	_get_world_parent().add_child(_saw_blade)
+	_saw_blade.setup(WeaponProjectile.ProjKind.SAW, origin + dir * 0.9, dir * (62.0 + _get_carried_speed(dir)), self)
+	if is_encore_on():
+		for turn: float in [-0.38, 0.38]:
+			var more := WeaponProjectile.new()
+			_get_world_parent().add_child(more)
+			var way := dir.rotated(Vector3.UP, turn)
+			more.setup(WeaponProjectile.ProjKind.SAW, origin + way * 0.9, way * (62.0 + _get_carried_speed(dir)), self)
+	_cam_pitch_kick += 0.045
+	_shake_trauma = clampf(_shake_trauma + 0.20, 0.0, 1.0)
+	_trigger_weapon_punch(0.15, 0.20, Color(0.90, 0.88, 0.80), 0.8)
+	weapon_sfx_requested.emit("disc_fire", 1.5, 0.74, 0.55)
+
+
+func on_saw_returned(saw: WeaponProjectile) -> void:
+	if saw != _saw_blade:
+		return
+	_saw_blade = null
+	_weapon_fire_cd = 0.0
+	_wpn_kick_z = maxf(_wpn_kick_z, 0.10)
+	_wpn_kick_pitch = -0.08
+	weapon_sfx_requested.emit("cock_up", 1.0, 1.55, 0.18)
+
+
+func _try_mount_rocket(delta: float) -> void:
+	_ride_cooldown = maxf(0.0, _ride_cooldown - delta)
+	if _ride_cooldown > 0.0 or not Input.is_action_pressed(&"activate_perk"):
+		return
+	var feet := global_position
+	for n in get_tree().get_nodes_in_group(&"weapon_projectiles"):
+		var r := n as WeaponProjectile
+		if r == null or r.kind != WeaponProjectile.ProjKind.ROCKET or r.is_queued_for_deletion():
+			continue
+		var off := feet - r.global_position
+		var hooked := is_holding_rocket_ride() and _gap_to_rocket(r) < RIDE_REACH
+		var landed := not is_on_floor() and velocity.y < 1.0 and off.y > -1.2 and off.y < 1.6 and Vector2(off.x, off.z).length() < 1.9
+		if hooked or landed:
+			_mount_rocket(r)
+			return
+
+
+func _gap_to_rocket(r: WeaponProjectile) -> float:
+	return (global_position + Vector3(0.0, 0.9, 0.0)).distance_to(r.global_position)
+
+
+func _mount_rocket(r: WeaponProjectile) -> void:
+	if _active_rail != null:
+		_detach_rail()
+	_end_wallrun()
+	_release_grapple()
+	_is_sliding = false
+	_is_slamming = false
+	_was_slamming = false
+	great_stomp_active = false
+	_recharge_air_jump()
+	_ridden_rocket = r
+	_ride_time = 0.0
+	_ride_gap = global_position - r.global_position - Vector3(0.0, 0.42, 0.0)
+	_ride_speed = clampf(maxf(r.velocity.length() / movement_time_scale, _surf_vel(velocity).length()), RIDE_START, RIDE_TOP)
+	r.life = RIDE_LIFE
+	r.is_ridden = true
+	bounce_chain += 1
+	max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
+	course_max_chain = maxi(course_max_chain, bounce_chain)
+	_trigger_kinetic_feedback("RIDING - LOOK TO STEER, [SHIFT] TO GET OFF", 0.0, 0.85)
+
+
+func _dismount_rocket() -> void:
+	if is_instance_valid(_ridden_rocket):
+		_ridden_rocket.is_ridden = false
+		_ridden_rocket.life = minf(_ridden_rocket.life, ROCKET_AFTER_RIDE_SEC)
+	_ridden_rocket = null
+	_ride_cooldown = 0.9
+	_just_launched = true
+	floor_snap_length = 0.0
+
+
+func _process_rocket_ride(delta: float) -> void:
+	if not is_instance_valid(_ridden_rocket) or _ridden_rocket.is_queued_for_deletion():
+		_dismount_rocket()
+		return
+	_ride_time += delta
+	var r := _ridden_rocket
+	var cur := r.velocity.normalized()
+	var want := (-camera.global_basis.z).normalized()
+	var ang := cur.angle_to(want)
+	if ang > 0.001:
+		cur = cur.slerp(want, clampf(RIDE_TURN * delta / ang, 0.0, 1.0)).normalized()
+	if flow_run:
+		_ride_speed = clampf(_ride_speed + RIDE_CLEAN * delta - RIDE_SCRUB * minf(ang, RIDE_TURN * delta), RIDE_SLOWEST, RIDE_TOP)
+	elif _ride_speed < RIDE_TOP:
+		_ride_speed = move_toward(_ride_speed, RIDE_TOP, 14.0 * delta)
+	if _jump_buffer_timer > 0.0:
+		_jump_buffer_timer = 0.0
+		velocity = cur * _ride_speed
+		velocity.y = clampf(velocity.y + 10.5, 9.0, 24.0)
+		_recent_horiz_vel = _surf_vel(velocity)
+		_recent_horiz_timer = 0.22
+		_dismount_rocket()
+		_trigger_kinetic_feedback("ROCKET LEAP", 0.0, 0.75)
+		return
+	r.velocity = cur * (_ride_speed * movement_time_scale)
+	velocity = cur * _ride_speed
+	var nose := r.global_position + r.velocity * delta * 2.0 + cur * 1.2
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w != null and w.is_solid() and (w.is_swept(r.global_position, nose) or w.is_swept(global_position + Vector3(0.0, 0.9, 0.0), nose)):
+			notify_wall_smashed(w, r.global_position, cur, _ride_speed)
+			_trigger_kinetic_feedback("STRAIGHT THROUGH", 0.0, 1.1)
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.16
+	_ride_gap = _ride_gap.move_toward(Vector3.ZERO, (6.0 + _ride_gap.length() * 12.0) * delta)
+	var hit := move_and_collide(r.global_position + Vector3(0.0, 0.42, 0.0) + _ride_gap - global_position)
+	if hit != null and _ride_gap.length() > 0.5:
+		move_and_collide(hit.get_remainder().slide(hit.get_normal()))
+	elif hit != null and is_instance_valid(r) and not r.is_queued_for_deletion():
+		r.detonate()
+		return
+	if _ride_time > RIDE_SETTLE * 2.0 and is_instance_valid(r) and not r.is_queued_for_deletion() and global_position.distance_to(r.global_position) > 3.2:
+		r.detonate()
+
+
+func _on_ridden_rocket_blast(pos: Vector3) -> void:
+	var fwd := _surf_vel(velocity).normalized()
+	_dismount_rocket()
+	velocity = fwd * _ride_speed * 0.35 + Vector3(0.0, 19.0, 0.0)
+	_recent_horiz_vel = _surf_vel(velocity)
+	_recent_horiz_timer = 0.12
+	_shake_trauma = 1.0
+	_spawn_dust_burst(pos, Vector3.UP, 12, 1.3)
 
 
 func _ensure_tracer_mesh() -> ArrayMesh:
@@ -5385,8 +6203,6 @@ func _update_telemetry_and_visuals(delta: float) -> void:
 func _throw_active_weapon() -> void:
 	if perks.is_empty() or camera == null:
 		return
-	if dash_slowmo_active:
-		_cancel_side_dash_slowmo()
 	active_perk_index = clampi(active_perk_index, 0, perks.size() - 1)
 	var p_type: int = int(perks[active_perk_index]["type"])
 	var g_name := get_gun_name(p_type)
@@ -5415,8 +6231,6 @@ func _throw_active_weapon() -> void:
 func _trigger_melee_kick() -> void:
 	if _kick_cd > 0.0 or camera == null or is_in_start_room():
 		return
-	if dash_slowmo_active:
-		_cancel_side_dash_slowmo()
 	_kick_cd = 0.44
 	_kick_anim_t = 0.28
 	_kick_hitbox_timer = 0.11
@@ -5425,6 +6239,7 @@ func _trigger_melee_kick() -> void:
 	_cam_pitch_kick -= 0.048
 	_wpn_equip_dip = maxf(_wpn_equip_dip, 0.16)
 	weapon_sfx_requested.emit("weapon_switch", 1.5, 0.68, 0.38)
+	_kick_props(camera.global_position, (-camera.global_basis.z).normalized())
 	_check_kick_hit()
 
 
@@ -5438,34 +6253,38 @@ func _check_kick_hit() -> void:
 
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
-		if e == null or not e.is_alive or not e.is_spawned:
+		if e == null or e == _towed_enemy or not e.is_alive or not e.is_spawned:
 			continue
 		var pt := e.get_aim_target_pos()
 		var to_e := pt - origin
 		var dist := to_e.length()
 		if dist > 5.4:
 			continue
-		if dist <= 2.6 or fwd.dot(to_e / maxf(dist, 0.001)) >= cos_cone:
+		if (dist <= 2.6 or fwd.dot(to_e / maxf(dist, 0.001)) >= cos_cone) and _can_kick_through(origin, e):
 			hit_list.append(e)
 
 	if hit_list.is_empty():
+		if _kick_fragile(origin, fwd):
+			_kick_hit_done = true
+			_kick_hitbox_timer = 0.0
+			return
 		_check_wall_kickoff(origin, fwd)
 		return
 
 	_kick_hit_done = true
 	_kick_hitbox_timer = 0.0
 	_recharge_air_jump()
-	heal_player(20.0)
 	var spd := maxf(_kick_launch_speed, velocity.length())
-	var kick_dmg := 38.0 + spd * 3.6
-	var enemy_kb := fwd * (22.0 + spd * 1.15) + Vector3(0.0, 8.5, 0.0)
+	var throw := fwd * (KICK_THROW + spd * KICK_THROW_GAIN) + Vector3(0.0, 8.5, 0.0)
 	var impact_pos := origin + fwd * 2.2
 
 	for e in hit_list:
 		var pt := e.get_aim_target_pos()
 		impact_pos = pt
-		var killed := e.take_damage(kick_dmg, pt, enemy_kb)
-		notify_enemy_hit(killed, e.is_minor_enemy())
+		if e.is_shielded():
+			notify_shielded_hit(pt)
+		e.kick_away(throw, get_kick_force(spd))
+	hitmarker_timer = maxf(hitmarker_timer, 0.14)
 
 	if _active_rail != null:
 		_detach_rail()
@@ -5482,8 +6301,6 @@ func _check_kick_hit() -> void:
 	recoil_vec.y = clampf(maxf(recoil_vec.y + 6.8, 7.8), 7.8, 22.0)
 	velocity = recoil_vec
 	var new_h := _surf_vel(velocity).length()
-	if new_h > max_hard_speed:
-		speed_cap_override = minf(maxf(speed_cap_override, new_h), perk_max_speed)
 	_recent_horiz_vel = _surf_vel(velocity)
 	_recent_horiz_timer = 0.25
 
@@ -5491,7 +6308,33 @@ func _check_kick_hit() -> void:
 	_cam_pitch_kick += 0.095
 	_spawn_parkour_particles(impact_pos, -fwd, 0.95)
 	weapon_sfx_requested.emit("shotgun", 2.5, 0.72, 1.0)
-	kinetic_event.emit("VELOCITY KICK! %d DMG" % int(round(kick_dmg)), 0.0, 0.92, impact_pos)
+	kinetic_event.emit("VELOCITY KICK", 0.0, 0.92, impact_pos)
+
+
+func get_kick_force(spd: float) -> float:
+	return 1.0 + spd / 16.0
+
+
+func _kick_props(origin: Vector3, fwd: Vector3) -> void:
+	var spd := maxf(_kick_launch_speed, velocity.length())
+	if ImpactFx.of(self).hit_props_around(origin + fwd * 1.9 - Vector3(0.0, 0.5, 0.0), 1.9, 70.0 + spd * 9.0, 11.0 + spd * 0.6, fwd + Vector3(0.0, 0.2, 0.0)) == 0:
+		return
+	_shake_trauma = clampf(_shake_trauma + 0.30, 0.0, 1.0)
+	_cam_pitch_kick += 0.03
+	KineticAudio.play_any_3d("heavy_hit", 3, origin + fwd * 1.8, -1.0, 1.05)
+
+
+func feel_thud(at: Vector3, speed: float) -> void:
+	var near := clampf(1.0 - global_position.distance_to(at) / 30.0, 0.0, 1.0)
+	_shake_trauma = clampf(_shake_trauma + near * clampf(speed / 70.0, 0.08, 0.4), 0.0, 1.0)
+
+
+func notify_kick_slam(killed: bool, is_minor: bool, speed: float) -> void:
+	heal_player(KICK_HEAL)
+	notify_enemy_hit(killed, is_minor)
+	_shake_trauma = clampf(_shake_trauma + clampf(speed / 60.0, 0.15, 0.5), 0.0, 1.0)
+	if not killed:
+		_trigger_kill_hitstop(30, 0.3)
 
 
 func _check_wall_kickoff(origin: Vector3, fwd: Vector3) -> void:
@@ -5556,8 +6399,6 @@ func _check_wall_kickoff(origin: Vector3, fwd: Vector3) -> void:
 	out_vel.y = clampf(maxf(out_vel.y + 5.6, 9.6), 9.6, 20.5)
 	velocity = out_vel
 	var new_h := _surf_vel(velocity).length()
-	if new_h > max_hard_speed:
-		speed_cap_override = minf(maxf(speed_cap_override, new_h), perk_max_speed)
 	_recent_horiz_vel = _surf_vel(velocity)
 	_recent_horiz_timer = 0.25
 
@@ -5573,7 +6414,61 @@ func _check_wall_kickoff(origin: Vector3, fwd: Vector3) -> void:
 	kinetic_event.emit("WALL KICKOFF x%d" % bounce_chain, 0.0, 0.72, hit_pos)
 
 
+func _update_cape(delta: float) -> void:
+	if _cape_sprite == null:
+		return
+	_cape_in = move_toward(_cape_in, 1.0 if moves != null and moves.is_gliding() and not is_dead else 0.0, delta * 6.0)
+	_cape_sprite.visible = _cape_in > 0.0 and _weapon_25d_layer.visible
+	if not _cape_sprite.visible:
+		return
+	var vp_sz := get_viewport().get_visible_rect().size
+	var px := maxf(maxf(2.0, roundf(vp_sz.y / 305.0)), ceilf(vp_sz.x / 540.0 * 2.0) * 0.5)
+	var t := float(Time.get_ticks_msec())
+	_cape_sprite.texture = _cape_tex[int(t / 110.0) % 2]
+	_cape_sprite.scale = Vector2(px, px)
+	_cape_sprite.modulate = Color(0.94, 0.94, 0.95, 1.0)
+	_cape_sprite.rotation = -_cam_roll * 0.3
+	_cape_sprite.position = Vector2(roundf(vp_sz.x * 0.5), roundf((55.0 - 4.0 - (1.0 - _cape_in) * 110.0) * px))
+
+
+func _update_legs(delta: float) -> void:
+	if _legs_sprite == null:
+		return
+	var vp_sz := get_viewport().get_visible_rect().size
+	var px := maxf(2.0, roundf(vp_sz.y / 305.0))
+	_slide_leg_in = move_toward(_slide_leg_in, 1.0 if _is_sliding and is_on_floor() and not is_dead else 0.0, delta * 8.5)
+	if _kick_anim_t > 0.0 and not is_dead:
+		var k := 1.0 - _kick_anim_t / 0.28
+		var frame := 0 if k < 0.16 else (1 if k < 0.32 else (2 if k < 0.68 else 3))
+		var drop := (1.0 - smoothstep(0.0, 0.16, k)) * 46.0 + smoothstep(0.72, 1.0, k) * 62.0
+		_legs_sprite.texture = _kick_leg_tex[frame]
+		_legs_sprite.position = Vector2(roundf(vp_sz.x * 0.5 + 12.0 * px), roundf(vp_sz.y - (75.0 - drop) * px))
+		_legs_sprite.rotation = -_cam_roll * 0.4
+	elif _slide_leg_in > 0.0:
+		var t := float(Time.get_ticks_msec())
+		var ease_in := 1.0 - (1.0 - _slide_leg_in) * (1.0 - _slide_leg_in)
+		var shiver := sin(t * 0.047) * clampf(horiz_speed / 30.0, 0.0, 1.0)
+		_legs_sprite.texture = _slide_leg_tex[int(t / 90.0) % 2]
+		_legs_sprite.position = Vector2(roundf(vp_sz.x * 0.5 + shiver * px), roundf(vp_sz.y - (50.0 - (1.0 - ease_in) * 62.0) * px))
+		_legs_sprite.rotation = -_cam_roll * 0.6
+	else:
+		_legs_sprite.visible = false
+		return
+	_legs_sprite.scale = Vector2(px, px)
+	_sink_sprite(_legs_sprite, vp_sz.y, 1.0)
+	_legs_sprite.modulate = Color(0.94, 0.94, 0.95, 1.0)
+	_legs_sprite.visible = _weapon_25d_layer.visible
+
+
+func _sink_sprite(sprite: Sprite2D, screen_h: float, art_share: float) -> void:
+	var half := sprite.texture.get_size() * 0.5 * sprite.scale
+	var low_edge := (sprite.offset.y * sprite.scale.y + half.y) * cos(sprite.rotation) - absf(sin(sprite.rotation)) * half.x * art_share
+	sprite.position.y = maxf(sprite.position.y, ceilf(screen_h - low_edge) + 2.0)
+
+
 func _update_weapon_rig(delta: float) -> void:
+	_update_legs(delta)
+	_update_cape(delta)
 	if _weapon_rig == null:
 		return
 
@@ -5613,11 +6508,20 @@ func _update_weapon_rig(delta: float) -> void:
 
 	var tex_set: Dictionary = _weapon_25d_textures.get(target_type, {})
 	var base_tex := tex_set.get("idle", null) as Texture2D
+	var redline := get_redline()
+	_cylinder_phase = fmod(_cylinder_phase + delta * lerpf(0.25, 9.5, redline * redline), 6.0)
+	var spin: Array = tex_set.get("spin", [])
+	var is_revolver := target_type == PerkType.GLIDE and not spin.is_empty()
+	if is_revolver:
+		base_tex = spin[int(_cylinder_phase * spin.size()) % spin.size()] as Texture2D
+	var is_empty_handed := (target_type == PerkType.WRECKING_BALL and _towed_enemy != null) or (target_type == PerkType.ENCORE and is_instance_valid(_saw_blade))
+	if is_empty_handed and tex_set.get("away", null) != null:
+		base_tex = tex_set["away"] as Texture2D
 	if reload_active:
 		var r_tex := tex_set.get("reload", null) as Texture2D
 		if r_tex != null:
 			base_tex = r_tex
-	elif _muzzle_flash_timer > 0.0 or _wpn_kick_z > 0.035:
+	elif (_muzzle_flash_timer > 0.0 or _wpn_kick_z > 0.035) and not is_revolver and not is_empty_handed:
 		var k_tex := tex_set.get("recoil", null) as Texture2D
 		if k_tex != null:
 			base_tex = k_tex
@@ -5627,9 +6531,6 @@ func _update_weapon_rig(delta: float) -> void:
 
 	var vp_sz := get_viewport().get_visible_rect().size
 	var px_scale := maxf(2.0, roundf(vp_sz.y / 305.0))
-	if target_type == PerkType.KINETIC_RICOCHET:
-		px_scale *= 0.96
-
 	var run_bob_x := sin(_bob_phase) * 26.0 if horiz_speed > 1.2 and is_on_floor() else 0.0
 	var run_bob_y := absf(cos(_bob_phase)) * 18.0 if horiz_speed > 1.2 and is_on_floor() else 0.0
 
@@ -5660,7 +6561,7 @@ func _update_weapon_rig(delta: float) -> void:
 	var vib_x := sin(_bob_phase * 5.0 + float(Time.get_ticks_msec()) * 0.055) * wind_vib
 	var vib_y := cos(_bob_phase * 4.0 + float(Time.get_ticks_msec()) * 0.048) * wind_vib
 
-	var h_px := float(base_tex.get_height())
+	var h_px := float(base_tex.get_height()) - GUN_TAIL
 	var dip_y := _wpn_equip_dip * 420.0 + _wpn_kick_z * 280.0
 	var base_x := vp_sz.x * 0.50 + _wpn_sway_x * 620.0 + run_bob_x + rel_x + vib_x
 	var base_y := vp_sz.y + 18.0 - (h_px * px_scale * 0.5) + _wpn_sway_y * 420.0 + run_bob_y + dip_y + rel_y + vib_y + throw_y
@@ -5669,8 +6570,18 @@ func _update_weapon_rig(delta: float) -> void:
 	_weapon_25d_sprite.scale = Vector2(px_scale, px_scale)
 	_weapon_25d_sprite.position = Vector2(roundf(base_x), roundf(base_y))
 	_weapon_25d_sprite.rotation = slide_tilt - _cam_roll * 0.52 + rel_rot + throw_rot + _wpn_kick_roll * 0.35
+	_sink_sprite(_weapon_25d_sprite, vp_sz.y, 0.95)
 	_weapon_25d_sprite.modulate = Color(1.26, 1.18, 1.05, 1.0) if _muzzle_flash_timer > 0.0 else Color(0.94, 0.94, 0.95, 1.0)
+	if get_gun_power() > 1.0:
+		var hum := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.011)
+		_weapon_25d_sprite.modulate = _weapon_25d_sprite.modulate.lerp(Color(1.75, 1.22, 0.72, 1.0), 0.45 + 0.35 * hum)
 	_weapon_25d_sprite.visible = true
+	if _weapon_25d_glow != null:
+		_weapon_25d_glow.visible = is_revolver and not reload_active and redline > 0.05
+		if _weapon_25d_glow.visible:
+			_weapon_25d_glow.texture = tex_set.get("glow", null) as Texture2D
+			var throb := 1.0 if redline < 0.85 else 0.86 + 0.14 * sin(float(Time.get_ticks_msec()) * 0.03)
+			_weapon_25d_glow.modulate = Color(1.3, 1.1, 1.0, redline * throb)
 
 	if _weapon_25d_flash != null:
 		var f_tex := tex_set.get("flash", null) as Texture2D

@@ -15,6 +15,7 @@ const MAT_RUST_STEEL: Material = preload("res://materials/rust_steel.tres")
 
 const GHOST_SCRIPT: Script = preload("res://scripts/ghost_player.gd")
 
+const MUSIC_TIP_MS := 14000
 const SPEEDRUN_ROOM_ORIGIN := Vector3(0.0, 10.0, -50.0)
 const SPEEDRUN_SPAWN := Vector3(0.0, 10.0, -156.0)
 
@@ -26,12 +27,12 @@ const PERK_PROMPT_DEFS: Dictionary = {
 	},
 	2: {
 		"title": "GREAT STOMP",
-		"body": "PRESS [{PERK}] TO LAUNCH UP.",
+		"body": "PRESS [{PERK}] TO LAUNCH UP. IN THE AIR IT DIVES: LET GO JUST ABOVE THE GROUND TO SWOOP.",
 		"key": "activate_perk",
 	},
 	8: {
 		"title": "CONCRETE CONJURE",
-		"body": "JUMP, THEN PRESS [{PERK}] TO MAKE A FLOOR UNDER YOU.",
+		"body": "JUMP, PRESS [{PERK}] AND AIM. [{PERK}] AGAIN SWITCHES GROUND AND WALL.\n[{FIRE}] PLACES THE BLOCK.",
 		"key": "activate_perk",
 	},
 }
@@ -58,6 +59,8 @@ var _intro_rail: GrindRail
 var _hud_layer: CanvasLayer
 
 var _overlay_layer: CanvasLayer
+var _text_root: Control
+var _texts_hidden_ms: int = 0
 var _curtain: ColorRect
 var _intro_holder: Control
 var _intro_title: Label
@@ -76,10 +79,11 @@ var _prompt_click_corner: PanelContainer
 var _prompt_click_lbl: Label
 
 var _perk_prompts_shown: Dictionary = {}
-var _fire_prompt_shown: bool = false
 var _reload_prompt_shown: bool = false
-var _switch_prompt_shown: bool = false
 var _draw_prompt_shown: bool = false
+var _empty_prompt_shown: bool = false
+var _first_gun_arena: String = ""
+var _final_wave_rationed: String = ""
 
 var _haze_mat: ShaderMaterial = null
 var _haze_base := Color(0.48, 0.20, 0.17)
@@ -110,6 +114,7 @@ var _finish_peak_spd: float = 0.0
 
 var _prompt_active: bool = false
 var _prompt_toast_only: bool = false
+var _music_tip: bool = false
 var _prompt_start_ms: int = 0
 var _prompt_dur_ms: int = 11000
 var _prompt_slowmo_scale: float = 0.12
@@ -160,6 +165,8 @@ var _end_pipes: Array[Dictionary] = []
 var _end_roar_rings: Array[Dictionary] = []
 var _end_final_rail: Node3D = null
 var _end_sfx_players: Array[AudioStreamPlayer] = []
+var _fade_buses: Dictionary = {}
+var _scene_hushed: bool = false
 var _end_strike_fired: bool = false
 var _end_roar_fired: bool = false
 var _end_snap_fired: bool = false
@@ -200,6 +207,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	_restore_scene_audio()
 	if _player != null and is_instance_valid(_player):
 		_player.tutorial_slowmo_active = false
 		_player.intro_locked = false
@@ -465,10 +473,15 @@ func _build_overlay_ui() -> void:
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_layer.add_child(_curtain)
 
+	_text_root = Control.new()
+	_text_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_text_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_layer.add_child(_text_root)
+
 	_intro_holder = Control.new()
 	_intro_holder.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_intro_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_overlay_layer.add_child(_intro_holder)
+	_text_root.add_child(_intro_holder)
 
 	var intro_center := CenterContainer.new()
 	intro_center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -515,7 +528,7 @@ func _build_prompt_ui() -> void:
 	_prompt_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_prompt_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt_root.visible = false
-	_overlay_layer.add_child(_prompt_root)
+	_text_root.add_child(_prompt_root)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -630,76 +643,80 @@ func _build_finish_ui() -> void:
 	_finish_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_finish_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	_finish_root.visible = false
-	_overlay_layer.add_child(_finish_root)
+	_text_root.add_child(_finish_root)
 
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_finish_root.add_child(center)
 
+	var card := RationCard.make(RationCard.GREEN, "0021370", 26.0, 5, 0, 1)
+	card.custom_minimum_size = Vector2(830.0, 0.0)
+	card.fold_at = 0.645
+	card.pen_goods = {0: &"tick", 1: &"tick", 2: &"cross"}
+	center.add_child(card)
+	_finish_root.visibility_changed.connect(func() -> void:
+		if _finish_root.visible:
+			card.slam_stamp(RationCard.STAMP_DONE, Vector2(0.70, 0.56), -0.14, Color(RationCard.RED, 0.80), 1.1, true)
+	)
+
 	var vb := VBoxContainer.new()
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override(&"separation", 18)
-	center.add_child(vb)
+	vb.add_theme_constant_override(&"separation", 14)
+	card.add_child(vb)
 
-	_finish_title = Label.new()
-	_finish_title.text = "LEVEL COMPLETED"
-	_finish_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	_finish_title.add_theme_font_size_override(&"font_size", 46)
-	_finish_title.add_theme_color_override(&"font_color", COL_BONE)
+	_finish_title = RationCard.make_text("LEVEL COMPLETED", 40)
 	vb.add_child(_finish_title)
-
-	var rule := ColorRect.new()
-	rule.custom_minimum_size = Vector2(480.0, 3.0)
-	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	rule.color = COL_AMBER
-	vb.add_child(rule)
-
-	_finish_sub = Label.new()
-	_finish_sub.text = "RESIDENTIAL AREA  //  2137 KM FROM THE MINISTRY"
-	_finish_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_sub.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
-	_finish_sub.add_theme_font_size_override(&"font_size", 14)
-	_finish_sub.add_theme_color_override(&"font_color", COL_CRIMSON)
+	vb.add_child(RationCard.make_rule())
+	_finish_sub = RationCard.make_text("RESIDENTIAL AREA  //  2137 KM FROM THE MINISTRY", 14, RationCard.BLUE, false)
 	vb.add_child(_finish_sub)
-
-	_finish_stats = Label.new()
-	_finish_stats.text = ""
-	_finish_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_stats.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	_finish_stats.add_theme_font_size_override(&"font_size", 16)
-	_finish_stats.add_theme_color_override(&"font_color", COL_AMBER)
+	_finish_stats = RationCard.make_text("", 16, RationCard.GREEN)
+	_finish_stats.custom_minimum_size = Vector2(0.0, 48.0)
 	vb.add_child(_finish_stats)
-
-	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(0.0, 14.0)
-	vb.add_child(sp)
+	var signed := RationCard.make_form_line("PODPIS", RationCard.OWNER_SIGN)
+	signed.custom_minimum_size.x = 330.0
+	signed.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	vb.add_child(signed)
 
 	var btn_row := HBoxContainer.new()
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override(&"separation", 16)
+	btn_row.add_theme_constant_override(&"separation", 12)
 	vb.add_child(btn_row)
 
 	_finish_speedrun_btn = Button.new()
 	_finish_speedrun_btn.text = "SPEEDRUN"
 	_finish_speedrun_btn.custom_minimum_size = Vector2(190.0, 44.0)
-	GameSettings.style_pixel_button(_finish_speedrun_btn, 15, COL_AMBER)
-	_finish_speedrun_btn.pressed.connect(func() -> void: GameSettings.start_tutorial_speedrun())
+	GameSettings.style_pixel_button(_finish_speedrun_btn, 15, RationCard.OCHRE)
+	_finish_speedrun_btn.pressed.connect(func() -> void: GameSettings.start_story_speedrun(get_level_id()))
 	btn_row.add_child(_finish_speedrun_btn)
 
 	var btn_next := Button.new()
 	btn_next.text = "NEXT LEVEL"
 	btn_next.custom_minimum_size = Vector2(200.0, 44.0)
-	GameSettings.style_pixel_button(btn_next, 15, COL_BONE)
-	btn_next.pressed.connect(func() -> void: GameSettings.load_next_map("tutorial"))
+	GameSettings.style_pixel_button(btn_next, 15, RationCard.GREEN)
+	btn_next.pressed.connect(func() -> void: GameSettings.load_next_map(get_level_id()))
+	btn_next.visible = not GameSettings.get_next_story_level(get_level_id()).is_empty()
 	btn_row.add_child(btn_next)
 
 	var btn_menu := Button.new()
 	btn_menu.text = "MAIN MENU"
 	btn_menu.custom_minimum_size = Vector2(200.0, 44.0)
-	GameSettings.style_pixel_button(btn_menu, 15, COL_CRIMSON)
+	GameSettings.style_pixel_button(btn_menu, 15, RationCard.INK)
 	btn_menu.pressed.connect(func() -> void: GameSettings.return_to_main_menu())
 	btn_row.add_child(btn_menu)
+
+
+func get_level_id() -> String:
+	return "tutorial"
+
+
+func _get_perk_prompts() -> Dictionary:
+	return PERK_PROMPT_DEFS
+
+
+func _get_speedrun_room_origin() -> Vector3:
+	return SPEEDRUN_ROOM_ORIGIN
+
+
+func _get_speedrun_spawn() -> Vector3:
+	return SPEEDRUN_SPAWN
 
 
 func cancel_intro_for_teleport() -> void:
@@ -741,24 +758,50 @@ func _begin_speedrun() -> void:
 
 	var builder := get_tree().current_scene.find_child("BrutalistWorld", true, false) as BrutalistWorldBuilder
 	if builder != null:
-		builder.build_runtime_start_room(SPEEDRUN_ROOM_ORIGIN, GameSettings.TUTORIAL_SPEEDRUN_ID, _player.total_checkpoints, "TUTORIAL")
-	_assign_record_id(GameSettings.TUTORIAL_SPEEDRUN_ID)
+		builder.build_runtime_start_room(_get_speedrun_room_origin(), GameSettings.get_speedrun_record_id(get_level_id()), _player.total_checkpoints, String(GameSettings.get_map_info(get_level_id())["name"]))
+	_assign_record_id(GameSettings.get_speedrun_record_id(get_level_id()))
 
 	_player.intro_locked = false
 	_player.single_map_mode = true
 	_player.current_checkpoint = -1
 	_player.course_active = false
 	_player.course_timer = 0.0
-	_player.current_zone = "TUTORIAL"
-	var spawn := Transform3D(Basis.IDENTITY, SPEEDRUN_SPAWN)
+	_player.current_zone = String(GameSettings.get_map_info(get_level_id())["name"])
+	var spawn := Transform3D(Basis.IDENTITY, _get_speedrun_spawn())
 	_player.active_respawn = spawn
 	_player.global_transform = spawn
 	_player.velocity = Vector3.ZERO
 
 	var ghost := GHOST_SCRIPT.new() as GhostPlayer
 	ghost.name = "GhostPlayer"
-	ghost.course_id = GameSettings.TUTORIAL_SPEEDRUN_ID
+	ghost.course_id = GameSettings.get_speedrun_record_id(get_level_id())
 	get_tree().current_scene.add_child(ghost)
+	if not GameSettings.music_tip_seen:
+		get_tree().create_timer(0.8).timeout.connect(_show_music_tip)
+
+
+func _show_music_tip() -> void:
+	if _player == null or _player.is_dead or _player.course_active or _finish_active:
+		return
+	GameSettings.music_tip_seen = true
+	GameSettings.save_settings()
+	_music_tip = true
+	_prompt_active = true
+	_prompt_restoring = false
+	_prompt_fade_t = 0.0
+	_prompt_start_ms = Time.get_ticks_msec()
+	_prompt_dur_ms = MUSIC_TIP_MS
+	_prompt_slowmo_scale = 1.0
+	_prompt_dismiss_action = "open_cassette"
+	_prompt_title.text = "PLAY SOME MUSIC"
+	_prompt_body.text = _resolve_keybinds("SPEEDRUN MODE HAS A CASSETTE PLAYER. PRESS [{CASSETTE}] AND PICK A TAPE.")
+	_prompt_key_badge.text = _format_key_badge("open_cassette")
+	_prompt_key_badge.visible = true
+	_prompt_time_lbl.text = ""
+	_prompt_bar_fill.anchor_right = 1.0
+	_prompt_root.visible = true
+	_prompt_root.modulate.a = 1.0
+	GameSettings.play_ui_click(0.76)
 
 
 func _begin_sequence() -> void:
@@ -773,7 +816,7 @@ func _begin_sequence() -> void:
 			_hud_layer.visible = true
 		return
 
-	if GameSettings.is_tutorial_speedrun():
+	if GameSettings.is_story_speedrun(get_level_id()):
 		_begin_speedrun()
 		return
 
@@ -790,7 +833,7 @@ func _begin_sequence() -> void:
 	_player.intro_locked = true
 	_player.intro_rail_audio_mix = 0.0
 	_player.single_map_mode = true
-	_assign_record_id(GameSettings.TUTORIAL_STORY_ID)
+	_assign_record_id(GameSettings.get_story_record_id(get_level_id()))
 	_player.run_untimed = true
 	_player.current_checkpoint = 0
 	_player.course_active = false
@@ -805,6 +848,66 @@ func _begin_sequence() -> void:
 		_player.active_respawn = deck_respawn
 
 
+func is_finish_shown() -> bool:
+	return _finish_shown
+
+
+func set_texts_hidden(hidden: bool) -> void:
+	if _text_root == null or _text_root.visible != hidden:
+		return
+	_text_root.visible = not hidden
+	if hidden:
+		_texts_hidden_ms = Time.get_ticks_msec()
+		return
+	if _prompt_active:
+		_prompt_start_ms += Time.get_ticks_msec() - _texts_hidden_ms
+		Engine.time_scale = _prompt_slowmo_scale
+
+
+func _fade_scene_audio(amount: float) -> void:
+	if _scene_hushed:
+		return
+	var left := 1.0 - clampf(amount, 0.0, 1.0)
+	var drop := linear_to_db(maxf(left, 0.0001))
+	for idx in range(1, AudioServer.bus_count):
+		var bus_name := StringName(AudioServer.get_bus_name(idx))
+		if not _fade_buses.has(bus_name):
+			_fade_buses[bus_name] = AudioServer.get_bus_volume_db(idx)
+		AudioServer.set_bus_volume_db(idx, float(_fade_buses[bus_name]) + drop)
+	for p: AudioStreamPlayer in _end_sfx_players + ([_thunder_player, _crack_player, _bahm_player] as Array[AudioStreamPlayer]):
+		if p == null or not is_instance_valid(p):
+			continue
+		if not p.has_meta(&"full_db"):
+			p.set_meta(&"full_db", p.volume_db)
+		p.volume_db = float(p.get_meta(&"full_db")) + drop
+	if left <= 0.0:
+		_hush_scene()
+
+
+func _hush_scene() -> void:
+	_scene_hushed = true
+	for idx in range(1, AudioServer.bus_count):
+		AudioServer.set_bus_mute(idx, true)
+	var level: Node = get_tree().current_scene if get_tree().current_scene != null else get_parent()
+	for kind: String in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
+		for voice in level.find_children("*", kind, true, false):
+			voice.call(&"stop")
+
+
+func _restore_scene_audio() -> void:
+	if _fade_buses.is_empty():
+		return
+	_scene_hushed = false
+	for idx in range(1, AudioServer.bus_count):
+		AudioServer.set_bus_mute(idx, false)
+	for bus_name: StringName in _fade_buses:
+		var idx := AudioServer.get_bus_index(bus_name)
+		if idx != -1:
+			AudioServer.set_bus_volume_db(idx, float(_fade_buses[bus_name]))
+	_fade_buses.clear()
+	GameSettings.apply_audio_volumes()
+
+
 func _play_bahm(path: String, vol_db: float) -> void:
 	if _bahm_player == null:
 		return
@@ -812,6 +915,7 @@ func _play_bahm(path: String, vol_db: float) -> void:
 	if st != null:
 		_bahm_player.stream = st
 		_bahm_player.volume_db = vol_db
+		_bahm_player.set_meta(&"full_db", vol_db)
 		_bahm_player.pitch_scale = 1.0
 		_bahm_player.play()
 
@@ -849,6 +953,7 @@ func _resolve_keybinds(text: String) -> String:
 		"{STRAFE_L}": GameSettings.get_action_bind_label("move_left"),
 		"{KICK}": GameSettings.get_action_bind_label("melee_kick"),
 		"{RESTART}": GameSettings.get_action_bind_label("restart"),
+		"{CASSETTE}": GameSettings.get_action_bind_label("open_cassette"),
 	}
 	for tok in map.keys():
 		if out.contains(tok):
@@ -856,16 +961,11 @@ func _resolve_keybinds(text: String) -> String:
 	return out
 
 
-func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, _slot_index: int) -> void:
+func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, slot_index: int) -> void:
 	if _player == null or _intro_active or _finish_active:
 		return
 	if _is_in_sealed_arena():
-		if not _fire_prompt_shown:
-			_fire_prompt_shown = true
-			show_slowmo_prompt("tut_fire", "SHOOT", "HOLD [{FIRE}] TO FIRE.", "use_perk")
-		elif not _switch_prompt_shown and _player.perks.size() > 1:
-			_switch_prompt_shown = true
-			show_slowmo_prompt("tut_switch", "TWO GUNS", "PRESS [{SWITCH}] TO SWITCH.", "perk_next")
+		_ration_collected_gun(slot_index)
 		return
 	if not _draw_prompt_shown and _is_near_open_shootout():
 		_draw_prompt_shown = true
@@ -873,10 +973,10 @@ func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _
 		return
 	if _perk_prompts_shown.has(perk_type):
 		return
-	if not PERK_PROMPT_DEFS.has(perk_type):
+	if not _get_perk_prompts().has(perk_type):
 		return
 	_perk_prompts_shown[perk_type] = true
-	var d: Dictionary = PERK_PROMPT_DEFS[perk_type]
+	var d: Dictionary = _get_perk_prompts()[perk_type]
 	show_slowmo_prompt(
 		"tut_perk_collect_%d" % perk_type,
 		String(d["title"]),
@@ -889,12 +989,56 @@ func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _
 	)
 
 
-func _is_in_sealed_arena() -> bool:
+func _get_sealed_arena() -> WaveArena:
 	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
 		var wa := n as WaveArena
 		if wa != null and wa.seals_arena and wa.is_running():
-			return true
-	return false
+			return wa
+	return null
+
+
+func _is_in_sealed_arena() -> bool:
+	return _get_sealed_arena() != null
+
+
+func _ration_collected_gun(slot_index: int) -> void:
+	if _empty_prompt_shown or _speedrun:
+		return
+	var wa := _get_sealed_arena()
+	if _first_gun_arena.is_empty():
+		_first_gun_arena = wa.arena_id
+	var slot: Dictionary = _player.perks[slot_index]
+	slot["reloads_left"] = mini(int(slot["reloads_left"]), 1)
+	slot["max_reloads"] = slot["reloads_left"]
+	if wa.is_final_wave():
+		_final_wave_rationed = ""
+
+
+func _ration_final_wave() -> void:
+	if _empty_prompt_shown or _speedrun or _player.perks.is_empty() or _player.reload_active:
+		return
+	var wa := _get_sealed_arena()
+	if wa == null or not wa.is_final_wave():
+		_final_wave_rationed = ""
+		return
+	if _final_wave_rationed == wa.arena_id:
+		return
+	_final_wave_rationed = wa.arena_id
+	var slot: Dictionary = _player.perks[clampi(_player.active_perk_index, 0, _player.perks.size() - 1)]
+	slot["reloads_left"] = 0
+	slot["max_reloads"] = 0
+	slot["ammo"] = mini(int(slot["ammo"]), 8 if wa.arena_id == _first_gun_arena else 2)
+	_player.kinetic_event.emit("LAST ROUNDS", 0.0, 0.45, _player.global_position)
+
+
+func _check_empty_prompt() -> void:
+	if _empty_prompt_shown or _speedrun or _player.perks.is_empty() or _player.reload_active or not _is_in_sealed_arena():
+		return
+	var slot: Dictionary = _player.perks[clampi(_player.active_perk_index, 0, _player.perks.size() - 1)]
+	if int(slot["ammo"]) > 0 or int(slot["reloads_left"]) > 0:
+		return
+	_empty_prompt_shown = true
+	show_slowmo_prompt("tut_empty", "OUT OF AMMO", "PRESS [{THROW}] TO THROW THE GUN AT AN ENEMY.\nA NEW ONE WAITS UNDER THE LIGHT BEAM.", "throw_weapon")
 
 
 func _is_near_open_shootout() -> bool:
@@ -1638,9 +1782,6 @@ func show_slowmo_prompt(
 ) -> void:
 	if _speedrun or _finish_active or _intro_active or _player == null or _player.is_dead:
 		return
-	if _player.dash_slowmo_active:
-		return
-
 	_prompt_dismiss_action = dismiss_action.strip_edges()
 	_prompt_active = true
 	_prompt_toast_only = false
@@ -1668,7 +1809,7 @@ func show_slowmo_prompt(
 
 
 func _input(event: InputEvent) -> void:
-	if not _prompt_active or get_tree().paused:
+	if not _prompt_active or get_tree().paused or not _text_root.visible:
 		return
 	var elapsed_ms := Time.get_ticks_msec() - _prompt_start_ms
 	var accept_press := false
@@ -1680,6 +1821,9 @@ func _input(event: InputEvent) -> void:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo and (ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER):
 			accept_press = true
+	if not _prompt_dismiss_action.is_empty() and event.is_action_pressed(_prompt_dismiss_action) and elapsed_ms >= 200:
+		_begin_prompt_resume()
+		return
 	if accept_press:
 		get_viewport().set_input_as_handled()
 		if elapsed_ms >= 200:
@@ -1698,6 +1842,7 @@ func _begin_prompt_resume() -> void:
 
 
 func cancel_active_prompt() -> void:
+	_music_tip = false
 	_prompt_active = false
 	_prompt_toast_only = false
 	_prompt_restoring = false
@@ -1705,27 +1850,28 @@ func cancel_active_prompt() -> void:
 		_prompt_root.visible = false
 	if _player != null and is_instance_valid(_player):
 		_player.tutorial_slowmo_active = false
-	if not _finish_active and (_player == null or not _player.dash_slowmo_active):
+	if not _finish_active:
 		Engine.time_scale = 1.0
 
 
 func _record_result(run_time: float) -> void:
 	var valid := _player != null and _player.finished_run_valid
-	if valid and GameSettings.mark_tutorial_beaten():
+	if valid and GameSettings.mark_level_beaten(get_level_id()):
 		_result_line = "SPEEDRUN MODE UNLOCKED"
 	if _speedrun:
 		if valid:
-			var is_best := GameSettings.submit_course_time(GameSettings.TUTORIAL_SPEEDRUN_ID, run_time, _player.get_run_ghost_samples())
-			_result_line = "NEW BEST TIME" if is_best else "BEST %s" % GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID))
+			var record_id := GameSettings.get_speedrun_record_id(get_level_id())
+			var is_best := GameSettings.submit_course_time(record_id, run_time, _player.get_run_ghost_samples())
+			_result_line = "NEW BEST TIME" if is_best else "BEST %s" % GameSettings.format_time(GameSettings.get_best_time(record_id))
 		else:
 			_result_line = "UNTIMED RUN - NOT SAVED"
-	_finish_speedrun_btn.disabled = not GameSettings.tutorial_beaten
+	_finish_speedrun_btn.disabled = not GameSettings.is_level_beaten(get_level_id())
 
 
 func _get_finish_stats_text() -> String:
 	if not _speedrun:
 		return ("PEAK %.1f M/S\n%s" % [_finish_peak_spd, _result_line]).strip_edges()
-	return "TIME %s   |   PEAK %.1f M/S\n%s" % [GameSettings.format_time(_finish_time_sec), _finish_peak_spd, _result_line]
+	return "TIME %s   PEAK %.1f M/S\n%s" % [GameSettings.format_time(_finish_time_sec), _finish_peak_spd, _result_line]
 
 
 func _finish_speedrun() -> void:
@@ -1790,7 +1936,7 @@ func trigger_finish_sequence(run_time: float, peak_spd: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if get_tree().paused:
+	if get_tree().paused or (_player != null and is_instance_valid(_player) and _player.console_open):
 		return
 	var real_dt := minf(delta / maxf(Engine.time_scale, 0.05), 0.08)
 	_elapsed += real_dt
@@ -1820,13 +1966,16 @@ func _process(delta: float) -> void:
 		return
 
 	if _player != null and is_instance_valid(_player) and not _player.is_dead and _player.global_position.y < _get_void_y(_player.global_position.z):
-		_player.respawn_at_active()
+		_player.die_from_fall()
 		return
 
 	if _prompt_active or _prompt_restoring:
 		_update_prompt(real_dt)
 	elif _player != null and is_instance_valid(_player):
+		_ration_final_wave()
 		_check_reload_prompt()
+		if not _prompt_active:
+			_check_empty_prompt()
 
 
 func _update_intro(real_dt: float) -> void:
@@ -1878,21 +2027,14 @@ func _update_prompt(real_dt: float) -> void:
 	if _player == null or not is_instance_valid(_player) or _player.is_dead:
 		cancel_active_prompt()
 		return
-	if _player.dash_slowmo_active:
-		_prompt_active = false
-		_prompt_toast_only = false
-		_prompt_restoring = false
-		_prompt_root.visible = false
-		_player.tutorial_slowmo_active = false
-		return
 	if _prompt_active:
 		var elapsed_ms := Time.get_ticks_msec() - _prompt_start_ms
 		var rem_ratio := clampf(1.0 - float(elapsed_ms) / float(_prompt_dur_ms), 0.0, 1.0)
 		_prompt_bar_fill.anchor_right = rem_ratio
 		var rem_s := maxf(0.0, float(_prompt_dur_ms - elapsed_ms) / 1000.0)
-		_prompt_time_lbl.text = "SLOW-MO %.1fS" % rem_s
+		_prompt_time_lbl.text = "" if _music_tip else "SLOW-MO %.1fS" % rem_s
 
-		if elapsed_ms >= _prompt_dur_ms:
+		if elapsed_ms >= _prompt_dur_ms or _music_tip and _player.course_active:
 			_begin_prompt_resume()
 	elif _prompt_restoring:
 		_prompt_fade_t += real_dt
@@ -1900,6 +2042,7 @@ func _update_prompt(real_dt: float) -> void:
 		Engine.time_scale = lerpf(_prompt_slowmo_scale, 1.0, t)
 		_prompt_root.modulate.a = 1.0 - t
 		if t >= 1.0:
+			_music_tip = false
 			_prompt_restoring = false
 			_prompt_toast_only = false
 			_prompt_root.visible = false
@@ -2015,6 +2158,7 @@ func _update_finish(real_dt: float) -> void:
 		var a := clampf(_finish_t / 0.35, 0.0, 1.0)
 		_curtain.color.a = a * 0.72
 		_finish_root.modulate.a = a
+		_fade_scene_audio(smoothstep(0.0, 1.4, _finish_t))
 		return
 
 	# Keep player live-grinding along FinalEscapeRail at controlled 13.5 m/s while smoothly centering camera!
@@ -2224,7 +2368,7 @@ func _update_finish(real_dt: float) -> void:
 			_player._detach_rail()
 			_player.velocity = Vector3(0.0, -2.5, -13.5)
 			_player._spawn_parkour_particles(ending_shift + Vector3(0.0, -17.9, -1644.0), Vector3.UP, 1.6)
-			_play_ending_sfx("res://assets/audio/world/wind_rush_loop.ogg", -2.0, 0.92, &"Master")
+			_play_ending_sfx("res://assets/audio/world/wind_rush_loop.ogg", -9.0, 0.92, &"Master")
 
 	if _end_impact_fired:
 		for item in _end_pipes:
@@ -2242,13 +2386,14 @@ func _update_finish(real_dt: float) -> void:
 	var fade_p := clampf((_finish_t - fade_start) / fade_dur, 0.0, 1.0)
 	var smooth_p := fade_p * fade_p * (3.0 - 2.0 * fade_p)
 	_curtain.color.a = smooth_p
+	if _finish_t > 7.4:
+		_fade_scene_audio(smoothstep(7.4, fade_start + fade_dur, _finish_t))
 	if _alarm_3d != null:
 		_alarm_3d.volume_db = lerpf(2.5, -44.0, smooth_p)
 	if _alarm_bed != null:
 		_alarm_bed.volume_db = lerpf(-11.0, -48.0, smooth_p)
 	if fade_p >= 1.0 and not _finish_shown:
 		_finish_shown = true
-		_play_bahm(SFX_BAHM_1, -3.5)
 		_finish_stats.text = _get_finish_stats_text()
 		_finish_root.visible = true
 		_finish_root.modulate.a = 0.0

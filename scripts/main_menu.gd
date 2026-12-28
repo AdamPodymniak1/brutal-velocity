@@ -5,19 +5,22 @@ const SETTINGS_SCRIPT: Script = preload("res://scripts/settings_panel.gd")
 const GRID_SHADER: Shader = preload("res://shaders/brutalist_grid.gdshader")
 const PSX_SHADER: Shader = preload("res://shaders/psx_camera.gdshader")
 
-const COL_BONE := Color(0.90, 0.91, 0.88, 0.98)
-const COL_MUTED := Color(0.60, 0.63, 0.62, 0.90)
-const COL_AMBER := Color(0.84, 0.64, 0.28, 1.0)
-const COL_SLATE := Color(0.42, 0.66, 0.66, 1.0)
-const COL_RUST := Color(0.80, 0.28, 0.24, 1.0)
+const COL_BONE := RationCard.INK
+const COL_MUTED := RationCard.FADED
+const COL_AMBER := RationCard.RED
+const COL_SLATE := RationCard.BLUE
+const COL_RUST := RationCard.RED
 
 const NO_PENDING_CLEAR := -99
-const TUTORIAL_CID := -1
+const STORY_CIDS: Dictionary = {-1: "tutorial", -2: "level2", -3: "level3"}
 
 var _cam: Camera3D
 var _cam_time: float = 0.0
 var _main_view: Control
 var _courses_view: Control
+var _main_card: RationCard
+var _levels_card: RationCard
+var _done_marks: Dictionary = {}
 var _settings_panel: SettingsPanel
 var _ghost_check: CheckBox
 var _speedrun_check: CheckBox
@@ -198,62 +201,67 @@ func _build_main_view(parent: Node) -> void:
 	margin.add_theme_constant_override(&"margin_bottom", 56)
 	_main_view.add_child(margin)
 
+	_main_card = RationCard.make(RationCard.GREEN, "0021370", 26.0, 8, 0, 2)
+	_main_card.pen_goods = {0: &"tick", 1: &"cross", 3: &"cross", 4: &"ring"}
+	_main_card.add_note("wyd. 02.01.83", Vector2(0.60, 0.548), 18, -0.03, RationCard.PENCIL)
+	_main_card.add_sign(Vector2(0.62, 0.36), 34)
+	_main_card.custom_minimum_size = Vector2(610.0, 0.0)
+	_main_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_main_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_main_card.set_stamps([{"tex": RationCard.STAMP_ROUND, "spot": Vector2(0.66, 0.25), "turn": -0.32, "tint": Color(RationCard.RED, 0.72)}])
+	margin.add_child(_main_card)
+
 	var vbox := VBoxContainer.new()
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override(&"separation", 18)
-	margin.add_child(vbox)
+	vbox.add_theme_constant_override(&"separation", 12)
+	_main_card.add_child(vbox)
 
-	var tag := Label.new()
-	tag.text = "MEGASTRUCTURE KINETIC PROTOCOL"
-	tag.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
-	tag.add_theme_font_size_override(&"font_size", 12)
-	tag.add_theme_color_override(&"font_color", COL_AMBER)
-	vbox.add_child(tag)
-
-	var title := Label.new()
-	title.text = "BRUTAL\nVELOCITY"
-	title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	title.add_theme_font_size_override(&"font_size", 54)
-	title.add_theme_color_override(&"font_color", COL_BONE)
-	title.add_theme_constant_override(&"line_spacing", -6)
+	var title := RationCard.make_text("BRUTAL\nVELOCITY", 56)
+	title.add_theme_constant_override(&"line_spacing", -8)
 	vbox.add_child(title)
-
-	var rule := ColorRect.new()
-	rule.custom_minimum_size = Vector2(360.0, 4.0)
-	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	rule.color = COL_AMBER
-	vbox.add_child(rule)
+	vbox.add_child(RationCard.make_text("MEGASTRUCTURE KINETIC PROTOCOL", 14, RationCard.GREEN, false))
+	vbox.add_child(RationCard.make_rule())
+	vbox.add_child(RationCard.make_form_line("OKAZICIEL", RationCard.OWNER))
+	vbox.add_child(RationCard.make_form_line("ADRES", RationCard.ADDRESS))
 
 	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(0.0, 14.0)
+	sp.custom_minimum_size = Vector2(0.0, 2.0)
 	vbox.add_child(sp)
 
 	var btn_box := VBoxContainer.new()
-	btn_box.custom_minimum_size = Vector2(320.0, 0.0)
-	btn_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	btn_box.add_theme_constant_override(&"separation", 12)
+	btn_box.add_theme_constant_override(&"separation", 10)
 	vbox.add_child(btn_box)
 
 	var btn_courses := Button.new()
-	btn_courses.text = "COURSES"
-	btn_courses.custom_minimum_size = Vector2(320.0, 48.0)
-	GameSettings.style_pixel_button(btn_courses, 18, COL_AMBER)
+	btn_courses.text = "LEVELS"
+	btn_courses.custom_minimum_size = Vector2(0.0, 60.0)
+	GameSettings.style_pixel_button(btn_courses, 24, RationCard.GREEN)
 	btn_courses.pressed.connect(_show_courses_view)
 	btn_box.add_child(btn_courses)
 
 	var btn_settings := Button.new()
 	btn_settings.text = "SETTINGS"
-	btn_settings.custom_minimum_size = Vector2(320.0, 48.0)
-	GameSettings.style_pixel_button(btn_settings, 18, COL_SLATE)
+	btn_settings.custom_minimum_size = Vector2(0.0, 60.0)
+	GameSettings.style_pixel_button(btn_settings, 24, RationCard.BLUE)
 	btn_settings.pressed.connect(_show_settings_view)
 	btn_box.add_child(btn_settings)
 
 	var btn_quit := Button.new()
 	btn_quit.text = "QUIT"
-	btn_quit.custom_minimum_size = Vector2(320.0, 48.0)
-	GameSettings.style_pixel_button(btn_quit, 18, COL_RUST)
+	btn_quit.custom_minimum_size = Vector2(0.0, 60.0)
+	GameSettings.style_pixel_button(btn_quit, 24, RationCard.RED)
 	btn_quit.pressed.connect(func() -> void: GameSettings.quit_game())
 	btn_box.add_child(btn_quit)
+
+
+func _make_done_mark() -> Control:
+	var spot := Control.new()
+	spot.custom_minimum_size = Vector2(116.0, 28.0)
+	spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spot.draw.connect(func() -> void:
+		spot.draw_set_transform(spot.size * 0.5, -0.10)
+		spot.draw_texture(RationCard.STAMP_DONE, -RationCard.STAMP_DONE.get_size() * 0.5, Color(RationCard.RED, 0.85))
+	)
+	return spot
 
 
 func _build_courses_view(parent: Node) -> void:
@@ -266,24 +274,23 @@ func _build_courses_view(parent: Node) -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_courses_view.add_child(center)
 
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(780.0, 610.0)
-	panel.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.055, 0.062, 0.068, 0.96), Color(0.56, 0.58, 0.56, 0.85), 22))
-	center.add_child(panel)
+	_levels_card = RationCard.make(RationCard.OCHRE, "0042042", 20.0)
+	_levels_card.custom_minimum_size = Vector2(920.0, 600.0)
+	center.add_child(_levels_card)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override(&"separation", 14)
-	panel.add_child(vbox)
+	_levels_card.add_child(vbox)
 
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override(&"separation", 12)
 	vbox.add_child(hdr)
 
 	var title := Label.new()
-	title.text = "COURSE SELECTION"
+	title.text = "LEVEL SELECTION"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	title.add_theme_font_size_override(&"font_size", 24)
+	title.add_theme_font_size_override(&"font_size", 32)
 	title.add_theme_color_override(&"font_color", COL_BONE)
 	hdr.add_child(title)
 
@@ -295,12 +302,13 @@ func _build_courses_view(parent: Node) -> void:
 
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0.0, 2.0)
-	rule.color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.72)
+	rule.color = COL_BONE
 	vbox.add_child(rule)
 
 	var list_scroll := ScrollContainer.new()
 	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	RationCard.style_scroll(list_scroll)
 	vbox.add_child(list_scroll)
 
 	var list_v := VBoxContainer.new()
@@ -315,7 +323,7 @@ func _build_courses_view(parent: Node) -> void:
 		var is_c: bool = bool(m["is_course"])
 
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.08, 0.09, 0.095, 0.92), Color(0.42, 0.44, 0.44, 0.72), 14))
+		card.add_theme_stylebox_override(&"panel", CouponStyle.make(Color(1.0, 0.98, 0.90, 0.30), RationCard.INK, Vector2(18.0, 16.0)))
 		list_v.add_child(card)
 
 		var row := HBoxContainer.new()
@@ -327,10 +335,13 @@ func _build_courses_view(parent: Node) -> void:
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-		name_lbl.add_theme_font_size_override(&"font_size", 18)
-		var is_tut := (mid == "tutorial")
-		name_lbl.add_theme_color_override(&"font_color", COL_BONE if is_c else (COL_RUST if is_tut else COL_SLATE))
+		name_lbl.add_theme_font_size_override(&"font_size", 24)
+		var is_tut := GameSettings.is_story_level(mid)
+		name_lbl.add_theme_color_override(&"font_color", COL_BONE)
 		row.add_child(name_lbl)
+		if is_tut:
+			_done_marks[mid] = _make_done_mark()
+			row.add_child(_done_marks[mid])
 
 		var best_lbl := Label.new()
 		best_lbl.custom_minimum_size = Vector2(168.0, 0.0)
@@ -349,7 +360,7 @@ func _build_courses_view(parent: Node) -> void:
 		var play_btn := Button.new()
 		play_btn.text = "LAUNCH >"
 		play_btn.custom_minimum_size = Vector2(132.0, 40.0)
-		GameSettings.style_pixel_button(play_btn, 14, COL_AMBER if is_c else (COL_RUST if is_tut else COL_SLATE))
+		GameSettings.style_pixel_button(play_btn, 14, RationCard.GREEN)
 		play_btn.pressed.connect(_on_launch_map_pressed.bind(mid, cid, is_c, String(m["name"])))
 		row.add_child(play_btn)
 		if is_c:
@@ -358,14 +369,14 @@ func _build_courses_view(parent: Node) -> void:
 			var clr_btn := Button.new()
 			clr_btn.text = "CLEAR"
 			clr_btn.custom_minimum_size = Vector2(82.0, 40.0)
-			GameSettings.style_pixel_button(clr_btn, 12, COL_RUST)
+			GameSettings.style_pixel_button(clr_btn, 12, RationCard.RED)
 			clr_btn.pressed.connect(_on_clear_course_pressed.bind(cid))
 			row.add_child(clr_btn)
 			_clear_buttons[cid] = clr_btn
 
 	var foot_rule := ColorRect.new()
 	foot_rule.custom_minimum_size = Vector2(0.0, 2.0)
-	foot_rule.color = Color(0.45, 0.48, 0.47, 0.60)
+	foot_rule.color = Color(RationCard.INK, 0.5)
 	vbox.add_child(foot_rule)
 
 	var ghost_row := HBoxContainer.new()
@@ -397,39 +408,18 @@ func _build_courses_view(parent: Node) -> void:
 	_clear_all_btn = Button.new()
 	_clear_all_btn.text = "CLEAR ALL"
 	_clear_all_btn.custom_minimum_size = Vector2(116.0, 34.0)
-	GameSettings.style_pixel_button(_clear_all_btn, 11, COL_RUST)
+	GameSettings.style_pixel_button(_clear_all_btn, 11, RationCard.RED)
 	_clear_all_btn.pressed.connect(_on_clear_all_pressed)
 	ghost_row.add_child(_clear_all_btn)
 
 	_refresh_course_records()
 
 
-func _make_check_icon(border: Color, fill: Color) -> ImageTexture:
-	var img := Image.create(22, 22, false, Image.FORMAT_RGBA8)
-	img.fill(border)
-	img.fill_rect(Rect2i(2, 2, 18, 18), Color(0.03, 0.035, 0.04, 1.0))
-	if fill.a > 0.0:
-		img.fill_rect(Rect2i(6, 6, 10, 10), fill)
-	return ImageTexture.create_from_image(img)
-
-
 func _make_option_check(label: String) -> CheckBox:
 	var cb := CheckBox.new()
 	cb.text = label
 	cb.custom_minimum_size = Vector2(0.0, 34.0)
-	cb.add_theme_constant_override(&"h_separation", 10)
-	cb.add_theme_icon_override(&"checked", _make_check_icon(COL_AMBER, COL_AMBER))
-	cb.add_theme_icon_override(&"unchecked", _make_check_icon(COL_BONE, Color.TRANSPARENT))
-	var dim := Color(0.40, 0.42, 0.42, 1.0)
-	cb.add_theme_icon_override(&"checked_disabled", _make_check_icon(dim, dim))
-	cb.add_theme_icon_override(&"unchecked_disabled", _make_check_icon(dim, Color.TRANSPARENT))
-	cb.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	cb.add_theme_font_size_override(&"font_size", 13)
-	cb.add_theme_color_override(&"font_color", COL_BONE)
-	cb.add_theme_color_override(&"font_hover_color", COL_AMBER)
-	cb.add_theme_color_override(&"font_pressed_color", COL_AMBER)
-	cb.add_theme_color_override(&"font_hover_pressed_color", COL_AMBER)
-	cb.add_theme_color_override(&"font_disabled_color", dim)
+	RationCard.style_check(cb, 13)
 	return cb
 
 
@@ -450,9 +440,8 @@ func _build_ghost_popup(parent: Node) -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ghost_popup.add_child(center)
 
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(520.0, 0.0)
-	panel.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.06, 0.068, 0.074, 0.98), COL_RUST, 24))
+	var panel := RationCard.make(RationCard.RED, "0000404", 24.0)
+	panel.custom_minimum_size = Vector2(560.0, 0.0)
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -464,7 +453,7 @@ func _build_ghost_popup(parent: Node) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
 	title.add_theme_font_size_override(&"font_size", 20)
-	title.add_theme_color_override(&"font_color", COL_RUST)
+	title.add_theme_color_override(&"font_color", COL_BONE)
 	vbox.add_child(title)
 
 	var rule := ColorRect.new()
@@ -513,7 +502,7 @@ func _course_has_finished_ghost(course_id: int) -> bool:
 
 func _on_launch_map_pressed(map_id: String, course_id: int, is_course: bool, display_name: String) -> void:
 	if is_course and GameSettings.ghost_enabled and not _course_has_finished_ghost(course_id):
-		_ghost_popup_body.text = "YOU HAVE NOT FINISHED %s YET.\nCOMPLETE THIS COURSE ONCE TO RECORD A BEST-ATTEMPT GHOST, OR UNCHECK GHOST PLAYER." % display_name
+		_ghost_popup_body.text = "YOU HAVE NOT FINISHED %s YET.\nCOMPLETE THIS LEVEL ONCE TO RECORD A BEST-ATTEMPT GHOST, OR UNCHECK GHOST PLAYER." % display_name
 		_ghost_popup.visible = true
 		GameSettings.play_ui_click(0.76)
 		return
@@ -537,9 +526,8 @@ func _build_clear_popup(parent: Node) -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_clear_popup.add_child(center)
 
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(520.0, 0.0)
-	panel.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.06, 0.064, 0.070, 0.98), COL_RUST, 24))
+	var panel := RationCard.make(RationCard.RED, "0000013", 24.0)
+	panel.custom_minimum_size = Vector2(560.0, 0.0)
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -551,7 +539,7 @@ func _build_clear_popup(parent: Node) -> void:
 	_clear_popup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clear_popup_title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
 	_clear_popup_title.add_theme_font_size_override(&"font_size", 20)
-	_clear_popup_title.add_theme_color_override(&"font_color", COL_RUST)
+	_clear_popup_title.add_theme_color_override(&"font_color", COL_BONE)
 	vbox.add_child(_clear_popup_title)
 
 	var rule := ColorRect.new()
@@ -586,23 +574,26 @@ func _build_clear_popup(parent: Node) -> void:
 	_clear_confirm_btn = Button.new()
 	_clear_confirm_btn.text = "CLEAR RECORD"
 	_clear_confirm_btn.custom_minimum_size = Vector2(184.0, 42.0)
-	GameSettings.style_pixel_button(_clear_confirm_btn, 13, COL_RUST)
+	GameSettings.style_pixel_button(_clear_confirm_btn, 13, RationCard.RED)
 	_clear_confirm_btn.pressed.connect(_on_confirm_clear_pressed)
 	btn_row.add_child(_clear_confirm_btn)
 
 
 func _on_clear_course_pressed(course_id: int) -> void:
 	_pending_clear_cid = course_id
-	if course_id == TUTORIAL_CID:
-		var t_speed := GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID))
-		_clear_popup_title.text = "CLEAR TUTORIAL RECORDS?"
-		_clear_popup_body.text = "DELETE SAVED SPEEDRUN TIME (%s) AND GHOST PLAYER FOR THE TUTORIAL?\nTHIS CANNOT BE UNDONE." % t_speed
+	if STORY_CIDS.has(course_id):
+		var map_id: String = STORY_CIDS[course_id]
+		var level_name := String(GameSettings.get_map_info(map_id)["name"])
+		var t_speed := GameSettings.format_time(GameSettings.get_best_time(GameSettings.get_speedrun_record_id(map_id)))
+		_clear_popup_title.text = "CLEAR %s RECORDS?" % level_name
+		_clear_popup_body.text = "DELETE SAVED SPEEDRUN TIME (%s) AND GHOST PLAYER FOR %s?\nTHIS CANNOT BE UNDONE." % [t_speed, level_name]
 		_clear_confirm_btn.text = "DELETE RECORD"
 		_clear_popup.visible = true
 		return
 	var best_str := GameSettings.format_time(GameSettings.get_best_time(course_id))
-	_clear_popup_title.text = "CLEAR COURSE %d RECORD?" % course_id
-	_clear_popup_body.text = "DELETE SAVED BEST TIME (%s) AND GHOST PLAYER FOR COURSE %d?\nTHIS CANNOT BE UNDONE." % [best_str, course_id]
+	var map_name := String(GameSettings.get_map_info_by_course_id(course_id)["name"])
+	_clear_popup_title.text = "CLEAR %s RECORD?" % map_name
+	_clear_popup_body.text = "DELETE SAVED BEST TIME (%s) AND GHOST PLAYER FOR %s?\nTHIS CANNOT BE UNDONE." % [best_str, map_name]
 	_clear_confirm_btn.text = "DELETE RECORD"
 	_clear_popup.visible = true
 
@@ -610,7 +601,7 @@ func _on_clear_course_pressed(course_id: int) -> void:
 func _on_clear_all_pressed() -> void:
 	_pending_clear_cid = 0
 	_clear_popup_title.text = "CLEAR ALL RECORDS?"
-	_clear_popup_body.text = "DELETE ALL SAVED BEST TIMES AND GHOST PLAYERS FOR THE TUTORIAL AND ALL COURSES?\nTHIS CANNOT BE UNDONE."
+	_clear_popup_body.text = "DELETE ALL SAVED BEST TIMES AND GHOST PLAYERS FOR ALL LEVELS?\nTHIS CANNOT BE UNDONE."
 	_clear_confirm_btn.text = "DELETE ALL"
 	_clear_popup.visible = true
 
@@ -618,9 +609,9 @@ func _on_clear_all_pressed() -> void:
 func _on_confirm_clear_pressed() -> void:
 	if _pending_clear_cid == 0:
 		GameSettings.clear_all_course_records()
-	elif _pending_clear_cid == TUTORIAL_CID:
-		GameSettings.clear_tutorial_records()
-	elif _pending_clear_cid >= 1 and _pending_clear_cid <= 3:
+	elif STORY_CIDS.has(_pending_clear_cid):
+		GameSettings.clear_story_records(STORY_CIDS[_pending_clear_cid])
+	elif _pending_clear_cid >= 1:
 		GameSettings.clear_course_record(_pending_clear_cid)
 	_pending_clear_cid = NO_PENDING_CLEAR
 	_clear_popup.visible = false
@@ -628,7 +619,7 @@ func _on_confirm_clear_pressed() -> void:
 
 
 func _refresh_course_records() -> void:
-	for cid: int in [1, 2, 3]:
+	for cid: int in GameSettings.get_all_course_ids():
 		var finished := _course_has_finished_ghost(cid)
 		var best := GameSettings.get_best_time(cid)
 		var has_data := (best >= 0.0 or GameSettings.has_ghost_run(cid))
@@ -636,7 +627,7 @@ func _refresh_course_records() -> void:
 			var lbl := _best_labels[cid] as Label
 			if GameSettings.ghost_enabled and not finished:
 				lbl.text = "NOT FINISHED"
-				lbl.add_theme_color_override(&"font_color", COL_RUST)
+				lbl.add_theme_color_override(&"font_color", COL_BONE)
 			else:
 				lbl.text = "BEST " + GameSettings.format_time(best)
 				lbl.add_theme_color_override(&"font_color", COL_AMBER)
@@ -650,23 +641,28 @@ func _refresh_course_records() -> void:
 			var cbtn := _clear_buttons[cid] as Button
 			cbtn.disabled = not has_data
 			cbtn.modulate = Color.WHITE if has_data else Color(0.55, 0.55, 0.55, 0.50)
-	if _best_labels.has(TUTORIAL_CID):
-		var tut_best := GameSettings.format_time(GameSettings.get_best_time(GameSettings.TUTORIAL_SPEEDRUN_ID))
-		(_best_labels[TUTORIAL_CID] as Label).text = "SPEEDRUN " + tut_best
-	if _clear_buttons.has(TUTORIAL_CID):
-		var tut_has := GameSettings.has_tutorial_record()
-		var tbtn := _clear_buttons[TUTORIAL_CID] as Button
-		tbtn.disabled = not tut_has
-		tbtn.modulate = Color.WHITE if tut_has else Color(0.55, 0.55, 0.55, 0.50)
+	var any_story := false
+	for scid: int in STORY_CIDS:
+		var map_id: String = STORY_CIDS[scid]
+		var has_rec := GameSettings.has_story_record(map_id)
+		any_story = any_story or has_rec
+		if _done_marks.has(map_id):
+			(_done_marks[map_id] as Control).modulate.a = 1.0 if GameSettings.is_level_beaten(map_id) else 0.0
+		if _best_labels.has(scid):
+			(_best_labels[scid] as Label).text = "SPEEDRUN " + GameSettings.format_time(GameSettings.get_best_time(GameSettings.get_speedrun_record_id(map_id)))
+		if _clear_buttons.has(scid):
+			var tbtn := _clear_buttons[scid] as Button
+			tbtn.disabled = not has_rec
+			tbtn.modulate = Color.WHITE if has_rec else Color(0.55, 0.55, 0.55, 0.50)
 	if _clear_all_btn != null:
-		var any_rec := GameSettings.has_any_course_record() or GameSettings.has_tutorial_record()
+		var any_rec := GameSettings.has_any_course_record() or any_story
 		_clear_all_btn.disabled = not any_rec
 		_clear_all_btn.modulate = Color.WHITE if any_rec else Color(0.55, 0.55, 0.55, 0.50)
 	_ghost_check.set_pressed_no_signal(GameSettings.ghost_enabled)
-	_speedrun_check.disabled = not GameSettings.tutorial_beaten
-	_speedrun_check.set_pressed_no_signal(GameSettings.is_tutorial_speedrun())
-	var ghost_txt := "GHOST: RACE YOUR BEST ATTEMPT (REQUIRES A FINISHED COURSE)."
-	var speed_txt := "SPEEDRUN: SKIPS THE TUTORIAL STORY AND PROMPTS." if GameSettings.tutorial_beaten else "SPEEDRUN: BEAT THE TUTORIAL ONCE TO UNLOCK."
+	_speedrun_check.disabled = not GameSettings.is_any_level_beaten()
+	_speedrun_check.set_pressed_no_signal(GameSettings.speedrun_mode and GameSettings.is_any_level_beaten())
+	var ghost_txt := "GHOST: RACE YOUR BEST ATTEMPT (REQUIRES A FINISHED LEVEL)."
+	var speed_txt := "SPEEDRUN: SKIPS STORY AND PROMPTS IN LEVELS YOU HAVE BEATEN." if GameSettings.is_any_level_beaten() else "SPEEDRUN: BEAT A LEVEL ONCE TO UNLOCK."
 	_limit_check.set_pressed_no_signal(GameSettings.limit_upgrades)
 	var limit_txt := "LEVEL UPGRADES ONLY: NO DOUBLE JUMP OR HOOK WHERE THE LEVEL IS NOT BUILT FOR THEM."
 	_ghost_hint.text = ghost_txt + "  " + speed_txt + "\n" + limit_txt
@@ -695,6 +691,7 @@ func _show_main_view() -> void:
 	_main_view.visible = true
 	_courses_view.visible = false
 	_settings_panel.visible = false
+	_main_card.deal()
 
 
 func _show_courses_view() -> void:
@@ -702,6 +699,7 @@ func _show_courses_view() -> void:
 	_main_view.visible = false
 	_courses_view.visible = true
 	_settings_panel.visible = false
+	_levels_card.deal()
 
 
 func _show_settings_view() -> void:

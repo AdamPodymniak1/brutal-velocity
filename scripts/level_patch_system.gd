@@ -225,9 +225,7 @@ static func _snapshot_node(n: Node) -> Dictionary:
 		d["barrier"] = {
 			"arena_id": ab.arena_id,
 			"size": _vec3_to_arr(ab.barrier_size),
-			"label": ab.label_text,
-			"bounds_c": _vec3_to_arr(ab.arena_bounds_center),
-			"bounds_s": _vec3_to_arr(ab.arena_bounds_size),
+			"label": ab.barrier_label,
 		}
 	elif n is ArenaTrigger:
 		var at := n as ArenaTrigger
@@ -667,11 +665,7 @@ static func _apply_node_diff(node: Node, diff: Dictionary, mat_resolver: Callabl
 		if br.has("size"):
 			ab.barrier_size = _arr_to_vec3(br["size"])
 		if br.has("label"):
-			ab.label_text = String(br["label"])
-		if br.has("bounds_c"):
-			ab.arena_bounds_center = _arr_to_vec3(br["bounds_c"])
-		if br.has("bounds_s"):
-			ab.arena_bounds_size = _arr_to_vec3(br["bounds_s"])
+			ab.barrier_label = String(br["label"])
 
 	if diff.has("trigger") and node is ArenaTrigger:
 		var tr: Dictionary = diff["trigger"] as Dictionary

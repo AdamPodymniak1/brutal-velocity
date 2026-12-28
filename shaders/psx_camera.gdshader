@@ -20,6 +20,12 @@ uniform vec3 flash_color : source_color = vec3(1.0, 0.42, 0.34);
 uniform float ghost : hint_range(0.0, 1.0) = 0.0;
 uniform float ghost_end = 760.0;
 uniform vec3 ghost_color : source_color = vec3(0.10, 0.03, 0.035);
+uniform float abyss : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 abyss_color : source_color = vec3(0.12, 0.14, 0.16);
+uniform float abyss_near = 18.0;
+uniform float abyss_deep = 105.0;
+uniform float beacon : hint_range(0.0, 1.0) = 0.0;
+uniform float drift : hint_range(0.0, 1.0) = 0.0;
 
 float bayer4(vec2 p) {
 	ivec2 ip = ivec2(mod(p, 4.0));
@@ -49,6 +55,8 @@ void fragment() {
 	vec3 ray_dir_world = normalize((INV_VIEW_MATRIX * vec4(ray_dir_view, 0.0)).xyz);
 	vec3 env_fog = mix(fog_color, sky_top_color, smoothstep(0.08, 0.78, max(ray_dir_world.y, 0.0)));
 
+	env_fog = mix(env_fog, abyss_color, abyss * smoothstep(0.12, 0.88, -ray_dir_world.y));
+
 	float flash_lobe = pow(max(dot(ray_dir_world, flash_dir), 0.0), 3.0);
 	env_fog += flash_color * flash * (0.10 + 0.55 * flash_lobe);
 
@@ -62,13 +70,21 @@ void fragment() {
 			view_pos.xyz /= view_pos.w;
 		}
 		float radial_dist = length(view_pos.xyz);
-		float fog_t = clamp((radial_dist - fog_start) / max(fog_end - fog_start, 1.0), 0.0, 1.0);
+		vec3 fog_at = INV_VIEW_MATRIX[3].xyz + ray_dir_world * min(radial_dist, fog_end);
+		float bank = sin(fog_at.x * 0.031 + TIME * 0.17) + sin(fog_at.z * 0.024 - TIME * 0.13 + fog_at.y * 0.05);
+		float bank_scale = 1.0 - drift * 0.17 * bank;
+		float fog_t = clamp((radial_dist - fog_start * bank_scale) / max(fog_end * bank_scale - fog_start * bank_scale, 1.0), 0.0, 1.0);
 		fog_t = fog_t * fog_t * (3.0 - 2.0 * fog_t);
 		float fog_stepped = floor(fog_t * fog_steps + 0.5) / fog_steps;
 		float fog_mix = mix(fog_t, fog_stepped, 0.28) * fog_max_density;
-		if (radial_dist >= fog_end) {
+		if (radial_dist >= fog_end * bank_scale) {
 			fog_mix = 1.0;
 		}
+		float lit = max(col.r, max(col.g, col.b));
+		float hue = lit - min(col.r, min(col.g, col.b));
+		float glow = beacon * smoothstep(0.70, 0.92, lit) * smoothstep(0.10, 0.26, hue);
+		fog_mix *= 1.0 - glow * 0.62 * (1.0 - smoothstep(fog_end * 0.9, fog_end * 1.7, radial_dist));
+		fog_mix = max(fog_mix, abyss * smoothstep(abyss_near, abyss_deep, -radial_dist * ray_dir_world.y));
 		if (ghost + flash > 0.001) {
 			float top_fade = 1.0 - 0.75 * smoothstep(0.22, 0.80, ray_dir_world.y);
 			float seen = ghost * (1.0 - smoothstep(fog_end, ghost_end, radial_dist));

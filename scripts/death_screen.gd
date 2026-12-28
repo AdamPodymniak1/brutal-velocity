@@ -4,12 +4,6 @@ extends CanvasLayer
 
 const PAUSE_SHADER: Shader = preload("res://shaders/pause_blur.gdshader")
 
-const COL_BONE := Color(0.92, 0.91, 0.88, 1.0)
-const COL_MUTED := Color(0.66, 0.68, 0.67, 0.92)
-const COL_AMBER := Color(0.86, 0.66, 0.28, 1.0)
-const COL_RUST := Color(0.92, 0.24, 0.20, 1.0)
-const COL_SLATE := Color(0.42, 0.66, 0.66, 1.0)
-
 var _player: PlayerController
 var _is_open: bool = false
 var _panel_shown: bool = false
@@ -22,7 +16,7 @@ var _backdrop: ColorRect
 var _backdrop_mat: ShaderMaterial
 var _tint_rect: ColorRect
 var _root: Control
-var _panel: PanelContainer
+var _panel: RationCard
 var _cause_label: Label
 var _dmg_label: Label
 var _tip_label: Label
@@ -80,78 +74,45 @@ func _build_ui() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(center)
 
-	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(520.0, 0.0)
-	_panel.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.06, 0.045, 0.048, 0.96), COL_RUST, 26))
+	_panel = RationCard.make(RationCard.RED, "0000013", 24.0)
+	_panel.custom_minimum_size = Vector2(650.0, 0.0)
+	_panel.add_note("skreślony z listy", Vector2(0.62, 0.475), 24, -0.05, RationCard.PEN_RED, RationCard.CLERK)
 	center.add_child(_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override(&"separation", 12)
 	_panel.add_child(vbox)
 
-	var title := Label.new()
-	title.text = "ELIMINATED"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	title.add_theme_font_size_override(&"font_size", 32)
-	title.add_theme_color_override(&"font_color", COL_RUST)
-	vbox.add_child(title)
-
-	var sep_top := ColorRect.new()
-	sep_top.custom_minimum_size = Vector2(0.0, 2.0)
-	sep_top.color = Color(COL_RUST.r, COL_RUST.g, COL_RUST.b, 0.80)
-	vbox.add_child(sep_top)
+	vbox.add_child(RationCard.make_text("ELIMINATED", 32, RationCard.RED))
+	vbox.add_child(RationCard.make_rule(RationCard.RED))
 
 	var cause_box := PanelContainer.new()
-	cause_box.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.11, 0.045, 0.045, 0.92), Color(0.76, 0.28, 0.22, 0.72), 14))
+	cause_box.add_theme_stylebox_override(&"panel", CouponStyle.make(Color(RationCard.RED, 0.10), RationCard.INK, Vector2(14.0, 12.0)))
 	vbox.add_child(cause_box)
 
 	var cause_v := VBoxContainer.new()
 	cause_v.add_theme_constant_override(&"separation", 6)
 	cause_box.add_child(cause_v)
 
-	_cause_label = Label.new()
-	_cause_label.text = "KILLED BY: HOSTILE FIRE"
-	_cause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_cause_label.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	_cause_label.add_theme_font_size_override(&"font_size", 18)
-	_cause_label.add_theme_color_override(&"font_color", COL_BONE)
+	_cause_label = RationCard.make_text("KILLED BY: HOSTILE FIRE", 16)
 	cause_v.add_child(_cause_label)
-
-	_dmg_label = Label.new()
-	_dmg_label.text = "FINAL BLOW: -30 HP"
-	_dmg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dmg_label.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
-	_dmg_label.add_theme_font_size_override(&"font_size", 12)
-	_dmg_label.add_theme_color_override(&"font_color", Color(1.0, 0.56, 0.46, 0.95))
+	_dmg_label = RationCard.make_text("FINAL BLOW: -30 HP", 12, RationCard.RED)
 	cause_v.add_child(_dmg_label)
 
-	_tip_label = Label.new()
-	_tip_label.text = ""
-	_tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(RationCard.make_form_line("OKAZICIEL", RationCard.OWNER, true))
+
+	_tip_label = RationCard.make_text("", 12, RationCard.INK, false)
 	_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tip_label.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
-	_tip_label.add_theme_font_size_override(&"font_size", 11)
-	_tip_label.add_theme_color_override(&"font_color", COL_MUTED)
 	vbox.add_child(_tip_label)
 
-	_timer_label = Label.new()
-	_timer_label.text = "TIMER PAUSED"
-	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_timer_label.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	_timer_label.add_theme_font_size_override(&"font_size", 13)
-	_timer_label.add_theme_color_override(&"font_color", COL_AMBER)
+	_timer_label = RationCard.make_text("TIMER PAUSED", 12, RationCard.BLUE)
 	vbox.add_child(_timer_label)
-
-	var sep_bot := ColorRect.new()
-	sep_bot.custom_minimum_size = Vector2(0.0, 2.0)
-	sep_bot.color = Color(0.55, 0.56, 0.55, 0.50)
-	vbox.add_child(sep_bot)
+	vbox.add_child(RationCard.make_rule(Color(RationCard.INK, 0.5)))
 
 	var btn_respawn := Button.new()
 	btn_respawn.text = "RESPAWN  [R / SPACE]"
 	btn_respawn.custom_minimum_size = Vector2(0.0, 44.0)
-	GameSettings.style_pixel_button(btn_respawn, 15, COL_AMBER)
+	GameSettings.style_pixel_button(btn_respawn, 16, RationCard.GREEN)
 	btn_respawn.pressed.connect(_on_respawn_pressed)
 	vbox.add_child(btn_respawn)
 
@@ -163,7 +124,7 @@ func _build_ui() -> void:
 	btn_restart.text = "RESTART LEVEL"
 	btn_restart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_restart.custom_minimum_size = Vector2(0.0, 40.0)
-	GameSettings.style_pixel_button(btn_restart, 13, COL_SLATE)
+	GameSettings.style_pixel_button(btn_restart, 13, RationCard.OCHRE)
 	btn_restart.pressed.connect(_on_restart_pressed)
 	row_sub.add_child(btn_restart)
 
@@ -171,22 +132,26 @@ func _build_ui() -> void:
 	btn_menu.text = "MAIN MENU"
 	btn_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_menu.custom_minimum_size = Vector2(0.0, 40.0)
-	GameSettings.style_pixel_button(btn_menu, 13, Color(0.68, 0.70, 0.68, 1.0))
+	GameSettings.style_pixel_button(btn_menu, 13, RationCard.INK)
 	btn_menu.pressed.connect(_on_main_menu_pressed)
 	row_sub.add_child(btn_menu)
 
 
 func _get_tactical_tip(src: String) -> String:
-	if src.contains("SEEKER BLAST"):
-		return "SHOOT SEEKER BOMBS BEFORE THEY FUSE TO CHAIN-BLAST NEARBY FOES, OR DASH OUT OF THE RED SPHERE."
+	if src.contains("BOMB BLAST"):
+		return "SHOOT FLOATING BOMBS BEFORE THEY FUSE TO CHAIN-BLAST NEARBY FOES, OR DASH OUT OF THE RED SPHERE."
 	if src.contains("LASER"):
 		return "STRAFE LATERALLY OR BREAK LINE OF SIGHT DURING THE CHARGE FLARE TO OUTRUN THE BEAM."
-	if src.contains("SWARM MITE"):
-		return "SWEEP MITES WITH RAPID-FIRE WEAPONS AND DESTROY THE STATIONARY SWARM HIVE."
-	if src.contains("PYLON") or src.contains("SHOCKWAVE") or src.contains("RING"):
-		return "JUMP OVER EXPANDING SHOCKWAVE RINGS AND FOCUS HEAVY FIRE ON SHIELD PYLONS FIRST."
-	if src.contains("STALKER"):
-		return "WATCH THE RADAR ARC FOR BLINK-DASH FLANKERS AND SIDESTEP THEIR CHARGE LINE."
+	if src.contains("SPUTNIK"):
+		return "SWEEP SPUTNIKS WITH RAPID-FIRE WEAPONS AND DESTROY THE BOILER THAT LAUNCHES THEM."
+	if src.contains("TRANSFORMER") or src.contains("SHOCKWAVE") or src.contains("RING"):
+		return "JUMP OVER EXPANDING SHOCKWAVE RINGS AND DESTROY THE SHIELD TRANSFORMERS FIRST."
+	if src.contains("ROVER"):
+		return "WATCH THE RADAR ARC FOR CHARGING ROVERS AND SIDESTEP THEIR CHARGE LINE."
+	if src == PlayerController.FALL_CAUSE:
+		return "KEEP YOUR SPEED, AND SAVE THE SECOND JUMP FOR LATE IN THE FALL."
+	if src == LevelThreeDirector.EATEN:
+		return "HOOK ITS MOUTH, THEN PRESS [%s] AGAIN BEFORE THE JAWS CLOSE. THE WRECKING BALL GOES THROUGH." % GameSettings.get_action_bind_label("activate_perk")
 	if src.contains("VOID"):
 		return "KEEP YOUR DOUBLE-JUMP OR TETHER GRAPPLE READY TO RECOVER OVER OPEN GAPS."
 	return "STAY IN MOTION AND WEAVE LATERALLY THROUGH INCOMING PROJECTILE VOLLEYS."
@@ -226,8 +191,9 @@ func _show_death_panel() -> void:
 	KineticAudio.set_pause_muffle(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-	_cause_label.text = "KILLED BY: " + _pending_src
-	_dmg_label.text = "FINAL BLOW: -%d HP" % int(round(_pending_dmg))
+	var fell := _pending_src == PlayerController.FALL_CAUSE
+	_cause_label.text = "YOU FELL" if fell else "KILLED BY: " + _pending_src
+	_dmg_label.text = "NOBODY SURVIVES THAT DROP" if fell else "FINAL BLOW: -%d HP" % int(round(_pending_dmg))
 	_tip_label.text = _get_tactical_tip(_pending_src)
 
 	if _player != null and _player.active_course_id >= 1:
@@ -244,8 +210,8 @@ func _show_death_panel() -> void:
 	_root.visible = true
 	_root.modulate.a = 0.0
 	_tint_rect.modulate.a = 0.0
-	_panel.scale = Vector2(0.92, 0.92)
-	_panel.pivot_offset = _panel.size * 0.5
+	_panel.deal()
+	_panel.slam_stamp(RationCard.STAMP_VOID, Vector2(0.73, 0.20), -0.12, Color(RationCard.RED, 0.78), 0.26)
 
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
@@ -255,7 +221,6 @@ func _show_death_panel() -> void:
 	_tween.tween_method(_set_blur_amount, _blend, 1.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_tween.tween_property(_tint_rect, "modulate:a", 1.0, 0.20)
 	_tween.tween_property(_root, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_panel, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _set_blur_amount(v: float) -> void:

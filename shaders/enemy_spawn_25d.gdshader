@@ -32,7 +32,7 @@ void fragment() {
 	}
 
 	float step_t = floor(t * 14.0);
-	vec3 col = vec3(0.05, 0.04, 0.06);
+	vec3 col = vec3(0.15, 0.13, 0.12);
 	float alpha_v = 0.0;
 
 	if (is_sigil > 0.5) {
@@ -43,20 +43,20 @@ void fragment() {
 		float c = cos(ang);
 		float s = sin(ang);
 		vec2 ruv = vec2(uq.x * c - uq.y * s, uq.x * s + uq.y * c);
-		float box_d = max(abs(ruv.x), abs(ruv.y)) * 2.0;
+		float box_d = length(ruv) * 2.0;
 		float rad = mix(0.18, 0.96, open_e);
 		float ring_outer = abs(box_d - rad);
 		float ring_inner = abs(box_d - rad * 0.64);
 		float jitter = hash21(cell + vec2(step_t, seed_val));
 
 		if (ring_outer < 0.095) {
-			col = (jitter > 0.45) ? vec3(0.95, 0.92, 0.84) : vec3(0.86, 0.24, 0.18);
+			col = (jitter > 0.45) ? vec3(0.60, 0.56, 0.48) : vec3(0.40, 0.36, 0.30);
 			alpha_v = env * 1.15;
 		} else if (ring_inner < 0.065) {
-			col = vec3(0.84, 0.22, 0.18);
+			col = vec3(0.40, 0.36, 0.30);
 			alpha_v = env * 0.95;
 		} else if (box_d < rad * 0.62) {
-			col = vec3(0.04, 0.03, 0.05);
+			col = vec3(0.15, 0.13, 0.12);
 			alpha_v = env * 0.72;
 		}
 		float d = bayer4(ivec2(cell));
@@ -86,17 +86,17 @@ void fragment() {
 		if (dx <= half_w) {
 			float rim = half_w - dx;
 			if (rim < 0.11) {
-				col = (scan > 0.5 || cell_n > 0.58) ? vec3(0.96, 0.93, 0.86) : vec3(0.88, 0.22, 0.16);
+				col = (scan > 0.5 || cell_n > 0.58) ? vec3(0.60, 0.56, 0.48) : vec3(0.40, 0.36, 0.30);
 				alpha_v = env * 1.25;
 			} else if (rim < 0.22) {
-				col = vec3(0.76, 0.18, 0.15);
+				col = vec3(0.30, 0.27, 0.23);
 				alpha_v = env * 1.05;
 			} else {
-				col = (cell_n > 0.86) ? vec3(0.92, 0.88, 0.80) : vec3(0.04, 0.03, 0.05);
+				col = (cell_n > 0.86) ? vec3(0.52, 0.48, 0.41) : vec3(0.15, 0.13, 0.12);
 				alpha_v = env * 0.92;
 			}
 		} else if (dx <= half_w + 0.18 && cell_n > 0.66) {
-			col = (cell_n > 0.82) ? vec3(0.95, 0.92, 0.84) : vec3(0.84, 0.22, 0.16);
+			col = (cell_n > 0.82) ? vec3(0.60, 0.56, 0.48) : vec3(0.40, 0.36, 0.30);
 			alpha_v = env * 0.78;
 		} else {
 			discard;

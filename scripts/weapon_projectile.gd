@@ -3,12 +3,16 @@ extends Node3D
 
 
 const PROJ_BILLBOARD_SHADER: Shader = preload("res://shaders/proj_25d_billboard.gdshader")
+const RUBBLE_MATERIAL: Material = preload("res://materials/damaged_concrete.tres")
+const SAW_RECUT_SEC := 0.18
 
 enum ProjKind {
 	ROCKET,
 	GRAV_ORB,
 	DISC,
 	SHRAPNEL_WAVE,
+	RUBBLE,
+	SAW,
 }
 
 var kind: ProjKind = ProjKind.ROCKET
@@ -28,13 +32,32 @@ var _base_scale: float = 1.0
 var _is_targeted: bool = false
 var _hit_enemies: Dictionary = {}
 var _spin_t: float = 0.0
+var is_ridden: bool = false
+var is_encore: bool = false
+var _returning: bool = false
+var _leg_t: float = 0.0
+var _saw_speed: float = 46.0
+
+
+func _get_clear_start(start_pos: Vector3) -> Vector3:
+	if kind == ProjKind.RUBBLE or _owner_player == null or _owner_player.camera == null:
+		return start_pos
+	var eye := _owner_player.camera.global_position
+	if eye.distance_to(start_pos) > 2.2:
+		return start_pos
+	var q := PhysicsRayQueryParameters3D.create(eye, start_pos, 1)
+	q.collide_with_areas = false
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return start_pos
+	return (hit["position"] as Vector3).lerp(eye, 0.35)
 
 
 func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: PlayerController) -> void:
 	kind = p_kind
-	global_position = start_pos
 	velocity = start_vel
 	_owner_player = p_owner
+	global_position = _get_clear_start(start_pos)
 	add_to_group(&"weapon_projectiles")
 
 	match kind:
@@ -42,6 +65,7 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 			damage = 185.0
 			blast_radius = 11.5
 			life = 6.5
+			assist_max_range = PlayerController.RIDE_REACH
 			add_to_group(&"grapple_anchors")
 		ProjKind.GRAV_ORB:
 			damage = 170.0
@@ -59,7 +83,21 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 			damage = 125.0
 			blast_radius = 3.5
 			life = 2.6
+		ProjKind.RUBBLE:
+			damage = 24.0
+			life = 0.85
+		ProjKind.SAW:
+			damage = 110.0
+			blast_radius = 3.0
+			life = 9.0
+			_saw_speed = start_vel.length()
 
+	if kind != ProjKind.RUBBLE and _owner_player != null and _owner_player.get_gun_power() > 1.0:
+		damage *= _owner_player.get_gun_power()
+		is_encore = true
+		if kind == ProjKind.DISC:
+			bounces_left = 7
+			life = 5.0
 	_build_visual()
 	if velocity.length_squared() > 0.01 and kind != ProjKind.GRAV_ORB:
 		var fwd := velocity.normalized()
@@ -150,6 +188,16 @@ func _build_visual() -> void:
 			_visual_root.add_child(_make_billboard_quad("gravorb", 2.15))
 		ProjKind.DISC:
 			_visual_root.add_child(_make_crossed_directional("needler", 1.55, false))
+		ProjKind.RUBBLE:
+			var chunk := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(randf_range(0.22, 0.62), randf_range(0.18, 0.46), randf_range(0.22, 0.55))
+			chunk.mesh = bm
+			chunk.material_override = RUBBLE_MATERIAL
+			_visual_root.add_child(chunk)
+		ProjKind.SAW:
+			_visual_root.add_child(_make_billboard_quad("saw", 2.3))
+			KineticAudio.attach_loop_3d(self, "wallrun_scrape_loop", -7.0, 10.0, 70.0)
 		ProjKind.SHRAPNEL_WAVE:
 			_visual_root.add_child(_make_billboard_quad("enemy_blade", 1.25))
 			for sx: float in [-1.15, 1.15]:
@@ -167,6 +215,11 @@ func set_targeted(targeted: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if kind == ProjKind.SAW:
+		_process_saw(delta)
+		return
+	if kind == ProjKind.RUBBLE:
+		velocity.y -= 22.0 * delta
 	life -= delta
 	if life <= 0.0:
 		if kind == ProjKind.ROCKET or kind == ProjKind.GRAV_ORB:
@@ -222,9 +275,17 @@ func _physics_process(delta: float) -> void:
 	q.collide_with_areas = false
 	q.collide_with_bodies = true
 	var wall_hit := space.intersect_ray(q)
+	if kind != ProjKind.GRAV_ORB:
+		ImpactFx.of(self).hit_props(global_position, next_pos, damage if kind != ProjKind.ROCKET else 90.0, velocity.limit_length(17.0))
 	if not wall_hit.is_empty():
 		var hit_p: Vector3 = wall_hit["position"]
 		var hit_n: Vector3 = wall_hit["normal"]
+		if wall_hit["collider"] is BreakableWall and _owner_player != null and is_instance_valid(_owner_player) and kind != ProjKind.ROCKET and kind != ProjKind.GRAV_ORB:
+			if _owner_player.hurt_wall(wall_hit["collider"] as BreakableWall, damage, hit_p, velocity.normalized()):
+				global_position = hit_p + velocity.normalized() * 0.7
+				return
+		if not wall_hit["collider"] is BreakableWall and kind != ProjKind.ROCKET and kind != ProjKind.GRAV_ORB:
+			ImpactFx.of(self).hit_wall(wall_hit, velocity.normalized(), 0.3)
 		if kind == ProjKind.DISC and bounces_left > 0:
 			bounces_left -= 1
 			velocity = velocity.bounce(hit_n)
@@ -243,16 +304,75 @@ func _physics_process(delta: float) -> void:
 
 
 func _pull_nearby_enemies(delta: float) -> void:
-	var enemies := get_tree().get_nodes_in_group(&"kinetic_enemies")
-	for n in enemies:
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
 		if e == null or not e.is_alive or not e.is_spawned:
 			continue
 		var diff := global_position - e.get_aim_target_pos()
 		var dist := diff.length()
-		if dist > 2.0 and dist < 15.5:
-			var pull_dir := diff / dist
-			e.global_position += pull_dir * (7.2 * delta)
+		if dist > 1.6 and dist < 20.0:
+			var strength := lerpf(26.0, 11.0, dist / 20.0)
+			e.drag_by(diff / dist * minf(strength * delta, dist - 1.5))
+
+
+func detonate() -> void:
+	_explode(global_position)
+
+
+func _process_saw(delta: float) -> void:
+	_spin_t += delta
+	_leg_t += delta
+	life -= delta
+	for mat in _billboard_mats:
+		mat.set_shader_parameter(&"spin_angle", _spin_t * 26.0)
+	if _owner_player == null or not is_instance_valid(_owner_player) or life <= 0.0:
+		queue_free()
+		return
+	var home := _owner_player.global_position + Vector3(0.0, 1.1, 0.0)
+	if _returning:
+		var spd := minf(34.0 + _leg_t * 90.0, 80.0) + _owner_player.velocity.length() * 0.8
+		var to_home := home - global_position
+		if to_home.length() <= spd * delta + 1.6:
+			_owner_player.on_saw_returned(self)
+			queue_free()
+			return
+		velocity = to_home.normalized() * spd
+		ImpactFx.of(self).hit_props(global_position, global_position + velocity * delta, damage, velocity.limit_length(12.0))
+		global_position += velocity * delta
+	else:
+		velocity = velocity.normalized() * _saw_speed * clampf(1.15 - _leg_t * 1.1, 0.12, 1.0)
+		var next_pos := global_position + velocity * delta
+		ImpactFx.of(self).hit_props(global_position, next_pos, damage, velocity.limit_length(15.0))
+		var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position, next_pos, 1))
+		if not wall.is_empty() and wall["collider"] is BreakableWall and _owner_player.hurt_wall(wall["collider"] as BreakableWall, damage * 2.0, wall["position"], velocity.normalized()):
+			global_position = next_pos
+		elif not wall.is_empty():
+			var hit_p: Vector3 = wall["position"]
+			global_position = hit_p + (wall["normal"] as Vector3) * 0.4
+			if not wall["collider"] is BreakableWall:
+				ImpactFx.of(self).hit_wall(wall, velocity.normalized(), 0.8)
+			KineticAudio.play_world_3d("metal_clank_01", hit_p, -2.0, 1.35, 0.08, 16.0, 110.0, KineticAudio.BUS_WORLD)
+			_begin_saw_return()
+		else:
+			global_position = next_pos
+			if _leg_t >= 0.85:
+				_begin_saw_return()
+	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
+		var e := n as KineticEnemy
+		if e == null or not e.is_alive or not e.is_spawned:
+			continue
+		if _leg_t < float(_hit_enemies.get(e.get_instance_id(), -1.0)) + SAW_RECUT_SEC:
+			continue
+		if global_position.distance_to(e.get_aim_target_pos()) < blast_radius:
+			_hit_enemies[e.get_instance_id()] = _leg_t
+			var killed := e.take_damage(damage * (1.6 if _returning else 1.0), global_position, velocity.normalized() * 24.0)
+			_owner_player.notify_enemy_hit(killed, e.is_minor_enemy())
+
+
+func _begin_saw_return() -> void:
+	_returning = true
+	_leg_t = 0.0
+	_hit_enemies.clear()
 
 
 func _steer_disc_toward_enemy(delta: float) -> void:
@@ -300,6 +420,12 @@ func _check_enemy_hits() -> void:
 					queue_free()
 					return
 				bounces_left -= 1
+		elif kind == ProjKind.RUBBLE and d < 1.9:
+			var killed := e.take_damage(damage, global_position, velocity.normalized() * 6.0)
+			if _owner_player != null and is_instance_valid(_owner_player):
+				_owner_player.notify_enemy_hit(killed, e.is_minor_enemy())
+			queue_free()
+			return
 		elif kind == ProjKind.SHRAPNEL_WAVE and d < 2.9:
 			var eid := e.get_instance_id()
 			if not _hit_enemies.has(eid):
@@ -319,12 +445,38 @@ func _explode(pos: Vector3) -> void:
 		if d <= blast_radius:
 			var falloff := lerpf(1.0, 0.45, clampf(d / blast_radius, 0.0, 1.0))
 			var dir := (e.get_aim_target_pos() - pos).normalized()
-			var kb := 18.0 if kind == ProjKind.ROCKET else 12.0
-			var killed := e.take_damage(damage * falloff, pos, dir * kb)
+			var kb := 30.0 * falloff if kind == ProjKind.ROCKET else 12.0
+			var killed := e.take_damage(damage * falloff, pos, dir * kb * (2.3 if kind == ProjKind.ROCKET else 3.4) + Vector3(0.0, 7.0, 0.0))
+			if kind == ProjKind.ROCKET and not killed:
+				e.shove(dir * kb + Vector3(0.0, 7.0, 0.0))
 			if _owner_player != null and is_instance_valid(_owner_player):
 				_owner_player.notify_enemy_hit(killed, e.is_minor_enemy())
 
 	if _owner_player != null and is_instance_valid(_owner_player):
+		if kind == ProjKind.ROCKET:
+			_break_walls(pos)
 		_owner_player.notify_projectile_explosion(pos, blast_radius, self)
+		if kind == ProjKind.GRAV_ORB and is_encore:
+			_burst_into_orbs(pos)
 
 	queue_free()
+
+
+func _burst_into_orbs(pos: Vector3) -> void:
+	for k in 4:
+		var out := Vector3.FORWARD.rotated(Vector3.UP, TAU * (float(k) + 0.5) / 4.0) * 15.0 + Vector3(0.0, 7.0, 0.0)
+		var mini_orb := WeaponProjectile.new()
+		get_parent().add_child(mini_orb)
+		mini_orb.setup(ProjKind.GRAV_ORB, pos + out * 0.08 + Vector3(0.0, 0.6, 0.0), out, _owner_player)
+		mini_orb.is_encore = false
+		mini_orb.damage = 110.0
+		mini_orb.blast_radius = 8.0
+		mini_orb.life = 0.55 + 0.12 * float(k)
+
+
+func _break_walls(pos: Vector3) -> void:
+	var dir := velocity.normalized()
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w != null and w.is_solid() and w.is_swept(pos - dir * 1.5, pos + dir * 1.5):
+			_owner_player.notify_wall_smashed(w, pos - dir * 1.5, dir, velocity.length())
