@@ -288,24 +288,33 @@ var great_stomp_active: bool = false
 const RAIL_END_MARGIN := 1.6
 const WRECKING_WALL_SEC := 0.6
 const PULL_SPEED := 34.0
-const RIDE_START := 36.0
+const GRAPPLE_BOUNCE_REFILL := 0.32
+const RIDE_START := 26.0
+const FLOW_REEL := 1.7
+const TOW_COST := 0.35
+const TOW_PACE := 20.0
 const RIDE_REACH := 5.0
 const RIDE_LAUNCH := 17.0
 const RIDE_SETTLE := 0.2
 const ROUND_WALL := 0.25
-const RIDE_TOP := 42.0
-const RIDE_SLOWEST := 33.0
-const RIDE_CLEAN := 4.6
-const RIDE_SCRUB := 5.2
+const RIDE_TOP := 30.0
+const RIDE_SLOWEST := 24.0
+const RIDE_CLEAN := 3.0
+const RIDE_SCRUB := 3.6
+const RESTART_HOLD_SEC := 0.75
 const FLOW_HOLD := 32.0
 const FLOW_REST := 1.6
 const FLOW_BLEED := 2.6
 const FLOW_WINDOW := 0.065
+const FLOW_FLOOR := 18.0
 const FLOW_GAIN := Vector2(2.4, 1.1)
 const RIDE_TURN := 2.5
-const RIDE_LIFE := 24.0
+const RIDE_LIFE := 36.0
 const ROCKET_AFTER_RIDE_SEC := 0.5
 var fall_limit_y: float = -185.0
+var restart_hold: float = 0.0
+var world_lean: float = 0.0
+var _restart_held: bool = false
 var _gain_wall_normal: Vector3 = Vector3.ZERO
 var _arena_pace: float = 0.0
 var _updraft_clear_y: float = INF
@@ -1225,6 +1234,9 @@ func _spawn_arena_clear_fx(gate_pos: Vector3 = Vector3.ZERO) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if console_open or cassette_open or is_dead or intro_locked or tutorial_completed_lock:
 		return
+	if event.is_action_pressed("restart"):
+		respawn_at_active()
+		return
 	if reload_active:
 		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			var mm_c := event as InputEventMouseMotion
@@ -1267,8 +1279,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cycle_active_perk(1)
 	elif event.is_action_pressed("melee_kick"):
 		_trigger_melee_kick()
-	elif event.is_action_pressed("restart"):
-		respawn_at_active()
 	elif event.is_action_pressed("warp_sandbox") and not single_map_mode:
 		teleport_to_sandbox()
 
@@ -1297,6 +1307,7 @@ func _look_surf_fwd() -> Vector3:
 
 func _physics_process(delta: float) -> void:
 	_update_updraft_rise()
+	_update_restart_hold(delta)
 	if console_open or cassette_open:
 		_hitstop_end_ms = 0
 		_clear_slowmo_dur_ms = 0
@@ -1446,7 +1457,7 @@ func _physics_process(delta: float) -> void:
 		if _grapple_recharge_wait > 0.0:
 			_grapple_recharge_wait = maxf(0.0, _grapple_recharge_wait - delta)
 		elif grapple_stamina < 1.0:
-			var g_rec := grapple_recharge_ground if (is_on_floor() or _active_rail != null) else grapple_recharge_air
+			var g_rec := grapple_recharge_ground if (is_on_floor() or _active_rail != null or flow_run and _is_wallrunning) else grapple_recharge_air
 			grapple_stamina = minf(1.0, grapple_stamina + g_rec * delta)
 			if grapple_stamina_depleted and grapple_stamina >= grapple_min_start_charge:
 				grapple_stamina_depleted = false
@@ -1805,6 +1816,9 @@ func _on_landed(wish_dir: Vector3) -> void:
 
 
 func _update_arena_pace(delta: float) -> void:
+	if flow_run:
+		_arena_pace = 0.0
+		return
 	var inside := false
 	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
 		var wa := n as WaveArena
@@ -2133,7 +2147,7 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 		var bounce_dir := hvel.normalized().slerp(dir, 0.55).normalized() if speed > 1.0 else dir
 
 		var hop_gain := _get_arena_hop_gain(speed)
-		var on_beat := flow_run and off_beat <= FLOW_WINDOW and speed > base_run_speed
+		var on_beat := flow_run and off_beat <= FLOW_WINDOW and speed >= FLOW_FLOOR
 		if on_beat:
 			hop_gain = lerpf(FLOW_GAIN.x, FLOW_GAIN.y, smoothstep(30.0, max_hard_speed, speed))
 		elif flow_run:
@@ -2627,7 +2641,7 @@ func _try_start_vault(wish_dir: Vector3) -> void:
 			var top_pt := ray_mantle_down.get_collision_point()
 			var top_n := ray_mantle_down.get_collision_normal()
 			var lift := top_pt.y - global_position.y
-			if top_n.y > 0.72 and lift > 0.25 and lift < 2.15 and not _is_ledge_buried(top_pt):
+			if top_n.y > 0.72 and lift > 0.25 and lift < 2.15 and not _is_ledge_buried(top_pt) and _is_climb_open(top_pt):
 				_begin_vault_to(top_pt, look_fwd)
 				return
 
@@ -2655,7 +2669,7 @@ func _try_start_vault(wish_dir: Vector3) -> void:
 	var top_p: Vector3 = top_hit["position"]
 	var top_norm: Vector3 = top_hit["normal"]
 	var lift_h := top_p.y - global_position.y
-	if top_norm.y > 0.72 and lift_h > 0.25 and lift_h < 2.25 and not _is_ledge_buried(top_p):
+	if top_norm.y > 0.72 and lift_h > 0.25 and lift_h < 2.25 and not _is_ledge_buried(top_p) and _is_climb_open(top_p):
 		var q_head := PhysicsRayQueryParameters3D.create(top_p + Vector3(0.0, 0.25, 0.0), top_p + Vector3(0.0, 1.85, 0.0), 1)
 		q_head.collide_with_areas = false
 		q_head.collide_with_bodies = true
@@ -2668,6 +2682,37 @@ func _is_ledge_buried(top_pt: Vector3) -> bool:
 	q.position = top_pt + Vector3(0.0, 0.45, 0.0)
 	q.collision_mask = 1
 	return not get_world_3d().direct_space_state.intersect_point(q, 1).is_empty()
+
+
+func _is_climb_open(top_pt: Vector3) -> bool:
+	var from := global_position + Vector3(0.0, 1.05, 0.0)
+	var over := top_pt + Vector3(0.0, 1.14, 0.0)
+	if not _is_line_open(global_position + Vector3(0.0, 0.4, 0.0), from):
+		return false
+	if _is_line_open(from, over):
+		return true
+	for high: float in [maxf(from.y, over.y), global_position.y + 2.35]:
+		var above_us := Vector3(from.x, high, from.z)
+		var above_ledge := Vector3(over.x, high, over.z)
+		if _is_line_open(from, above_us) and _is_line_open(above_us, above_ledge) and _is_line_open(above_ledge, over):
+			return true
+	return false
+
+
+func _is_line_open(from: Vector3, to: Vector3) -> bool:
+	if from.distance_squared_to(to) < 0.0001:
+		return true
+	var ray := PhysicsRayQueryParameters3D.create(from, to, 1)
+	var passed: Array[RID] = []
+	for i in 6:
+		ray.exclude = passed
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty():
+			return true
+		if (hit["collider"] as Node).is_in_group(&"hollow"):
+			return false
+		passed.append(hit["rid"])
+	return true
 
 
 func _begin_vault_to(top_pt: Vector3, fwd_dir: Vector3) -> void:
@@ -3060,9 +3105,12 @@ func _start_grapple(hit_pos: Vector3, anchor_node: Node3D = null) -> void:
 	_slam_time = 0.0
 
 	grapple_mode = GrappleMode.TETHER
+	_jump_buffer_timer = 0.0
 	grapple_point = hit_pos
-	_tether_track_node = anchor_node if (anchor_node is WeaponProjectile) else null
+	_tether_track_node = anchor_node if anchor_node is WeaponProjectile or anchor_node != null and anchor_node.has_method(&"get_anchor_velocity") else null
 	_grapple_time = 0.0
+	if flow_run:
+		_recharge_air_jump()
 	var center_pos := global_position + Vector3(0.0, 1.0, 0.0)
 	var dist := center_pos.distance_to(hit_pos)
 	_grapple_rope_len = maxf(dist, 3.5)
@@ -3079,17 +3127,22 @@ func _start_grapple(hit_pos: Vector3, anchor_node: Node3D = null) -> void:
 		_set_surf_vel(hvel.lerp(boost_dir * 11.5, 0.45))
 
 	var lbl := "ANCHOR TETHER" if grapple_using_assist else "TETHER LINE"
-	if _tether_track_node != null:
-		var wp := _tether_track_node as WeaponProjectile
-		lbl = "ORB TETHER!" if (wp != null and wp.kind == WeaponProjectile.ProjKind.GRAV_ORB) else "ROCKET TETHER!"
+	var wp := _tether_track_node as WeaponProjectile
+	if wp != null:
+		lbl = "ORB TETHER!" if wp.kind == WeaponProjectile.ProjKind.GRAV_ORB else "ROCKET TETHER!"
 	_trigger_kinetic_feedback(lbl, 0.0, 0.45 if _tether_track_node != null else 0.35)
 
 
 func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 	_grapple_time += delta
+	var tow := Vector3.ZERO
 	if _tether_track_node != null:
 		if is_instance_valid(_tether_track_node):
-			grapple_point = _tether_track_node.global_position
+			if _tether_track_node is WeaponProjectile:
+				grapple_point = _tether_track_node.global_position
+			else:
+				grapple_point = _tether_track_node.call(&"get_anchor_point")
+				tow = _tether_track_node.call(&"get_anchor_velocity")
 		else:
 			_tether_track_node = null
 			_release_grapple(true, true)
@@ -3116,7 +3169,7 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 		_release_grapple(false, false)
 		return
 
-	grapple_stamina = maxf(0.0, grapple_stamina - delta / maxf(grapple_max_duration, 0.25))
+	grapple_stamina = maxf(0.0, grapple_stamina - delta * (TOW_COST if tow.length() > TOW_PACE else 1.0) / maxf(grapple_max_duration, 0.25))
 	grapple_time_ratio = clampf(1.0 - grapple_stamina, 0.0, 1.0)
 	if grapple_stamina <= 0.0:
 		grapple_stamina_depleted = true
@@ -3132,7 +3185,7 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 	if dist < target_len:
 		_grapple_rope_len = maxf(3.5, minf(_grapple_rope_len, dist))
 	elif _grapple_rope_len > target_len:
-		_grapple_rope_len = move_toward(_grapple_rope_len, target_len, grapple_reel_speed * delta)
+		_grapple_rope_len = move_toward(_grapple_rope_len, target_len, grapple_reel_speed * (FLOW_REEL if flow_run else 1.0) * delta)
 
 	velocity.y -= gravity * 0.78 * delta
 
@@ -3143,7 +3196,7 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 
 	if dist >= _grapple_rope_len:
 		var pre_spd := velocity.length()
-		var out_speed := velocity.dot(radial_out)
+		var out_speed := (velocity - tow).dot(radial_out)
 		if out_speed > 0.0:
 			velocity -= radial_out * out_speed
 			var post_spd := velocity.length()
@@ -3151,11 +3204,14 @@ func _process_grapple_movement(delta: float, wish_dir: Vector3) -> void:
 			if post_spd > 0.5 and post_spd < keep_target:
 				var recovered := lerpf(post_spd, keep_target, 0.86)
 				velocity = (velocity / post_spd) * recovered
-		var stretch := minf(dist - _grapple_rope_len, 4.5)
+		var stretch := minf(dist - _grapple_rope_len, 14.0 if tow.length() > TOW_PACE else 4.5)
 		velocity += dir_to_anchor * (stretch * 12.0) * delta
 
-	var preserve_floor := maxf(grapple_swing_target_speed, _grapple_entry_speed * 0.90)
+	var preserve_floor := maxf(grapple_swing_target_speed, _grapple_entry_speed * (0.97 if flow_run else 0.90))
 	var swing_ceiling := maxf(grapple_swing_max_speed, _grapple_entry_speed + 0.6)
+	if tow.length() > TOW_PACE:
+		swing_ceiling = _effective_speed_cap()
+		_grapple_entry_speed = clampf(velocity.length(), _grapple_entry_speed, swing_ceiling)
 	var spd := velocity.length()
 	if spd > 1.0:
 		if spd < preserve_floor:
@@ -3245,6 +3301,9 @@ func _check_grapple_wall_ricochet(pre_vel: Vector3) -> void:
 				_grapple_rope_len = maxf(center_pos.distance_to(grapple_point) + 1.5, 3.0)
 
 				_grapple_ricochet_cd = 0.24
+				if flow_run:
+					_recharge_air_jump()
+					grapple_stamina = minf(1.0, grapple_stamina + GRAPPLE_BOUNCE_REFILL)
 				bounce_chain += 1
 				max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
 				course_max_chain = maxi(course_max_chain, bounce_chain)
@@ -3294,7 +3353,7 @@ func ride_slipstream(gain: float, floor_speed: float, soft_cap: float, chain: in
 	wall_stamina_depleted = false
 	if is_instance_valid(_ridden_rocket):
 		_ridden_rocket.life = RIDE_LIFE
-		_ride_speed = minf(_ride_speed + gain, max_hard_speed)
+		_ride_speed = minf(_ride_speed + gain, RIDE_TOP)
 		_shake_trauma = minf(1.0, _shake_trauma + 0.08)
 		_trigger_kinetic_feedback("ROCKET REFUELLED x%d" % chain, gain, 0.6)
 		return
@@ -3549,7 +3608,22 @@ func get_run_ghost_samples() -> PackedFloat32Array:
 	return PackedFloat32Array(_ghost_samples)
 
 
+func _update_restart_hold(delta: float) -> void:
+	if not _restart_held:
+		return
+	if not Input.is_action_pressed("restart") or console_open or cassette_open or is_dead or intro_locked or tutorial_completed_lock:
+		_restart_held = false
+		restart_hold = 0.0
+		return
+	restart_hold = minf(1.0, restart_hold + delta / maxf(Engine.time_scale, 0.05) / RESTART_HOLD_SEC)
+	if restart_hold >= 1.0:
+		_restart_held = false
+		GameSettings.restart_current_map.call_deferred()
+
+
 func respawn_at_active() -> void:
+	_restart_held = Input.is_action_pressed("restart")
+	restart_hold = 0.0
 	_cancel_reload_gesture()
 	tutorial_slowmo_active = false
 	get_tree().call_group(&"tutorial_director", &"cancel_active_prompt")
@@ -5839,7 +5913,8 @@ func _process_rocket_ride(delta: float) -> void:
 		var w := n as BreakableWall
 		if w != null and w.is_solid() and (w.is_swept(r.global_position, nose) or w.is_swept(global_position + Vector3(0.0, 0.9, 0.0), nose)):
 			notify_wall_smashed(w, r.global_position, cur, _ride_speed)
-			_trigger_kinetic_feedback("STRAIGHT THROUGH", 0.0, 1.1)
+			r.detonate()
+			return
 	_recent_horiz_vel = _surf_vel(velocity)
 	_recent_horiz_timer = 0.16
 	_ride_gap = _ride_gap.move_toward(Vector3.ZERO, (6.0 + _ride_gap.length() * 12.0) * delta)
@@ -6639,7 +6714,7 @@ func _update_camera_rig(delta: float) -> void:
 	elif _is_sliding:
 		target_roll += deg_to_rad(5.2) * (1.0 if local_vel.x >= 0.0 else -1.0)
 
-	_cam_roll = lerpf(_cam_roll, target_roll, clampf(12.5 * delta, 0.0, 1.0))
+	_cam_roll = lerpf(_cam_roll, target_roll + world_lean, clampf(12.5 * delta, 0.0, 1.0))
 
 	_cam_pitch_kick = lerpf(_cam_pitch_kick, 0.0, clampf(10.5 * delta, 0.0, 1.0))
 	var heavy_lunge_pitch := -heavy_factor * 0.020

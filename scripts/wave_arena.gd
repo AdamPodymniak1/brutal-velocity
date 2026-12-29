@@ -5,6 +5,9 @@ extends Area3D
 
 const PERK_PICKUP_SCRIPT: Script = preload("res://scripts/perk_pickup.gd")
 const PEDESTAL_RESTOCK_SEC := 1.2
+const HUNT_COUNT := 4
+const HUNT_SEC := 7.0
+const HUNT_STEP := 0.5
 
 @export var arena_id: String = "wave_arena_1"
 @export var arena_title: String = "WAVE ARENA"
@@ -34,6 +37,7 @@ const PEDESTAL_RESTOCK_SEC := 1.2
 @export var run_end: float = 200.0
 @export var catch_up_delay: float = 1.0
 @export var catch_up_spots: PackedVector3Array = PackedVector3Array()
+@export var hunt_spots: PackedVector3Array = PackedVector3Array()
 
 var _active: bool = false
 var _completed: bool = false
@@ -53,6 +57,9 @@ var _catch_up_t: float = 0.0
 var _pedestal_type: int = -1
 var _gate: ArenaBarrier = null
 var _pedestal_cd: float = 0.0
+var _hunt_wait: float = 0.0
+var _hunt_last: int = -1
+var _lone: Dictionary = {}
 
 
 func _ready() -> void:
@@ -94,7 +101,7 @@ func is_running() -> bool:
 
 
 func has_inside(point: Vector3) -> bool:
-	if not seals_arena:
+	if not seals_arena or point.distance_to(global_position) > 280.0:
 		return false
 	if is_running():
 		return true
@@ -106,7 +113,7 @@ func has_inside(point: Vector3) -> bool:
 	var way := gate.global_position - global_position
 	way.y = 0.0
 	way = way.normalized()
-	return (point - global_position).dot(way) > -trigger_size.z and (point - gate.global_position).dot(way) < 1.0 and point.distance_to(global_position) < 280.0
+	return (point - global_position).dot(way) > -trigger_size.z and (point - gate.global_position).dot(way) < 1.0
 
 
 func _find_gate() -> ArenaBarrier:
@@ -161,6 +168,55 @@ func _update_run(delta: float) -> void:
 				e.unstow(randf() * 0.25)
 		elif ahead < -run_leave_behind:
 			e.stow()
+
+
+func _update_hunt(delta: float) -> void:
+	_hunt_wait -= delta
+	if _hunt_wait > 0.0 or _current_wave_pos < 0 or _current_wave_pos >= _wave_indices.size():
+		return
+	_hunt_wait = HUNT_STEP
+	var left := _count_alive_in_wave(_wave_indices[_current_wave_pos])
+	if left > HUNT_COUNT:
+		_lone.clear()
+		return
+	var eye := _player.global_position + Vector3(0.0, 1.5, 0.0)
+	for e in _foes:
+		if not is_instance_valid(e) or not e.is_alive or not e.is_spawned or e.wave_index != _wave_indices[_current_wave_pos]:
+			continue
+		var spot := e.get_aim_target_pos()
+		var q := PhysicsRayQueryParameters3D.create(eye, spot, 1)
+		var near := eye.distance_to(spot) < 48.0 and get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+		var id := e.get_instance_id()
+		_lone[id] = 0.0 if near else float(_lone.get(id, 0.0)) + HUNT_STEP
+		if float(_lone[id]) < (HUNT_SEC if left > 2 else HUNT_SEC * 0.5):
+			continue
+		var goal := _get_hunt_spot()
+		if goal < 0:
+			continue
+		_lone[id] = 0.0
+		var lift := e._home_pos.y
+		var to := to_global(hunt_spots[goal]) + Vector3(0.0, 1.0 if e._stands_on_ground() else 4.0, 0.0)
+		if e._move_speed <= 0.0 and absf(lift - to.y) < 2.0 and e._home_pos.distance_to(to) < 12.0:
+			continue
+		e.relocate(to, 0.2)
+		return
+
+
+func _get_hunt_spot() -> int:
+	var best := -1
+	var score := INF
+	var look := -_player.global_basis.z
+	for i in hunt_spots.size():
+		var way := to_global(hunt_spots[i]) - _player.global_position
+		var gap := way.length()
+		if gap < 15.0 or gap > 58.0 or i == _hunt_last:
+			continue
+		var s := absf(gap - 26.0) + absf(way.y) * 1.6 - way.normalized().dot(look) * 12.0
+		if s < score:
+			score = s
+			best = i
+	_hunt_last = best
+	return best
 
 
 func _bring_stragglers() -> void:
@@ -424,6 +480,8 @@ func _process(delta: float) -> void:
 					_equip_wave_weapon(_current_wave_pos)
 			else:
 				_rearm_timer = 0.0
+	if not hunt_spots.is_empty() and _player != null and is_instance_valid(_player) and not _player.is_dead:
+		_update_hunt(delta)
 	_check_accum += delta
 	if _check_accum < 0.18:
 		return

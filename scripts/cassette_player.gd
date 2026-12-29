@@ -44,6 +44,47 @@ func _ready() -> void:
 	_view.tape_ready.connect(_on_tape_ready)
 	_scan_tracks()
 	_refresh_view()
+	_pick_up_tape()
+
+
+func _pick_up_tape() -> void:
+	var left := GameSettings.tape_left
+	GameSettings.tape_left = {}
+	GameSettings.is_restarting = false
+	if left.is_empty() or not GameSettings.is_story_speedrun(GameSettings.current_map_id):
+		_music_player.stop()
+		return
+	var idx := -1
+	for i in _tracks.size():
+		if String(_tracks[i]["id"]) == String(left["track"]):
+			idx = i
+	_mode = String(left["mode"])
+	_active_track_idx = idx
+	_last_random_idx = idx
+	_cursor_idx = 1 if _mode == "random" else idx + 2
+	if idx < 0:
+		select_none()
+		return
+	_view.sit_in(_cursor_idx)
+	_view.strip_text = _get_strip_text()
+	if not _music_player.playing:
+		if _mode == "random":
+			_play_next_random_track()
+		else:
+			_start_track(idx, true)
+
+
+func _leave_tape() -> void:
+	if GameSettings.is_restarting and _mode != "none" and _active_track_idx >= 0 and _wind_way >= 0.0:
+		GameSettings.tape_left = {"mode": _mode, "track": _tracks[_active_track_idx]["id"]}
+		_music_player.pitch_scale = 1.0
+		_music_player.volume_db = MUSIC_DB
+		_music_player.finished.disconnect(_on_track_finished)
+		return
+	GameSettings.tape_left = {}
+	_music_player.stop()
+	_music_player.stream = null
+	_music_player.finished.disconnect(_on_track_finished)
 
 
 func bind_player(p: PlayerController) -> void:
@@ -60,19 +101,20 @@ func is_unlocked_for_current_level() -> bool:
 
 func _exit_tree() -> void:
 	if _music_player != null and is_instance_valid(_music_player):
-		_music_player.stop()
-		_music_player.stream = null
+		_leave_tape()
 	if _player != null and is_instance_valid(_player):
 		_player.cassette_open = false
 
 
 func _setup_audio() -> void:
-	_music_player = AudioStreamPlayer.new()
-	_music_player.bus = &"Music"
-	_music_player.volume_db = MUSIC_DB
-	_music_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	if GameSettings.tape_voice == null:
+		GameSettings.tape_voice = AudioStreamPlayer.new()
+		GameSettings.tape_voice.bus = &"Music"
+		GameSettings.tape_voice.volume_db = MUSIC_DB
+		GameSettings.tape_voice.process_mode = Node.PROCESS_MODE_ALWAYS
+		GameSettings.add_child(GameSettings.tape_voice)
+	_music_player = GameSettings.tape_voice
 	_music_player.finished.connect(_on_track_finished)
-	add_child(_music_player)
 
 	_sfx_player = AudioStreamPlayer.new()
 	_sfx_player.bus = &"Master"

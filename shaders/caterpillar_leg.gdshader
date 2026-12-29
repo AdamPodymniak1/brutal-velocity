@@ -1,5 +1,7 @@
 shader_type spatial;
-render_mode world_vertex_coords, cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode world_vertex_coords, cull_back, diffuse_lambert, specular_disabled;
+
+#include "res://shaders/psx_skin.gdshaderinc"
 
 #include "res://shaders/caterpillar_path.gdshaderinc"
 
@@ -10,9 +12,9 @@ const vec2 HIP = vec2(5.7, -3.2);
 
 uniform sampler2D plant_tex : filter_nearest, repeat_disable;
 uniform int plant_count = 2;
-uniform sampler2D skin_tex : filter_nearest_mipmap, repeat_enable;
-uniform vec3 skin_color : source_color = vec3(0.030, 0.026, 0.027);
-uniform vec3 crease_color : source_color = vec3(0.10, 0.030, 0.026);
+uniform sampler2D skin_tex : filter_nearest, repeat_enable;
+uniform vec3 skin_color : source_color = vec3(0.105, 0.097, 0.097);
+uniform vec3 crease_color : source_color = vec3(0.180, 0.052, 0.044);
 uniform float curl = 0.0;
 
 varying float v_joint;
@@ -92,10 +94,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 skin = texture(skin_tex, UV);
+	vec4 skin = TONES(CHUNK_TEX(skin_tex, UV, 64.0), 6.0);
 	ALBEDO = mix(skin_color * (0.5 + 1.1 * skin.g), crease_color, v_joint * 0.7);
-	ROUGHNESS = mix(0.28, 0.55, skin.g);
-	SPECULAR = 0.55;
-	RIM = 0.2;
-	RIM_TINT = 0.1;
+	NORMAL = FACET(normalize(NORMAL), 0.75);
+	ROUGHNESS = 1.0;
 }

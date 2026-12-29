@@ -9,8 +9,9 @@ static var _whole: ArrayMesh
 static var _torn: ArrayMesh
 static var _meat: ShaderMaterial
 
+@export var thin: bool = false
+
 var awake: bool = true
-var thin: bool = false
 var _rag: MeshInstance3D
 var _sheet: MeshInstance3D
 
@@ -80,8 +81,11 @@ func _weave(hole: float) -> ArrayMesh:
 	return st.commit()
 
 
-func take_hit(_amount: float, _at: Vector3, _dir: Vector3) -> bool:
-	return false
+func take_hit(_amount: float, at: Vector3, dir: Vector3) -> bool:
+	if not fragile or not _solid:
+		return false
+	shatter(at, dir)
+	return true
 
 
 func shatter(from: Vector3, dir: Vector3, _spd: float = 24.0) -> Vector3:

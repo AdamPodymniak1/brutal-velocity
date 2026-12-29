@@ -1,13 +1,16 @@
 shader_type spatial;
-render_mode world_vertex_coords, cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode world_vertex_coords, cull_back, diffuse_lambert, specular_disabled;
+
+#include "res://shaders/psx_skin.gdshaderinc"
 
 global uniform vec3 player_world_pos;
 
 #include "res://shaders/caterpillar_path.gdshaderinc"
 
-uniform sampler2D skin_tex : filter_nearest_mipmap, repeat_enable;
-uniform vec3 skin_color : source_color = vec3(0.034, 0.030, 0.031);
-uniform vec3 crease_color : source_color = vec3(0.115, 0.030, 0.026);
+uniform sampler2D skin_tex : filter_nearest, repeat_enable;
+uniform vec3 skin_color : source_color = vec3(0.092, 0.084, 0.086);
+uniform vec3 glint_color : source_color = vec3(0.235, 0.225, 0.215);
+uniform vec3 crease_color : source_color = vec3(0.150, 0.046, 0.040);
 uniform vec3 eye_color : source_color = vec3(0.66, 0.60, 0.44);
 uniform vec3 mark_color : source_color = vec3(0.60, 0.53, 0.40);
 uniform vec2 runs[8];
@@ -69,35 +72,23 @@ void vertex() {
 	}
 }
 
-float skin_height(vec2 uv) {
-	return texture(skin_tex, uv).r;
-}
-
 void fragment() {
 	vec2 uv = vec2(UV.x * 6.0, (v_seg + UV.y) * 1.15);
-	vec4 skin = texture(skin_tex, uv);
-	vec4 fine = texture(skin_tex, uv * 3.7 + 0.31);
+	vec4 skin = TONES(CHUNK_TEX(skin_tex, uv, 48.0), 6.0);
+	vec4 fine = TONES(CHUNK_TEX(skin_tex, uv * 3.7 + 0.31, 13.0), 5.0);
 	float fold = COLOR.a;
 	vec3 col = mix(skin_color * (0.55 + 1.1 * skin.g), crease_color * (0.5 + 0.7 * skin.r), fold * 0.75);
-	float h = skin.r * 0.75 + fine.r * 0.25;
-	vec3 dpx = dFdx(VERTEX);
-	vec3 dpy = dFdy(VERTEX);
-	vec3 n = normalize(NORMAL);
-	vec3 r1 = cross(dpy, n);
-	vec3 r2 = cross(n, dpx);
-	float det = dot(dpx, r1);
-	vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-	n = normalize(abs(det) * n - clamp(grad, vec3(-abs(det) * 6.0), vec3(abs(det) * 6.0)) * 0.16);
-	float rough = mix(0.30, 0.62, skin.g) + 0.2 * fold;
+	float high = skin.r * 0.6 + fine.r * 0.4;
+	col = mix(col, skin_color * 0.35, step(high, 0.36) * 0.8);
+	col = mix(col, glint_color * (0.6 + 0.6 * fine.g), step(0.58, high) * (1.0 - fold * 0.8) * (1.0 - 0.85 * v_mark) * 0.42);
+	vec3 n = FACET(normalize(NORMAL), 0.75);
 	float along = fract((v_local.z - 1.05 * abs(v_local.x)) / SEG_LEN + 0.32);
 	float worn = skin.g * 0.55 + fine.r * 0.45;
 	float chevron = smoothstep(0.0, 0.05, along) * (1.0 - smoothstep(0.34, 0.40, along)) * step(3.6, v_local.y) * step(abs(v_local.x), 5.4);
 	chevron *= mix(0.10, 1.0, v_mark) * step(mix(0.62, 0.24, v_mark), worn);
 	col = mix(col, mark_color * (0.55 + 0.6 * worn), chevron);
-	rough = mix(rough, 0.8, chevron);
 	float hairy = step(0.02, v_hair);
 	col = mix(col, vec3(0.012, 0.011, 0.012), hairy);
-	rough = mix(rough, 0.72, hairy);
 
 	vec2 e = v_local.zy - EYE_AT;
 	if (hairy < 0.5 && abs(v_local.x) > 5.2 && abs(e.x) < 2.6 && abs(e.y) < 1.9) {
@@ -106,7 +97,7 @@ void fragment() {
 		float rim = max(bow, 0.0) * 0.82 + 0.34;
 		float inside = step(abs(e.y), lid) * step(abs(e.x), 1.55);
 		float puffy = step(abs(e.y), rim) * step(abs(e.x), 1.9);
-		col = mix(col, crease_color * (0.8 + 0.6 * skin.g), puffy * 0.8);
+		col = mix(col, crease_color * (0.45 + 0.55 * fine.g), puffy * 0.8);
 		vec2 iris = e - vec2(clamp(v_look.x * 1.3, -0.75, 0.75), clamp(v_look.y * 0.9, -0.3, 0.3));
 		float ball = length(iris);
 		vec3 white = eye_color * (0.62 + 0.5 * skin.g) * (1.0 - 0.45 * smoothstep(0.5, 1.5, abs(e.x)));
@@ -114,14 +105,10 @@ void fragment() {
 		white = mix(white, vec3(0.17, 0.11, 0.05), step(ball, 0.46));
 		white = mix(white, vec3(0.004), step(ball, 0.22));
 		col = mix(col, white, inside);
-		rough = mix(rough, 0.12, inside);
 		n = mix(n, normalize(NORMAL), inside);
 	}
 	ALBEDO = col;
 	EMISSION = mark_color * chevron * v_mark * 0.10;
 	NORMAL = n;
-	ROUGHNESS = clamp(rough, 0.1, 1.0);
-	SPECULAR = mix(0.55, 0.2, hairy);
-	RIM = 0.22 * (1.0 - hairy);
-	RIM_TINT = 0.1;
+	ROUGHNESS = 1.0;
 }

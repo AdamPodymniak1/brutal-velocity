@@ -12,6 +12,7 @@ const DARK_MAT: Material = preload("res://materials/dark_concrete.tres")
 		if is_inside_tree():
 			_rebuild()
 @export var rise_speed: float = 19.0
+@export var natural: bool = false
 
 var _hiss: AudioStreamPlayer3D
 
@@ -34,6 +35,10 @@ func _rebuild() -> void:
 		remove_child(child)
 		child.queue_free()
 	var wide := minf(column.x, column.z)
+	if natural:
+		_add_steam(wide)
+		_add_hiss()
+		return
 	var rim := TorusMesh.new()
 	rim.inner_radius = wide * 0.40
 	rim.outer_radius = wide * 0.50
@@ -52,6 +57,10 @@ func _rebuild() -> void:
 		bar.size = Vector3(0.22, 0.16, sqrt(maxf(0.1, pow(wide * 0.41, 2.0) - off * off)) * 2.0)
 		_add_part(bar, PIPE_MAT, Vector3(off, 0.30, 0.0))
 	_add_steam(wide)
+	_add_hiss()
+
+
+func _add_hiss() -> void:
 	if Engine.is_editor_hint():
 		return
 	_hiss = AudioStreamPlayer3D.new()

@@ -18,8 +18,10 @@ const CHARGE_PACE := 5.0
 const CHARGE_RISE := 0.6
 const ROAR_GAPS := Vector2(150.0, 74.0)
 const EATEN := "THE CATERPILLAR"
+const PIPE_MOUTH := Vector3(0.0, -435.0, -2019.0)
+const FALL_AT := 0.45
 const GUT_LOOP := "res://assets/audio/flesh/gut_loop_01.wav"
-const GUT_LOOP_DB := 3.0
+const GUT_LOOP_DB := 6.0
 
 enum Hunt { CALM, CHARGE, INSIDE, OVER }
 
@@ -46,16 +48,20 @@ var _drip_cd: float = 0.0
 var _gut_loop: AudioStreamPlayer
 var _splat: ShaderMaterial
 var _slumped: bool = false
+var _sunk: bool = false
+var _wound_spots: Dictionary = {}
 var _charge_s: float = 0.0
 var _charge_t: float = 0.0
+var allowed_prompts: Array[String] = []
 
 
 func get_level_id() -> String:
 	return THIRD_ID
 
 
-func show_slowmo_prompt(_id: String, _title: String, _body: String, _key: String = "", _dismiss: String = "", _sec: float = 14.0, _slow: float = 0.08, _once: bool = true) -> void:
-	pass
+func show_slowmo_prompt(id: String, title: String, body: String, key: String = "", dismiss: String = "", sec: float = 14.0, slow: float = 0.08, once: bool = true) -> void:
+	if allowed_prompts.has(id):
+		super.show_slowmo_prompt(id, title, body, key, dismiss, sec, slow, once)
 
 
 func _show_music_tip() -> void:
@@ -111,7 +117,7 @@ func _setup_tutorial_enhancements() -> void:
 func _begin_sequence() -> void:
 	if _player == null:
 		return
-	if _arrival == null or _player.quick_test_active or skip_intro_for_quick_test or GameSettings.is_story_speedrun(THIRD_ID):
+	if _arrival == null or _player.quick_test_active or skip_intro_for_quick_test or GameSettings.is_story_speedrun(get_level_id()):
 		super._begin_sequence()
 		return
 	for n in get_tree().get_nodes_in_group(&"speedrun_only"):
@@ -128,11 +134,11 @@ func _begin_sequence() -> void:
 		_hud_layer.visible = false
 	_player.single_map_mode = true
 	_player.run_untimed = true
-	_assign_record_id(GameSettings.get_story_record_id(THIRD_ID))
+	_assign_record_id(GameSettings.get_story_record_id(get_level_id()))
 	_player.current_checkpoint = 0
 	_player.course_active = false
 	_player.course_timer = 0.0
-	_player.current_zone = "YOUNG CATERPILLAR"
+	_player.current_zone = _intro_title.text
 	_player.active_respawn = Transform3D(Basis.IDENTITY, landing_point + Vector3(0.0, 0.05, 0.0))
 	_player.intro_locked = true
 	_player.cutscene_hold_player = true
@@ -205,12 +211,13 @@ func _update_intro(real_dt: float) -> void:
 
 func _play_flesh(key: String, vol_db: float, pitch: float) -> void:
 	if KineticAudio.instance != null and is_instance_valid(KineticAudio.instance):
-		KineticAudio.instance.play_2d(key, vol_db, pitch, 0.02, KineticAudio.BUS_WEAPONS)
+		KineticAudio.instance.play_2d(key, vol_db, pitch, 0.02, KineticAudio.BUS_WORLD)
 
 
 func _update_gut_sound(delta: float) -> void:
 	var deep := hunt == Hunt.INSIDE and not _player.is_dead
 	KineticAudio.inside_flesh = move_toward(KineticAudio.inside_flesh, 1.0 if deep else 0.0, delta * (6.0 if deep else 0.8))
+	KineticAudio.mute_steps = KineticAudio.inside_flesh > 0.5
 	if not _gut_loop.playing:
 		return
 	_gut_loop.volume_linear = move_toward(_gut_loop.volume_linear, db_to_linear(GUT_LOOP_DB) if deep else 0.0, delta * (4.0 if deep else 2.6))
@@ -222,6 +229,7 @@ func _update_gut_sound(delta: float) -> void:
 func _exit_tree() -> void:
 	super._exit_tree()
 	KineticAudio.inside_flesh = 0.0
+	KineticAudio.mute_steps = false
 
 
 func _call_out(vol_db: float, pitch: float) -> void:
@@ -234,6 +242,8 @@ func reset_set_piece() -> void:
 		return
 	hunt = Hunt.CALM
 	_slumped = false
+	_sunk = false
+	_let_wound_go()
 	_roared = 0
 	_over_t = 0.0
 	_inside_mix = 0.0
@@ -391,19 +401,53 @@ func _run_over(delta: float) -> void:
 	_over_t += delta
 	if _over_t < LEAP_SEC and not _player.is_on_floor() and not _player.is_dead:
 		_player.velocity.z = minf(_player.velocity.z, -LEAP.x)
-	_worm.writhe = 1.0 - smoothstep(0.6, 5.5, _over_t)
-	_worm.curl = smoothstep(2.4, 7.0, _over_t)
-	_worm.dead = smoothstep(3.0, 6.0, _over_t)
-	_worm.jaw_goal = lerpf(1.0, 0.45, smoothstep(1.0, 6.0, _over_t))
+	_worm.writhe = 1.0 - smoothstep(0.2, 1.8, _over_t)
+	_worm.curl = smoothstep(0.35, 1.5, _over_t)
+	_worm.dead = smoothstep(0.2, 1.6, _over_t)
+	_worm.jaw_goal = lerpf(1.0, 0.45, smoothstep(1.0, 3.0, _over_t))
 	_splat.set_shader_parameter(&"amount", smoothstep(0.05, 0.8, _over_t))
-	if _over_t > 2.7 and not _slumped:
-		_slumped = true
-		_player._shake_trauma = maxf(_player._shake_trauma, 0.5)
-		KineticAudio.play_world_3d("slam_concrete_02", _gut.get_frame_at(_gut.length).origin, 6.0, 0.52, 0.02, 40.0, 220.0, KineticAudio.BUS_WORLD)
-		KineticAudio.play_world_3d("flesh_smash_02", _gut.get_frame_at(_gut.length).origin, 6.0, 0.6, 0.02, 40.0, 220.0, KineticAudio.BUS_WORLD)
-		_call_out(-2.0, 0.42)
-	if _over_t > 0.9 and _gut.is_open:
+	if _over_t > FALL_AT and _worm.fall == null:
 		_gut.close()
+		_pin_wound()
+		_worm.collapse(PIPE_MOUTH)
+		_call_out(0.0, 0.46)
+	if _worm.fall == null:
+		return
+	_carry_wound()
+	if _over_t > FALL_AT + 0.95 and not _slumped:
+		_slumped = true
+		_thud(PIPE_MOUTH + Vector3(0.0, -8.0, 14.0), 6.0, 0.52, 0.6)
+	if _worm.fall.head_drop > 62.0 and not _sunk:
+		_sunk = true
+		_thud(PIPE_MOUTH + Vector3(0.0, -40.0, -20.0), 7.0, 0.34, 0.75)
+
+
+func _thud(at: Vector3, vol_db: float, pitch: float, shake: float) -> void:
+	if _finish_active:
+		return
+	_player._shake_trauma = maxf(_player._shake_trauma, shake)
+	KineticAudio.play_world_3d("slam_concrete_02", at, vol_db, pitch, 0.02, 40.0, 220.0, KineticAudio.BUS_WORLD)
+	KineticAudio.play_world_3d("flesh_smash_02", at, vol_db, pitch * 1.15, 0.02, 40.0, 220.0, KineticAudio.BUS_WORLD)
+
+
+func _pin_wound() -> void:
+	for n in get_tree().get_nodes_in_group(&"caterpillar_wound"):
+		var hole := n as MeshInstance3D
+		if hole == null or hole.name != &"Wound":
+			continue
+		var behind := _worm.get_nearest_behind(hole.global_position, 1.0)
+		_wound_spots[hole] = [behind, _worm.get_body_frame(behind).affine_inverse() * hole.global_transform, hole.global_transform]
+
+
+func _carry_wound() -> void:
+	for hole: MeshInstance3D in _wound_spots:
+		hole.global_transform = _worm.get_body_frame(_wound_spots[hole][0]) * (_wound_spots[hole][1] as Transform3D)
+
+
+func _let_wound_go() -> void:
+	for hole: MeshInstance3D in _wound_spots:
+		hole.global_transform = _wound_spots[hole][2]
+	_wound_spots.clear()
 
 
 func _process(delta: float) -> void:

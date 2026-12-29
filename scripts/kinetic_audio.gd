@@ -6,6 +6,8 @@ extends Node
 
 static var instance: KineticAudio = null
 static var inside_flesh: float = 0.0
+static var mute_steps: bool = false
+static var hush_db: float = 0.0
 static var _shared_streams: Dictionary = {}
 
 const BUS_AMBIENCE := &"Ambience"
@@ -23,6 +25,25 @@ var _sfx_3d_idx: int = 0
 var _death_sfx_player: AudioStreamPlayer
 var _streams: Dictionary = {}
 
+const OUT_AIR: StringName = &"Out_Air"
+const OUT_WORLD: StringName = &"Out_World"
+const OUT_SKY: StringName = &"Out_Sky"
+const OPEN_HZ := 20500.0
+const ROOM_HZ := 780.0
+const GUT_HZ := 230.0
+const ROOM_ECHO := 0.35
+const ROOF_RAYS: Array[Vector4] = [
+	Vector4(0.0, 1.0, 0.0, 0.28),
+	Vector4(1.0, 1.0, 0.0, 0.12), Vector4(-1.0, 1.0, 0.0, 0.12), Vector4(0.0, 1.0, 1.0, 0.12), Vector4(0.0, 1.0, -1.0, 0.12),
+	Vector4(1.0, 0.45, 1.0, 0.06), Vector4(-1.0, 0.45, 1.0, 0.06), Vector4(1.0, 0.45, -1.0, 0.06), Vector4(-1.0, 0.45, -1.0, 0.06),
+]
+
+static var indoors: float = 0.0
+static var room_override: float = -1.0
+
+var _roof: float = 0.0
+var _out_cuts: Array[AudioEffectLowPassFilter] = []
+var _out_gains: Array[AudioEffectAmplify] = []
 var _amb_player: AudioStreamPlayer
 var _wind_player: AudioStreamPlayer
 var _slide_player: AudioStreamPlayer
@@ -31,6 +52,7 @@ var _rail_player: AudioStreamPlayer
 var _cable_player: AudioStreamPlayer
 
 var _master_lp: AudioEffectLowPassFilter
+var _hush: AudioEffectAmplify
 var _foley_reverb: AudioEffectReverb
 var _foley_delay: AudioEffectDelay
 var _world_reverb: AudioEffectReverb
@@ -115,10 +137,18 @@ func _setup_audio_buses() -> void:
 	_master_lp.cutoff_hz = 20500.0
 	_master_lp.resonance = 0.55
 	AudioServer.add_bus_effect(master_idx, _master_lp)
-	var limiter := AudioEffectLimiter.new()
-	limiter.ceiling_db = -0.6
-	limiter.threshold_db = -2.5
-	limiter.soft_clip_db = 2.0
+	var deep_cut := AudioEffectHighPassFilter.new()
+	deep_cut.cutoff_hz = 45.0
+	deep_cut.resonance = 0.4
+	deep_cut.db = AudioEffectFilter.FILTER_12DB
+	AudioServer.add_bus_effect(master_idx, deep_cut)
+	hush_db = 0.0
+	_hush = AudioEffectAmplify.new()
+	AudioServer.add_bus_effect(master_idx, _hush)
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.pre_gain_db = 1.9
+	limiter.ceiling_db = -1.0
+	limiter.release = 0.14
 	AudioServer.add_bus_effect(master_idx, limiter)
 
 	var amb_idx := _ensure_bus(BUS_AMBIENCE, &"Master")
@@ -218,7 +248,51 @@ func _setup_audio_buses() -> void:
 	_world_delay.feedback_level_db = -20.5
 	_world_delay.feedback_lowpass = 1550.0
 	AudioServer.add_bus_effect(world_idx, _world_delay)
+	_setup_outside_buses()
 	GameSettings.apply_audio_volumes()
+
+
+func _setup_outside_buses() -> void:
+	indoors = 0.0
+	room_override = -1.0
+	for pair: Array in [[OUT_AIR, BUS_AMBIENCE], [OUT_WORLD, BUS_WORLD], [OUT_SKY, &"Master"]]:
+		var idx := _ensure_bus(pair[0], pair[1])
+		var cut := AudioEffectLowPassFilter.new()
+		cut.cutoff_hz = OPEN_HZ
+		cut.resonance = 0.35
+		cut.db = AudioEffectFilter.FILTER_12DB
+		AudioServer.add_bus_effect(idx, cut)
+		_out_cuts.append(cut)
+		var gain := AudioEffectAmplify.new()
+		AudioServer.add_bus_effect(idx, gain)
+		_out_gains.append(gain)
+
+
+func _update_outside(delta: float) -> void:
+	var goal := room_override if room_override >= 0.0 else smoothstep(0.50, 0.94, _roof)
+	indoors = move_toward(indoors, goal, delta * 2.6)
+	var hz := OPEN_HZ * pow(ROOM_HZ / OPEN_HZ, indoors)
+	hz = lerpf(hz, GUT_HZ, inside_flesh)
+	var db := lerpf(-7.0 * indoors, -15.0, inside_flesh)
+	for i in _out_cuts.size():
+		_out_cuts[i].cutoff_hz = hz
+		_out_gains[i].volume_db = db
+
+
+func _update_hush(delta: float) -> void:
+	var goal := -hush_db
+	_hush.volume_db = goal if goal < _hush.volume_db else move_toward(_hush.volume_db, goal, delta * 4.0)
+
+
+func _probe_roof(space: PhysicsDirectSpaceState3D, origin: Vector3) -> void:
+	var shut := 0.0
+	for ray in ROOF_RAYS:
+		var way := Vector3(ray.x, ray.y, ray.z).normalized()
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + way * 60.0, 1)
+		q.collide_with_areas = false
+		if not space.intersect_ray(q).is_empty():
+			shut += ray.w
+	_roof = shut
 
 
 func _load_audio_library() -> void:
@@ -285,6 +359,11 @@ func _load_audio_library() -> void:
 		"organ_pop_04": "res://assets/audio/flesh/organ_pop_04.wav",
 		"flesh_bite_01": "res://assets/audio/flesh/flesh_bite_01.wav",
 		"flesh_burst_01": "res://assets/audio/flesh/flesh_burst_01.wav",
+		"wing_beat_01": "res://assets/audio/flesh/wing_beat_01.wav",
+		"wing_beat_02": "res://assets/audio/flesh/wing_beat_02.wav",
+		"wing_beat_03": "res://assets/audio/flesh/wing_beat_03.wav",
+		"old_heart_01": "res://assets/audio/flesh/old_heart_01.wav",
+		"old_crash_01": "res://assets/audio/flesh/old_crash_01.wav",
 		"debris_fall_01": "res://assets/audio/breaking/debris_fall_01.ogg",
 		"debris_fall_02": "res://assets/audio/breaking/debris_fall_02.ogg",
 		"debris_fall_03": "res://assets/audio/breaking/debris_fall_03.ogg",
@@ -444,7 +523,7 @@ func _make_loop_player(key: String, bus_name: StringName, start_db: float) -> Au
 
 
 func _setup_continuous_loops() -> void:
-	_amb_player = _make_loop_player("ambience_megastructure", BUS_AMBIENCE, -13.5)
+	_amb_player = _make_loop_player("ambience_megastructure", OUT_AIR, -13.5)
 	_wind_player = _make_loop_player("wind_rush_loop", BUS_AMBIENCE, -60.0)
 	_slide_player = _make_loop_player("slide_concrete_loop", BUS_FOLEY, -60.0)
 	_wall_player = _make_loop_player("wallrun_scrape_loop", BUS_FOLEY, -60.0)
@@ -463,7 +542,7 @@ func _pick(keys: Array[String]) -> String:
 
 
 func play_2d(key: String, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: float = 0.05, bus_name: StringName = BUS_FOLEY) -> void:
-	if inside_flesh > 0.5 and bus_name == BUS_FOLEY:
+	if mute_steps and bus_name == BUS_FOLEY:
 		return
 	if _muted or _sfx_2d_pool.is_empty() or not _streams.has(key):
 		return
@@ -478,7 +557,7 @@ func play_2d(key: String, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: 
 
 
 func play_3d(key: String, world_pos: Vector3, vol_db: float = 0.0, pitch_base: float = 1.0, jitter: float = 0.06, unit_sz: float = 12.0, max_dist: float = 145.0, bus_name: StringName = BUS_WORLD) -> void:
-	if inside_flesh > 0.5 and bus_name == BUS_FOLEY:
+	if mute_steps and bus_name == BUS_FOLEY:
 		return
 	if _muted or _sfx_3d_pool.is_empty() or not _streams.has(key):
 		return
@@ -512,7 +591,7 @@ static func play_any_3d(stem: String, count: int, world_pos: Vector3, vol_db: fl
 
 static func play_body_smash(stem: String) -> void:
 	if instance != null and is_instance_valid(instance):
-		instance.play_2d("%s_smash_%02d" % [stem, randi() % 3 + 1], 4.5, 0.96, 0.05, BUS_WEAPONS)
+		instance.play_2d("%s_smash_%02d" % [stem, randi() % 3 + 1], 0.0 if stem == "flesh" else 4.5, 0.96, 0.05, BUS_WORLD if stem == "flesh" else BUS_WEAPONS)
 
 
 static func play_break_glass(pos: Vector3, big: bool) -> void:
@@ -810,6 +889,7 @@ func _update_acoustics(delta: float) -> void:
 			var raw_enc := clampf(float(hit_cnt) / 6.0, 0.0, 1.0)
 			if ceiling_hit:
 				raw_enc = clampf(raw_enc + 0.25, 0.0, 1.0)
+			_probe_roof(space, origin)
 			_avg_wall_dist_smooth = lerpf(_avg_wall_dist_smooth, avg_d, 0.28)
 			_enclosure_smooth = lerpf(_enclosure_smooth, raw_enc, 0.28)
 
@@ -832,12 +912,38 @@ func _update_acoustics(delta: float) -> void:
 	if _weapon_delay != null:
 		_weapon_delay.tap1_delay_ms = lerpf(115.0, 185.0, open_t)
 		_weapon_delay.tap2_delay_ms = lerpf(210.0, 315.0, open_t)
+	_add_echo(maxf(inside_flesh, indoors * ROOM_ECHO))
 
 	if _dmg_muffle > 0.0:
 		_dmg_muffle = maxf(0.0, _dmg_muffle - delta * 2.4)
 	if _master_lp != null and not _pause_muffled:
 		var target_cut := lerpf(20500.0, 950.0, _dmg_muffle * _dmg_muffle)
 		_master_lp.cutoff_hz = lerpf(_master_lp.cutoff_hz, target_cut, clampf(14.0 * delta, 0.0, 1.0))
+
+
+func _add_echo(k: float) -> void:
+	if _foley_reverb == null or _weapon_reverb == null or _world_reverb == null:
+		return
+	_foley_reverb.room_size = lerpf(_foley_reverb.room_size, 0.90, k)
+	_foley_reverb.damping = lerpf(0.54, 0.30, k)
+	_foley_reverb.wet = lerpf(_foley_reverb.wet, 0.52, k)
+	_foley_delay.tap1_delay_ms = lerpf(_foley_delay.tap1_delay_ms, 230.0, k)
+	_foley_delay.tap2_delay_ms = lerpf(_foley_delay.tap2_delay_ms, 460.0, k)
+	_foley_delay.tap1_level_db = lerpf(-16.5, -9.0, k)
+	_foley_delay.tap2_level_db = lerpf(-22.5, -14.0, k)
+	_weapon_reverb.room_size = lerpf(_weapon_reverb.room_size, 0.92, k)
+	_weapon_reverb.damping = lerpf(0.56, 0.34, k)
+	_weapon_reverb.wet = lerpf(_weapon_reverb.wet, 0.40, k)
+	_weapon_delay.tap1_delay_ms = lerpf(_weapon_delay.tap1_delay_ms, 240.0, k)
+	_weapon_delay.tap2_delay_ms = lerpf(_weapon_delay.tap2_delay_ms, 480.0, k)
+	_weapon_delay.tap1_level_db = lerpf(-12.5, -8.5, k)
+	_weapon_delay.tap2_level_db = lerpf(-19.5, -14.0, k)
+	_world_reverb.room_size = lerpf(_world_reverb.room_size, 0.95, k)
+	_world_reverb.damping = lerpf(0.48, 0.30, k)
+	_world_reverb.wet = lerpf(_world_reverb.wet, 0.54, k)
+	_world_delay.tap1_level_db = lerpf(-13.0, -9.0, k)
+	_world_delay.tap2_level_db = lerpf(-18.5, -13.5, k)
+	_world_delay.feedback_level_db = lerpf(-20.5, -14.0, k)
 
 
 func _update_ambient_creaks(delta: float) -> void:
@@ -853,10 +959,10 @@ func _update_ambient_creaks(delta: float) -> void:
 		var cpos := _player.global_position + Vector3(cos(ang) * dist, y_off, sin(ang) * dist)
 		if is_screech:
 			var key := _pick(["struct_screech_01", "struct_screech_02", "struct_screech_03", "struct_screech_04"])
-			play_3d(key, cpos, -4.5, randf_range(0.84, 1.08), 0.03, 38.0, 220.0, BUS_WORLD)
+			play_3d(key, cpos, -4.5, randf_range(0.84, 1.08), 0.03, 38.0, 220.0, OUT_WORLD)
 		else:
 			var key := "cable_creak_01" if (randi() % 2 == 0) else "cable_creak_02"
-			play_3d(key, cpos, -8.5, randf_range(0.76, 1.08), 0.04, 24.0, 140.0, BUS_WORLD)
+			play_3d(key, cpos, -8.5, randf_range(0.76, 1.08), 0.04, 24.0, 140.0, OUT_WORLD)
 
 
 func _set_loop_db(p: AudioStreamPlayer, target_db: float, target_pitch: float, delta: float, rate: float = 10.0) -> void:
@@ -871,6 +977,8 @@ func _process(delta: float) -> void:
 		return
 
 	_update_acoustics(delta)
+	_update_outside(delta)
+	_update_hush(delta)
 	_update_ambient_creaks(delta)
 
 	var speed_t := clampf(maxf(_player.speed_norm, _player.slam_factor * 0.95), 0.0, 1.5)
@@ -885,7 +993,7 @@ func _process(delta: float) -> void:
 	var wind_amt := clampf(smoothstep(0.32, 1.25, speed_t) * 0.88 + burst_t * 0.24 + _player.slam_factor * 0.45, 0.0, 1.0)
 	var raw_wind_db := lerpf(-60.0, -11.8, pow(wind_amt, 0.62)) if wind_amt > 0.015 else -60.0
 	var wind_db := lerpf(-60.0, raw_wind_db, pow(intro_mix, 0.65)) if intro_mix > 0.01 else -60.0
-	_set_loop_db(_wind_player, lerpf(wind_db, -60.0, inside_flesh), lerpf(0.78, 1.24, wind_amt), delta, 8.5)
+	_set_loop_db(_wind_player, -60.0 if mute_steps else wind_db - 5.0 * inside_flesh, lerpf(0.78, 1.24, wind_amt), delta, 8.5)
 
 	var sliding_now := (_player.slide_factor > 0.05 and _player.is_on_floor() and _player.horiz_speed > 2.5)
 	var slide_amt := clampf(_player.slide_factor * clampf(_player.horiz_speed / 24.0, 0.15, 1.0), 0.0, 1.0) if sliding_now else 0.0

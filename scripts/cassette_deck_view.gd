@@ -146,6 +146,12 @@ func put_in(item: int) -> void:
 	_want = item if item >= MIX else -1
 
 
+func sit_in(item: int) -> void:
+	_cursor = item
+	_want = item
+	_in_deck = item
+
+
 func is_settled() -> bool:
 	return _phase == Phase.IDLE and _want == _in_deck
 

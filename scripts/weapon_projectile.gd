@@ -5,6 +5,8 @@ extends Node3D
 const PROJ_BILLBOARD_SHADER: Shader = preload("res://shaders/proj_25d_billboard.gdshader")
 const RUBBLE_MATERIAL: Material = preload("res://materials/damaged_concrete.tres")
 const SAW_RECUT_SEC := 0.18
+const ENGINE_FREE_DB := 0.0
+const ENGINE_RIDE_DB := -8.0
 
 enum ProjKind {
 	ROCKET,
@@ -33,6 +35,7 @@ var _is_targeted: bool = false
 var _hit_enemies: Dictionary = {}
 var _spin_t: float = 0.0
 var is_ridden: bool = false
+var _engine: AudioStreamPlayer3D
 var is_encore: bool = false
 var _returning: bool = false
 var _leg_t: float = 0.0
@@ -105,7 +108,9 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 		look_at(global_position + fwd, up_ref)
 
 	if kind == ProjKind.ROCKET:
-		KineticAudio.attach_loop_3d(self, "rocket_thruster_loop", -3.5, 12.0, 110.0)
+		_engine = KineticAudio.attach_loop_3d(self, "rocket_thruster_loop", -5.0, 12.0, 110.0)
+		if _engine != null:
+			_engine.max_db = ENGINE_FREE_DB
 	elif kind == ProjKind.GRAV_ORB:
 		var loop_p := KineticAudio.attach_loop_3d(self, "cable_tension_loop", -6.5, 10.0, 85.0)
 		if loop_p != null:
@@ -228,6 +233,9 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 		return
 
+	if _engine != null:
+		_engine.max_db = move_toward(_engine.max_db, ENGINE_RIDE_DB if is_ridden else ENGINE_FREE_DB, delta * 40.0)
+
 	_spin_t += delta
 	var tgt_boost := 1.28 if _is_targeted else 1.0
 	var tint := Color(1.35, 1.24, 0.96, 1.0) if _is_targeted else Color.WHITE
@@ -276,7 +284,10 @@ func _physics_process(delta: float) -> void:
 	q.collide_with_bodies = true
 	var wall_hit := space.intersect_ray(q)
 	if kind != ProjKind.GRAV_ORB:
-		ImpactFx.of(self).hit_props(global_position, next_pos, damage if kind != ProjKind.ROCKET else 90.0, velocity.limit_length(17.0))
+		var props := ImpactFx.of(self).hit_props(global_position, next_pos, damage if kind != ProjKind.ROCKET else 90.0, velocity.limit_length(17.0))
+		if kind == ProjKind.ROCKET and props > 0:
+			_explode(global_position)
+			return
 	if not wall_hit.is_empty():
 		var hit_p: Vector3 = wall_hit["position"]
 		var hit_n: Vector3 = wall_hit["normal"]

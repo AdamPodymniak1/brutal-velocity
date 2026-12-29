@@ -8,6 +8,9 @@ const STORY_LEVELS: Dictionary = {
 	"tutorial": {"story_id": 90001, "speedrun_id": 90002, "beaten_key": "tutorial_beaten"},
 	"level2": {"story_id": 90003, "speedrun_id": 90004, "beaten_key": "level2_beaten"},
 	"level3": {"story_id": 90005, "speedrun_id": 90006, "beaten_key": "level3_beaten"},
+	"level4": {"story_id": 90007, "speedrun_id": 90008, "beaten_key": "level4_beaten"},
+	"level5": {"story_id": 90009, "speedrun_id": 90010, "beaten_key": "level5_beaten"},
+	"level6": {"story_id": 90011, "speedrun_id": 90012, "beaten_key": "level6_beaten"},
 }
 const CUSTOM_LEVELS_PATH := "res://levels/custom_levels.json"
 
@@ -55,6 +58,39 @@ const MAP_LIST: Array[Dictionary] = [
 		"upgrades": [UPGRADE_DOUBLE_JUMP],
 	},
 	{
+		"id": "level4",
+		"course_id": -4,
+		"name": "WIP 1",
+		"location_title": "WIP",
+		"sector_tag": "2134 KM FROM THE MINISTRY",
+		"subtitle": "",
+		"scene": "res://scenes/maps/level_4.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP],
+	},
+	{
+		"id": "level5",
+		"course_id": -5,
+		"name": "WIP 2",
+		"location_title": "WIP",
+		"sector_tag": "2133 KM FROM THE MINISTRY",
+		"subtitle": "",
+		"scene": "res://scenes/maps/level_5.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP],
+	},
+	{
+		"id": "level6",
+		"course_id": -6,
+		"name": "LEVEL 5",
+		"location_title": "OLD CATERPILLAR",
+		"sector_tag": "2132 KM FROM THE MINISTRY",
+		"subtitle": "",
+		"scene": "res://scenes/maps/level_6.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
+	},
+	{
 		"id": "sandbox",
 		"course_id": 0,
 		"name": "SANDBOX",
@@ -90,7 +126,7 @@ const REBIND_ACTIONS: Array[Dictionary] = [
 	{"action": "melee_kick", "label": "WALL / MELEE KICK"},
 	{"action": "perk_next", "label": "NEXT PERK"},
 	{"action": "interact", "label": "PRESS BUTTON"},
-	{"action": "restart", "label": "RESPAWN CHECKPOINT"},
+	{"action": "restart", "label": "CHECKPOINT / HOLD: RESTART LEVEL"},
 	{"action": "toggle_hud", "label": "TOGGLE HUD"},
 	{"action": "toggle_audio", "label": "MUTE AUDIO"},
 	{"action": "open_cassette", "label": "CASSETTE PLAYER"},
@@ -128,6 +164,9 @@ var speed_fx_scale: float = 1.0
 
 var ghost_enabled: bool = false
 var speedrun_mode: bool = false
+var is_restarting: bool = false
+var tape_voice: AudioStreamPlayer
+var tape_left: Dictionary = {}
 var music_tip_seen: bool = false
 var limit_upgrades: bool = true
 var owned_upgrades: Dictionary = {}
@@ -893,6 +932,8 @@ func get_map_info_by_course_id(course_id: int) -> Dictionary:
 
 func load_map(map_id: String) -> void:
 	var info := get_map_info(map_id)
+	var scene := get_tree().current_scene
+	is_restarting = scene != null and scene.scene_file_path == String(info["scene"])
 	current_map_id = String(info["id"])
 	get_tree().paused = false
 	Engine.time_scale = 1.0
@@ -935,6 +976,7 @@ func _step_loading(tree: SceneTree) -> void:
 
 
 func restart_current_map() -> void:
+	is_restarting = true
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	get_tree().reload_current_scene()

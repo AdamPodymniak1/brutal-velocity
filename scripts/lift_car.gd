@@ -19,7 +19,6 @@ var _car: AnimatableBody3D
 var _doors: Array[MeshInstance3D] = []
 var _door_col: CollisionShape3D
 var _button_mat: StandardMaterial3D
-var _label: Label3D
 var _hum: AudioStreamPlayer3D
 var _player: PlayerController
 var _stand: Vector3 = Vector3.ZERO
@@ -31,6 +30,7 @@ var _fall_sec: float = 6.0
 
 
 func _ready() -> void:
+	add_to_group(&"press_buttons")
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
@@ -74,14 +74,6 @@ func _ready() -> void:
 	lamp.omni_range = 8.0
 	lamp.position = Vector3(0.0, CAR.y - 0.5, 0.0)
 	_car.add_child(lamp)
-	_label = Label3D.new()
-	_label.font = WallSign.FONT
-	_label.font_size = 72
-	_label.pixel_size = 0.0045
-	_label.outline_size = 14
-	_label.position = BUTTON + Vector3(0.0, 0.95, 0.12)
-	_label.visible = false
-	_car.add_child(_label)
 	if Engine.is_editor_hint():
 		return
 	_hum = AudioStreamPlayer3D.new()
@@ -132,8 +124,16 @@ func get_ride_time() -> float:
 	return maxf(_t, 0.0)
 
 
+func is_button_waiting() -> bool:
+	return not brings_player and _t < 0.0 and _player != null and not _player.is_dead
+
+
+func get_button_pos() -> Vector3:
+	return _car.to_global(BUTTON + Vector3(0.0, 0.0, 0.16))
+
+
 func can_press() -> bool:
-	if brings_player or _t >= 0.0 or _player == null or _player.is_dead:
+	if not is_button_waiting():
 		return false
 	var at := to_local(_player.global_position)
 	return absf(at.x) < CAR.x * 0.5 and absf(at.z) < CAR.z * 0.5 and at.distance_to(Vector3(BUTTON.x, at.y, BUTTON.z)) < REACH
@@ -149,7 +149,6 @@ func press() -> void:
 	_stand = to_local(_player.global_position)
 	_stand = Vector3(clampf(_stand.x, -1.6, 1.6), 0.02, clampf(_stand.z, -1.3, 1.6))
 	_door_col.disabled = false
-	_label.visible = false
 	_button_mat.albedo_color = Color(1.0, 0.30, 0.16)
 	KineticAudio.play_world_3d("mech_latch_01", to_global(BUTTON), -8.0, 0.9, 0.02, 10.0, 60.0, KineticAudio.BUS_WORLD)
 	KineticAudio.play_world_3d("blast_door_unlatch", global_position, -14.0, 0.85, 0.02, 14.0, 80.0, KineticAudio.BUS_WORLD)
@@ -165,10 +164,6 @@ func _process(_delta: float) -> void:
 		return
 	if _player == null:
 		_player = get_tree().root.find_child("Player", true, false) as PlayerController
-		return
-	_label.visible = can_press()
-	if _label.visible:
-		_label.text = "[%s] UP" % GameSettings.get_action_bind_label("interact")
 
 
 func bring(player: PlayerController, height: float, sec: float) -> void:

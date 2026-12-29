@@ -1,0 +1,1506 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world_builder.gd" id="1_7lj1e"]
+[ext_resource type="Material" path="res://materials/light_concrete.tres" id="2_yf7mv"]
+[ext_resource type="Material" path="res://materials/damaged_plaster.tres" id="3_6xs0s"]
+[ext_resource type="Material" path="res://materials/facade.tres" id="4_c76e4"]
+[ext_resource type="Material" path="res://materials/dark_concrete.tres" id="5_mymxh"]
+[ext_resource type="Material" path="res://materials/brick_facade.tres" id="6_f2goj"]
+[ext_resource type="Texture2D" path="res://assets/sprites/props/soviet/soviet_desk.png" id="7_j0bas"]
+[ext_resource type="Script" path="res://scripts/prop_sprite_25d.gd" id="8_t4qkf"]
+[ext_resource type="Texture2D" path="res://assets/sprites/props/soviet/soviet_locker.png" id="9_71d7u"]
+[ext_resource type="Texture2D" path="res://assets/sprites/props/soviet/soviet_bench.png" id="10_ljx6g"]
+[ext_resource type="Texture2D" path="res://assets/sprites/props/soviet/soviet_radiator.png" id="11_0mlsp"]
+[ext_resource type="Texture2D" path="res://assets/sprites/props/soviet/soviet_crates.png" id="12_lrv2r"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_001.res" id="13_xnwo8"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_002.res" id="14_2c36u"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_003.res" id="15_kbhpm"]
+[ext_resource type="Shader" path="res://shaders/seethrough_bayer.gdshader" id="16_cjmh2"]
+[ext_resource type="MultiMesh" path="res://scenes/maps/level_4_parts/cables_004.res" id="17_2uod3"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/skin_005.res" id="18_2mddq"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/skin_006.res" id="19_b6oip"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_007.res" id="20_4xagc"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_008.res" id="21_u67o2"]
+[ext_resource type="Script" path="res://scripts/checkpoint_gate.gd" id="22_sh8f2"]
+[ext_resource type="Material" path="res://materials/finish.tres" id="23_l41q7"]
+[ext_resource type="Texture2D" path="res://assets/sprites/props/soviet/soviet_barrels.png" id="24_1xaq7"]
+[ext_resource type="Texture2D" path="res://assets/sprites/props/soviet/soviet_ficus.png" id="25_aqulf"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_009.res" id="26_c2vmd"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_010.res" id="27_dnsld"]
+[ext_resource type="ArrayMesh" path="res://scenes/maps/level_4_parts/details_011.res" id="28_pacc5"]
+[ext_resource type="Script" path="res://scripts/lift_car.gd" id="29_k1g67"]
+[ext_resource type="Script" path="res://scripts/wall_sign.gd" id="30_hojiw"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="31_xep7e"]
+[ext_resource type="Script" path="res://scripts/kinetic_audio.gd" id="32_dfqgw"]
+[ext_resource type="Script" path="res://scripts/kinetic_post_fx.gd" id="33_pmpgx"]
+[ext_resource type="Shader" path="res://shaders/kinetic_post.gdshader" id="34_hps8f"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="35_hllqy"]
+[ext_resource type="Script" path="res://scripts/pause_menu.gd" id="36_wydnh"]
+[ext_resource type="Script" path="res://scripts/dev_console.gd" id="37_i4xdc"]
+[ext_resource type="Script" path="res://scripts/level_wip_director.gd" id="38_ngmvp"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_qmnpc"]
+sky_top_color = Color(0.56, 0.59, 0.62, 1)
+sky_horizon_color = Color(0.58, 0.61, 0.64, 1)
+sky_curve = 0.24
+ground_bottom_color = Color(0.56, 0.59, 0.62, 1)
+ground_horizon_color = Color(0.58, 0.61, 0.64, 1)
+ground_curve = 0.18
+sun_angle_max = 12.0
+
+[sub_resource type="Sky" id="Sky_404gn"]
+sky_material = SubResource("ProceduralSkyMaterial_qmnpc")
+
+[sub_resource type="Environment" id="Environment_u4m3t"]
+background_mode = 2
+sky = SubResource("Sky_404gn")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.8
+tonemap_mode = 3
+tonemap_exposure = 1.12
+ssao_enabled = true
+ssao_radius = 2.0
+ssao_intensity = 1.35
+glow_enabled = true
+glow_levels/1 = 0.14
+glow_levels/2 = 0.26
+glow_levels/3 = 0.38
+glow_intensity = 0.24
+glow_strength = 0.68
+glow_bloom = 0.04
+glow_hdr_threshold = 1.15
+fog_enabled = true
+fog_light_color = Color(0.58, 0.61, 0.64, 1)
+fog_density = 0.0026
+fog_aerial_perspective = 0.45
+
+[sub_resource type="BoxMesh" id="BoxMesh_2kquq"]
+size = Vector3(24, 2, 44.3)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_kjd81"]
+size = Vector3(24, 2, 44.3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ga28y"]
+size = Vector3(10.8, 11, 0.816)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_xu6uy"]
+size = Vector3(10.8, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_kijhl"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_j56op"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bglig"]
+size = Vector3(5, 5.8, 0.81599903)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_4og6k"]
+size = Vector3(5, 5.8, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_d335e"]
+size = Vector3(6, 11, 0.81599903)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_o5l3t"]
+size = Vector3(6, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_3j0sn"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_h3f2y"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_7nxiy"]
+size = Vector3(5, 5.8, 0.81599903)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_tj33a"]
+size = Vector3(5, 5.8, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_nqtpq"]
+size = Vector3(6, 11, 0.81599903)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_g6laq"]
+size = Vector3(6, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_1vpxk"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vsuct"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_x476e"]
+size = Vector3(5, 5.8, 0.8159981)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_rm8sd"]
+size = Vector3(5, 5.8, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_sw6gj"]
+size = Vector3(6.5, 11, 0.8159981)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_gemwk"]
+size = Vector3(6.5, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_dfnhd"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_1c5oe"]
+size = Vector3(15, 40, 43)
+
+[sub_resource type="BoxMesh" id="BoxMesh_8ogyr"]
+size = Vector3(10.8, 11, 0.816)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_0ps1j"]
+size = Vector3(10.8, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_1lvru"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_6suoy"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_3nqu1"]
+size = Vector3(5, 5.8, 0.81600094)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ckm7p"]
+size = Vector3(5, 5.8, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_o3325"]
+size = Vector3(6, 11, 0.81600094)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_d2yuw"]
+size = Vector3(6, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_4o8tv"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_0sdvr"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_85mum"]
+size = Vector3(5, 5.8, 0.81600094)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bkrdn"]
+size = Vector3(5, 5.8, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_stmpp"]
+size = Vector3(6, 11, 0.81600094)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_swi7y"]
+size = Vector3(6, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_gyx01"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_nj6lh"]
+size = Vector3(5, 1, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_884a2"]
+size = Vector3(5, 5.8, 0.8160019)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_tncyg"]
+size = Vector3(5, 5.8, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_rkjd3"]
+size = Vector3(6.5, 11, 0.8160019)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_fuvrc"]
+size = Vector3(6.5, 11, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_v0mwa"]
+size = Vector3(15, 40, 43)
+
+[sub_resource type="BoxMesh" id="BoxMesh_dexh3"]
+size = Vector3(9, 11, 0.83200085)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wnqpj"]
+size = Vector3(9, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_r1yvu"]
+size = Vector3(6, 6.9, 0.8160007)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_jx4di"]
+size = Vector3(6, 6.9, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_x3ft6"]
+size = Vector3(9, 11, 0.83200085)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_kcd4k"]
+size = Vector3(9, 11, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_tcqbe"]
+size = Vector3(9, 18.6, 0.816)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_xcinm"]
+size = Vector3(9, 18.6, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ann3q"]
+size = Vector3(12, 10.2, 0.816)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vxxyv"]
+size = Vector3(12, 10.2, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ooe07"]
+size = Vector3(9, 18.6, 0.816)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_6dpdv"]
+size = Vector3(9, 18.6, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_d6m0y"]
+size = Vector3(24.8, 0.9, 44.7)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_b1bsm"]
+size = Vector3(24.8, 0.9, 44.7)
+
+[sub_resource type="BoxMesh" id="BoxMesh_rqmg1"]
+size = Vector3(1.2, 60, 7.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_aa5ri"]
+size = Vector3(1.2, 60, 7.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_orgg0"]
+size = Vector3(1.2, 60, 7.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_mrxxe"]
+size = Vector3(1.2, 60, 7.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_hv60x"]
+size = Vector3(10, 60, 1.2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_lmmu6"]
+size = Vector3(10, 60, 1.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_aka1n"]
+size = Vector3(10, 42, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_q8rh0"]
+size = Vector3(10, 42, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_yh45j"]
+size = Vector3(10.032, 4, 8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ohq5y"]
+size = Vector3(10, 4, 8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_5beb7"]
+size = Vector3(15, 128, 43)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_km7uo"]
+size = Vector3(15, 128, 43)
+
+[sub_resource type="BoxMesh" id="BoxMesh_kj6r2"]
+size = Vector3(15, 128, 43)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_k7r6y"]
+size = Vector3(15, 128, 43)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_q7yce"]
+render_priority = 0
+shader = ExtResource("16_cjmh2")
+shader_parameter/albedo_color = Color(0.15, 0.16, 0.17, 1)
+shader_parameter/roughness_val = 0.9
+shader_parameter/metallic_val = 0.12
+shader_parameter/roughness_channel = 1
+shader_parameter/metallic_channel = 2
+shader_parameter/use_normal_map = 0.0
+shader_parameter/normal_strength = 1.0
+shader_parameter/fade_range = 30.0
+shader_parameter/fade_radius = 5.2
+shader_parameter/close_radius = 7.0
+shader_parameter/max_fade = 0.85
+
+[sub_resource type="BoxMesh" id="BoxMesh_s3dnn"]
+size = Vector3(23.400002, 84, 0.6000023)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_4toai"]
+size = Vector3(23.400002, 84, 0.6000023)
+
+[sub_resource type="BoxMesh" id="BoxMesh_6k4pi"]
+size = Vector3(26, 40, 0.6000023)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_plqjx"]
+size = Vector3(26, 40, 0.6000023)
+
+[sub_resource type="BoxMesh" id="BoxMesh_q7cfd"]
+size = Vector3(26, 29, 0.6000023)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_lf8nk"]
+size = Vector3(26, 29, 0.6000023)
+
+[sub_resource type="BoxMesh" id="BoxMesh_k3fg2"]
+size = Vector3(23.400002, 84, 0.6000023)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_m43en"]
+size = Vector3(23.400002, 84, 0.6000023)
+
+[sub_resource type="BoxMesh" id="BoxMesh_omma8"]
+size = Vector3(29.2, 3, 56)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_dc6xb"]
+size = Vector3(29.2, 3, 56)
+
+[sub_resource type="BoxMesh" id="BoxMesh_xjfme"]
+size = Vector3(1.2159991, 20, 56.031998)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_xkpm2"]
+size = Vector3(1.2, 20, 56)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ip4ri"]
+size = Vector3(1.2159991, 20, 56.031998)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_0nc7l"]
+size = Vector3(1.2, 20, 56)
+
+[sub_resource type="BoxMesh" id="BoxMesh_csw4e"]
+size = Vector3(30.4, 1.2, 56)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_lclra"]
+size = Vector3(30.4, 1.2, 56)
+
+[sub_resource type="BoxMesh" id="BoxMesh_d6ut3"]
+size = Vector3(12.2, 17.4, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_7vx4a"]
+size = Vector3(12.2, 17.4, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_2o0ua"]
+size = Vector3(5.6, 13.5, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ok1ip"]
+size = Vector3(5.6, 13.5, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_xyv51"]
+size = Vector3(12.2, 17.4, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_48p5q"]
+size = Vector3(12.2, 17.4, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_4rx75"]
+size = Vector3(1.3, 8, 1.55)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_gx3xm"]
+size = Vector3(1.3, 8, 1.55)
+
+[sub_resource type="BoxMesh" id="BoxMesh_hal2x"]
+size = Vector3(1.3, 8, 1.55)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_6b52v"]
+size = Vector3(1.3, 8, 1.55)
+
+[sub_resource type="BoxMesh" id="BoxMesh_6vh83"]
+size = Vector3(19.7, 1.3, 1.38)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pivdw"]
+size = Vector3(19.7, 1.3, 1.38)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_kqtn1"]
+size = Vector3(19, 8, 3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_wfvho"]
+size = Vector3(1.2, 122, 7.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_d7rae"]
+size = Vector3(1.2, 122, 7.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_nkupa"]
+size = Vector3(1.2, 122, 7.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_yoskb"]
+size = Vector3(1.2, 122, 7.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_yud0t"]
+size = Vector3(9.6, 122, 1.2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_o3hwf"]
+size = Vector3(9.6, 122, 1.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_nd6lw"]
+size = Vector3(9.6, 104, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_534ak"]
+size = Vector3(9.6, 104, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_vdtip"]
+size = Vector3(9.632, 4, 8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_mad2k"]
+size = Vector3(9.6, 4, 8)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_772hm"]
+shader = ExtResource("34_hps8f")
+shader_parameter/speed_norm = 0.0
+shader_parameter/heavy_factor = 0.0
+shader_parameter/flow_factor = 0.0
+shader_parameter/slide_factor = 0.0
+shader_parameter/slam_factor = 0.0
+shader_parameter/wall_side = 0.0
+shader_parameter/wall_cap_drag = 0.0
+shader_parameter/motion_bias = Vector2(0, 0)
+shader_parameter/shockwave_progress = 1.0
+shader_parameter/shockwave_strength = 0.0
+shader_parameter/aberration_spike = 0.0
+shader_parameter/accel_burst = 0.0
+shader_parameter/damage_flash = 0.0
+shader_parameter/heal_flash = 0.0
+shader_parameter/low_hp_factor = 0.0
+shader_parameter/death_burst = 0.0
+shader_parameter/speed_fx_scale = 1.0
+shader_parameter/flow_tint = Color(0.18, 0.85, 1, 1)
+shader_parameter/cap_warn_tint = Color(1, 0.34, 0.14, 1)
+shader_parameter/heavy_tint = Color(0.12, 0.1, 0.09, 1)
+
+[node name="Level4Map" type="Node3D" unique_id=1935162812]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=594261639]
+environment = SubResource("Environment_u4m3t")
+
+[node name="SunLight" type="DirectionalLight3D" parent="." unique_id=1814580986]
+transform = Transform3D(-0.88785917, -0.272819, 0.37050757, 0.46011525, -0.52644384, 0.7149481, -1.4901161e-08, 0.8052494, 0.5929362, 0, 48, 0)
+light_color = Color(0.97, 0.94, 0.89, 1)
+light_energy = 1.52
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.5
+directional_shadow_blend_splits = true
+directional_shadow_max_distance = 240.0
+directional_shadow_pancake_size = 180.0
+
+[node name="BrutalistWorld" type="Node3D" parent="." unique_id=275698829]
+script = ExtResource("1_7lj1e")
+map_mode = "custom"
+custom_course_title = "WIP"
+custom_total_checkpoints = 0
+custom_spawn_pos = Vector3(0, 0, 63)
+ambiance_preset = 0
+
+[node name="CustomLevel" type="Node3D" parent="BrutalistWorld" unique_id=578441821]
+
+[node name="Lift_Floor" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=632552513 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 38.15)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Floor" unique_id=52183938]
+material_override = ExtResource("2_yf7mv")
+mesh = SubResource("BoxMesh_2kquq")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Floor" unique_id=2108911802]
+shape = SubResource("BoxShape3D_kjd81")
+
+[node name="Lift_Side" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=612066516 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12, 5.5, 54.9)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side" unique_id=114740987]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.008000374)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_ga28y")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side" unique_id=242740215]
+shape = SubResource("BoxShape3D_xu6uy")
+
+[node name="Lift_Side2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=407990634 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000001, 0.5, 47)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side2" unique_id=1257484039]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_kijhl")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side2" unique_id=1188352032]
+shape = SubResource("BoxShape3D_j56op")
+
+[node name="Lift_Side3" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=836428100 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000001, 8.1, 47)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side3" unique_id=286956392]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_bglig")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side3" unique_id=772133338]
+shape = SubResource("BoxShape3D_4og6k")
+
+[node name="Lift_Side4" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1410171914 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000001, 5.5, 41.5)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side4" unique_id=1664847361]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_d335e")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side4" unique_id=1168072125]
+shape = SubResource("BoxShape3D_o5l3t")
+
+[node name="Lift_Side5" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=508520867 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000001, 0.5, 36)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side5" unique_id=265374963]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_3j0sn")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side5" unique_id=937925163]
+shape = SubResource("BoxShape3D_h3f2y")
+
+[node name="Lift_Side6" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=81721101 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000001, 8.1, 36)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side6" unique_id=236208653]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_7nxiy")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side6" unique_id=1948889702]
+shape = SubResource("BoxShape3D_tj33a")
+
+[node name="Lift_Side7" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1526764964 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000001, 5.5, 30.5)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side7" unique_id=1194018748]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_nqtpq")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side7" unique_id=1948340617]
+shape = SubResource("BoxShape3D_g6laq")
+
+[node name="Lift_Side8" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1856740578 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000002, 0.5, 25)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side8" unique_id=985260763]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_1vpxk")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side8" unique_id=2119042875]
+shape = SubResource("BoxShape3D_vsuct")
+
+[node name="Lift_Side9" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=345690765 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000002, 8.1, 25)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side9" unique_id=1009484777]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_x476e")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side9" unique_id=1142109026]
+shape = SubResource("BoxShape3D_rm8sd")
+
+[node name="Lift_Side10" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1502263258 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -12.000002, 5.5, 19.25)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side10" unique_id=1791877883]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_sw6gj")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side10" unique_id=1770010984]
+shape = SubResource("BoxShape3D_gemwk")
+
+[node name="SolidProp_LiftHouse" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2122901768 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20.5, 5, 38)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/SolidProp_LiftHouse" unique_id=1600137182]
+transform = Transform3D(15, 0, 0, 0, 40, 0, 0, 0, 43, 0, 0, 0)
+material_override = ExtResource("4_c76e4")
+mesh = SubResource("BoxMesh_dfnhd")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/SolidProp_LiftHouse" unique_id=1221015388]
+shape = SubResource("BoxShape3D_1c5oe")
+
+[node name="Lift_Side11" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=370440285 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 12, 5.5, 54.9)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side11" unique_id=2066115597]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.008000374)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_8ogyr")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side11" unique_id=879422738]
+shape = SubResource("BoxShape3D_0ps1j")
+
+[node name="Lift_Side12" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=123861590 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999999, 0.5, 47)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side12" unique_id=1225447252]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_1lvru")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side12" unique_id=336702757]
+shape = SubResource("BoxShape3D_6suoy")
+
+[node name="Lift_Side13" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1373529253 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999999, 8.1, 47)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side13" unique_id=1091812333]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.008000374)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_3nqu1")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side13" unique_id=120083841]
+shape = SubResource("BoxShape3D_ckm7p")
+
+[node name="Lift_Side14" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1805551629 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999999, 5.5, 41.5)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side14" unique_id=784451986]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.008000374)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_o3325")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side14" unique_id=1236624572]
+shape = SubResource("BoxShape3D_d2yuw")
+
+[node name="Lift_Side15" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1827033227 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999999, 0.5, 36)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side15" unique_id=893180721]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_4o8tv")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side15" unique_id=536242141]
+shape = SubResource("BoxShape3D_0sdvr")
+
+[node name="Lift_Side16" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1955786689 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999999, 8.1, 36)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side16" unique_id=1729790600]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.008000374)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_85mum")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side16" unique_id=2129276384]
+shape = SubResource("BoxShape3D_bkrdn")
+
+[node name="Lift_Side17" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=542911401 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999999, 5.5, 30.5)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side17" unique_id=1322015583]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.008000374)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_stmpp")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side17" unique_id=1989049810]
+shape = SubResource("BoxShape3D_swi7y")
+
+[node name="Lift_Side18" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2029628555 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999998, 0.5, 25)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side18" unique_id=1716721555]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_gyx01")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side18" unique_id=545032477]
+shape = SubResource("BoxShape3D_nj6lh")
+
+[node name="Lift_Side19" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1689712932 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999998, 8.1, 25)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side19" unique_id=304512452]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.0080013275)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_884a2")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side19" unique_id=1321873045]
+shape = SubResource("BoxShape3D_tncyg")
+
+[node name="Lift_Side20" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2100550803 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 11.999998, 5.5, 19.25)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Side20" unique_id=1004824891]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.0080013275)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_rkjd3")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Side20" unique_id=208679548]
+shape = SubResource("BoxShape3D_fuvrc")
+
+[node name="SolidProp_LiftHouse2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2096969610 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20.5, 5, 38)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/SolidProp_LiftHouse2" unique_id=565829399]
+transform = Transform3D(15, 0, 0, 0, 40, 0, 0, 0, 43, 0, 0, 0)
+material_override = ExtResource("4_c76e4")
+mesh = SubResource("BoxMesh_dfnhd")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/SolidProp_LiftHouse2" unique_id=1978394261]
+shape = SubResource("BoxShape3D_v0mwa")
+
+[node name="Lift_Back" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2036993393 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.5, 5.5, 60.3)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Back" unique_id=1715559438]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2.682209e-07)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_dexh3")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Back" unique_id=1901324883]
+shape = SubResource("BoxShape3D_wnqpj")
+
+[node name="Lift_Back2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2087366825 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.55, 60.3)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Back2" unique_id=834034767]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.008000344)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_r1yvu")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Back2" unique_id=1859282941]
+shape = SubResource("BoxShape3D_jx4di")
+
+[node name="Lift_Back3" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1070504221 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.5, 5.5, 60.3)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Back3" unique_id=896539698]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2.682209e-07)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_x3ft6")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Back3" unique_id=1885023943]
+shape = SubResource("BoxShape3D_kcd4k")
+
+[node name="Lift_Front" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=686407593 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.5, 9.3, 16.400002)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Front" unique_id=1996527385]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_tcqbe")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Front" unique_id=1387865545]
+shape = SubResource("BoxShape3D_xcinm")
+
+[node name="Lift_Front2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1172971078 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 13.5, 16.400002)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Front2" unique_id=1524741306]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_ann3q")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Front2" unique_id=934863586]
+shape = SubResource("BoxShape3D_vxxyv")
+
+[node name="Lift_Front3" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=352382871 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.5, 9.3, 16.400002)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Front3" unique_id=940651343]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.00799942)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_ooe07")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Front3" unique_id=245186081]
+shape = SubResource("BoxShape3D_6dpdv")
+
+[node name="Lift_Roof" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1133772494 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 11.35, 38.35)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Roof" unique_id=1614628650]
+material_override = ExtResource("5_mymxh")
+mesh = SubResource("BoxMesh_d6m0y")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Roof" unique_id=1501923337]
+shape = SubResource("BoxShape3D_b1bsm")
+
+[node name="Lift_Shaft" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1042097582 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.4, 25, 63.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Shaft" unique_id=1512002474]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_rqmg1")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Shaft" unique_id=1780308670]
+shape = SubResource("BoxShape3D_aa5ri")
+
+[node name="Lift_Shaft2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1727630549 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.4, 25, 63.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_Shaft2" unique_id=1136963680]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_orgg0")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_Shaft2" unique_id=1766051280]
+shape = SubResource("BoxShape3D_mrxxe")
+
+[node name="Lift_ShaftBack" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=743906564 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 25, 67.4)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_ShaftBack" unique_id=477706850]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_hv60x")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_ShaftBack" unique_id=1642229916]
+shape = SubResource("BoxShape3D_lmmu6")
+
+[node name="Lift_ShaftFront" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=761949584 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 33, 59.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_ShaftFront" unique_id=850433445]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_aka1n")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_ShaftFront" unique_id=2042929766]
+shape = SubResource("BoxShape3D_q8rh0")
+
+[node name="Lift_ShaftPit" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2010688146 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -2.6, 63.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Lift_ShaftPit" unique_id=914135038]
+material_override = ExtResource("5_mymxh")
+mesh = SubResource("BoxMesh_yh45j")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Lift_ShaftPit" unique_id=88356108]
+shape = SubResource("BoxShape3D_ohq5y")
+
+[node name="Prop25D" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=1456099847 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.6, 0, 53)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 42)
+pixel_size = 0.018482143
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("7_j0bas")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_desk.png"])
+anim_fps = 0.0
+world_height = 1.5525
+
+[node name="@Sprite3D@513" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=673093375 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0, 55)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 54)
+pixel_size = 0.023958333
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("9_71d7u")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_locker.png"])
+anim_fps = 0.0
+world_height = 2.5875
+
+[node name="@Sprite3D@514" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=565435000 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.8, 0, 42)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 23)
+pixel_size = 0.0215
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("10_ljx6g")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_bench.png"])
+anim_fps = 0.0
+world_height = 0.9889999999999999
+
+[node name="@Sprite3D@515" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=1361030168 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.4, 0, 31)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 38)
+pixel_size = 0.015888158
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("11_0mlsp")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_radiator.png"])
+anim_fps = 0.0
+world_height = 1.2075
+
+[node name="@Sprite3D@516" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=420923021 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.4, 0, 22)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 45.5)
+pixel_size = 0.019082418
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("12_lrv2r")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_crates.png"])
+anim_fps = 0.0
+world_height = 1.7365
+
+[node name="Footing" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=2127286126 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20.5, -79, 38)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Footing" unique_id=735665317]
+material_override = ExtResource("4_c76e4")
+mesh = SubResource("BoxMesh_5beb7")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Footing" unique_id=289625059]
+shape = SubResource("BoxShape3D_km7uo")
+
+[node name="Footing2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=971706576 groups=["no_wallrun", "story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20.5, -79, 38)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Footing2" unique_id=648187113]
+material_override = ExtResource("4_c76e4")
+mesh = SubResource("BoxMesh_kj6r2")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Footing2" unique_id=1574319803]
+shape = SubResource("BoxShape3D_k7r6y")
+
+[node name="Wstart_Details_1" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=3358892 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 36)
+visibility_range_end = 260.0
+mesh = ExtResource("13_xnwo8")
+
+[node name="Wstart_Details_2" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=823568056 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 36)
+cast_shadow = 0
+visibility_range_end = 260.0
+mesh = ExtResource("14_2c36u")
+
+[node name="Wstart_Details_3" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=1069720835 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 84)
+cast_shadow = 0
+visibility_range_end = 260.0
+mesh = ExtResource("15_kbhpm")
+
+[node name="Wstart_Cables_4" type="MultiMeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=826858575 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 60)
+material_override = SubResource("ShaderMaterial_q7yce")
+cast_shadow = 0
+multimesh = ExtResource("17_2uod3")
+
+[node name="Run_Front" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=305632379 groups=["no_wallrun", "speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24.7, 2, 16.099998)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Run_Front" unique_id=1509848294]
+material_override = ExtResource("3_6xs0s")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_s3dnn")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Run_Front" unique_id=399730839]
+shape = SubResource("BoxShape3D_4toai")
+
+[node name="Run_Front2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=945405395 groups=["no_wallrun", "speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -20, 16.099998)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Run_Front2" unique_id=69716152]
+material_override = ExtResource("3_6xs0s")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_6k4pi")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Run_Front2" unique_id=1328216161]
+shape = SubResource("BoxShape3D_plqjx")
+
+[node name="Run_Front3" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=382852302 groups=["no_wallrun", "speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 29.5, 16.099998)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Run_Front3" unique_id=415781468]
+material_override = ExtResource("3_6xs0s")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_q7cfd")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Run_Front3" unique_id=1798462588]
+shape = SubResource("BoxShape3D_lf8nk")
+
+[node name="Run_Front4" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=527898276 groups=["no_wallrun", "speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.7, 2, 16.099998)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/Run_Front4" unique_id=1206497888]
+material_override = ExtResource("3_6xs0s")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_k3fg2")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/Run_Front4" unique_id=1082134184]
+shape = SubResource("BoxShape3D_m43en")
+
+[node name="Wgate_Skin_5" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=1844389375 groups=["speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.1000023, 0, 15.799999)
+cast_shadow = 0
+visibility_range_end = 340.0
+mesh = ExtResource("18_2mddq")
+metadata/solo = true
+
+[node name="Wgate_Skin_6" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=90348611 groups=["speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31, 0, 15.799999)
+cast_shadow = 0
+visibility_range_end = 340.0
+mesh = ExtResource("19_b6oip")
+metadata/solo = true
+
+[node name="Wgate_Details_7" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=86224155 groups=["speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 36)
+cast_shadow = 0
+visibility_range_end = 260.0
+mesh = ExtResource("20_4xagc")
+
+[node name="Wgate_Details_8" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=1077398743 groups=["speedrun_only"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 36)
+visibility_range_end = 260.0
+mesh = ExtResource("21_u67o2")
+
+[node name="End_Floor" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1474545030 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.5, -12)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_Floor" unique_id=1785657538]
+material_override = ExtResource("2_yf7mv")
+mesh = SubResource("BoxMesh_omma8")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_Floor" unique_id=2054364081]
+shape = SubResource("BoxShape3D_dc6xb")
+
+[node name="End_Side" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1036599589 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.6, 8.5, -12)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_Side" unique_id=1281602541]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.00799942, 0, 0)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_xjfme")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_Side" unique_id=125018932]
+shape = SubResource("BoxShape3D_xkpm2")
+
+[node name="End_Side2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=352112024 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.6, 8.5, -12)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_Side2" unique_id=497065951]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.00799942, 0, 0)
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_ip4ri")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_Side2" unique_id=1581047370]
+shape = SubResource("BoxShape3D_0nc7l")
+
+[node name="End_Roof" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1174284182 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 18, -12)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_Roof" unique_id=1962557752]
+material_override = ExtResource("5_mymxh")
+mesh = SubResource("BoxMesh_csw4e")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_Roof" unique_id=1526096085]
+shape = SubResource("BoxShape3D_lclra")
+
+[node name="End_Back" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=697748584 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.9, 8.7, -39.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_Back" unique_id=824259460]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_d6ut3")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_Back" unique_id=226900125]
+shape = SubResource("BoxShape3D_7vx4a")
+
+[node name="End_Back2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1703293670 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 10.65, -39.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_Back2" unique_id=113693485]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_2o0ua")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_Back2" unique_id=749682270]
+shape = SubResource("BoxShape3D_ok1ip")
+
+[node name="End_Back3" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=239709143 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.9, 8.7, -39.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_Back3" unique_id=2081547798]
+material_override = ExtResource("3_6xs0s")
+mesh = SubResource("BoxMesh_xyv51")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_Back3" unique_id=500575310]
+shape = SubResource("BoxShape3D_48p5q")
+
+[node name="FinishGate" type="Area3D" parent="BrutalistWorld/CustomLevel" unique_id=1940556283]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -16)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("22_sh8f2")
+total_checkpoints = 99
+course_id = 0
+course_title = "SANATORIUM"
+is_finish_gate = true
+respawn_offset = Vector3(0, 1.4, 1.5)
+
+[node name="LeftPillar" type="StaticBody3D" parent="BrutalistWorld/CustomLevel/FinishGate" unique_id=693104394]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.18, 4, 0)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/FinishGate/LeftPillar" unique_id=1760087695]
+material_override = ExtResource("23_l41q7")
+mesh = SubResource("BoxMesh_4rx75")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/FinishGate/LeftPillar" unique_id=1203626789]
+shape = SubResource("BoxShape3D_gx3xm")
+
+[node name="RightPillar" type="StaticBody3D" parent="BrutalistWorld/CustomLevel/FinishGate" unique_id=1398201466]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.18, 4, 0)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/FinishGate/RightPillar" unique_id=856143061]
+material_override = ExtResource("23_l41q7")
+mesh = SubResource("BoxMesh_hal2x")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/FinishGate/RightPillar" unique_id=1386811340]
+shape = SubResource("BoxShape3D_6b52v")
+
+[node name="Lintel" type="StaticBody3D" parent="BrutalistWorld/CustomLevel/FinishGate" unique_id=164866357]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.67, 0)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/FinishGate/Lintel" unique_id=361980601]
+material_override = ExtResource("23_l41q7")
+mesh = SubResource("BoxMesh_6vh83")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/FinishGate/Lintel" unique_id=940637743]
+shape = SubResource("BoxShape3D_pivdw")
+
+[node name="TriggerShape" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/FinishGate" unique_id=2007672015]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
+shape = SubResource("BoxShape3D_kqtn1")
+
+[node name="End_ShaftSide" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=375317427 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.2, 59, -43.4)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_ShaftSide" unique_id=926579711]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_wfvho")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_ShaftSide" unique_id=1562340393]
+shape = SubResource("BoxShape3D_d7rae")
+
+[node name="End_ShaftSide2" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=284694731 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.2, 59, -43.4)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_ShaftSide2" unique_id=520858609]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_nkupa")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_ShaftSide2" unique_id=1217329448]
+shape = SubResource("BoxShape3D_yoskb")
+
+[node name="End_ShaftBack" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=106836305 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 59, -47.4)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_ShaftBack" unique_id=903707147]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_yud0t")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_ShaftBack" unique_id=1977846688]
+shape = SubResource("BoxShape3D_o3hwf")
+
+[node name="End_ShaftFront" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=1535777191 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 70, -40.6)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_ShaftFront" unique_id=1215851884]
+material_override = ExtResource("6_f2goj")
+mesh = SubResource("BoxMesh_nd6lw")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_ShaftFront" unique_id=977979897]
+shape = SubResource("BoxShape3D_534ak")
+
+[node name="End_ShaftPit" type="StaticBody3D" parent="BrutalistWorld/CustomLevel" unique_id=492688136 groups=["no_wallrun"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -3, -43.4)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel/End_ShaftPit" unique_id=1950815659]
+material_override = ExtResource("5_mymxh")
+mesh = SubResource("BoxMesh_vdtip")
+
+[node name="Collider" type="CollisionShape3D" parent="BrutalistWorld/CustomLevel/End_ShaftPit" unique_id=1338262544]
+shape = SubResource("BoxShape3D_mad2k")
+
+[node name="Prop25D2" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=583167632]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 0, 8)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 45.5)
+pixel_size = 0.019082418
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("12_lrv2r")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_crates.png"])
+anim_fps = 0.0
+world_height = 1.7365
+
+[node name="@Sprite3D@762" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=238378603]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.6, 0, 2)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 33.5)
+pixel_size = 0.021283582
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("24_1xaq7")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_barrels.png"])
+anim_fps = 0.0
+world_height = 1.426
+
+[node name="@Sprite3D@763" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=1868404415]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.4, 0, -24)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 23)
+pixel_size = 0.0215
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("10_ljx6g")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_bench.png"])
+anim_fps = 0.0
+world_height = 0.9889999999999999
+
+[node name="@Sprite3D@764" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=786413367]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13, 0, -32)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 54)
+pixel_size = 0.023958333
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("9_71d7u")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_locker.png"])
+anim_fps = 0.0
+world_height = 2.5875
+
+[node name="@Sprite3D@765" type="Sprite3D" parent="BrutalistWorld/CustomLevel" unique_id=86991598]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.6, 0, -36)
+cast_shadow = 0
+visibility_range_end = 245.0
+visibility_range_end_margin = 22.0
+offset = Vector2(0, 48)
+pixel_size = 0.019765625
+billboard = 2
+shaded = true
+alpha_cut = 1
+texture_filter = 0
+texture = ExtResource("25_aqulf")
+script = ExtResource("8_t4qkf")
+frame_paths = Array[String](["res://assets/sprites/props/soviet/soviet_ficus.png"])
+anim_fps = 0.0
+world_height = 1.8974999999999997
+
+[node name="Whall_Details_9" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=1831233632]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -12)
+visibility_range_end = 260.0
+mesh = ExtResource("26_c2vmd")
+
+[node name="Whall_Details_10" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=612302629]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -12)
+cast_shadow = 0
+visibility_range_end = 260.0
+mesh = ExtResource("27_dnsld")
+
+[node name="Whall_Details_11" type="MeshInstance3D" parent="BrutalistWorld/CustomLevel" unique_id=2010024914]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -60)
+cast_shadow = 0
+visibility_range_end = 260.0
+mesh = ExtResource("28_pacc5")
+
+[node name="Arrival_Lift" type="Node3D" parent="BrutalistWorld/CustomLevel" unique_id=472644407 groups=["arrival_lift", "story_opening"]]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 63.4)
+script = ExtResource("29_k1g67")
+brings_player = true
+
+[node name="LiftGlow_1" type="OmniLight3D" parent="BrutalistWorld/CustomLevel" unique_id=1143803468 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, 52)
+light_color = Color(1, 0.76, 0.46, 1)
+light_energy = 1.5
+distance_fade_enabled = true
+distance_fade_begin = 95.0
+distance_fade_length = 30.0
+omni_range = 17.0
+
+[node name="LiftGlow_2" type="OmniLight3D" parent="BrutalistWorld/CustomLevel" unique_id=149646464 groups=["story_opening"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, 30)
+light_color = Color(1, 0.76, 0.46, 1)
+light_energy = 1.4
+distance_fade_enabled = true
+distance_fade_begin = 95.0
+distance_fade_length = 30.0
+omni_range = 18.0
+
+[node name="Sign_Wall" type="Node3D" parent="BrutalistWorld/CustomLevel" unique_id=1538500173]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9.6, 16.84)
+script = ExtResource("30_hojiw")
+text = "W BUDOWIE"
+board = Vector2(7, 2.1)
+look = 3
+ink = Color(0.4, 0.12, 0.09, 1)
+
+[node name="End_Lift" type="Node3D" parent="BrutalistWorld/CustomLevel" unique_id=1045078749]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -43)
+script = ExtResource("29_k1g67")
+
+[node name="EndGlow_3" type="OmniLight3D" parent="BrutalistWorld/CustomLevel" unique_id=1860999093]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 12, 4)
+light_color = Color(1, 0.8, 0.52, 1)
+light_energy = 2.2
+distance_fade_enabled = true
+distance_fade_begin = 95.0
+distance_fade_length = 30.0
+omni_range = 26.0
+
+[node name="EndGlow_4" type="OmniLight3D" parent="BrutalistWorld/CustomLevel" unique_id=601559410]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 11, -26)
+light_color = Color(1, 0.8, 0.52, 1)
+light_energy = 2.2
+distance_fade_enabled = true
+distance_fade_begin = 95.0
+distance_fade_length = 30.0
+omni_range = 26.0
+
+[node name="RoomLamp_5" type="OmniLight3D" parent="BrutalistWorld/CustomLevel" unique_id=1899682285]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 16.2, 4)
+light_color = Color(1, 0.8, 0.54, 1)
+light_energy = 1.5
+distance_fade_enabled = true
+distance_fade_begin = 95.0
+distance_fade_length = 30.0
+omni_range = 17.0
+
+[node name="RoomLamp_6" type="OmniLight3D" parent="BrutalistWorld/CustomLevel" unique_id=1945643482]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 16.2, -26)
+light_color = Color(1, 0.8, 0.54, 1)
+light_energy = 1.5
+distance_fade_enabled = true
+distance_fade_begin = 95.0
+distance_fade_length = 30.0
+omni_range = 17.0
+
+[node name="Sign_Wall2" type="Node3D" parent="BrutalistWorld/CustomLevel" unique_id=1331485291]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.2, -39.1)
+script = ExtResource("30_hojiw")
+board = Vector2(6, 1.8)
+look = 3
+ink = Color(0.4, 0.12, 0.09, 1)
+
+[node name="Player" parent="." unique_id=597227163 instance=ExtResource("31_xep7e")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 63)
+
+[node name="KineticAudio" type="Node" parent="." unique_id=1676004741]
+script = ExtResource("32_dfqgw")
+player_path = NodePath("../Player")
+
+[node name="KineticPostFX" type="CanvasLayer" parent="." unique_id=99268264]
+script = ExtResource("33_pmpgx")
+player_path = NodePath("../Player")
+
+[node name="PostFXRect" type="ColorRect" parent="KineticPostFX" unique_id=431538062]
+material = SubResource("ShaderMaterial_772hm")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="HUDLayer" type="CanvasLayer" parent="." unique_id=1064286701]
+layer = 2
+
+[node name="KineticHUD" type="Control" parent="HUDLayer" unique_id=90301146]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("35_hllqy")
+player_path = NodePath("../../Player")
+
+[node name="PauseMenu" type="CanvasLayer" parent="." unique_id=322197130]
+layer = 8
+script = ExtResource("36_wydnh")
+player_path = NodePath("../Player")
+
+[node name="DevConsole" type="CanvasLayer" parent="." unique_id=1092630591]
+layer = 10
+script = ExtResource("37_i4xdc")
+player_path = NodePath("../Player")
+
+[node name="TutorialDirector" type="Node" parent="." unique_id=1762611017]
+script = ExtResource("38_ngmvp")
+fall_start = Vector3(0, 0, 63)
+landing_point = Vector3(0, 0, 63)
+roof_y = 15.0
+fall_limit_y = -60.0
+speedrun_room_origin = Vector3(0, 0, 133)
+speedrun_spawn = Vector3(0, 0, 27)
+player_path = NodePath("../Player")
+hud_layer_path = NodePath("../HUDLayer")
+total_course_length_z = 110.0
+void_profile = PackedVector2Array(14, -30, -240, -30)
+haze_z = PackedFloat32Array(30, -140)
+haze_colors = PackedColorArray(0.95, 0.8, 0.6, 1, 0.98, 0.88, 0.72, 1)
+haze_ranges = PackedVector2Array(0.9, 1.3, 0.9, 1.25)

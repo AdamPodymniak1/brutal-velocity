@@ -1,7 +1,9 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
-uniform sampler2D skin_tex : filter_nearest_mipmap, repeat_enable;
+#include "res://shaders/psx_skin.gdshaderinc"
+
+uniform sampler2D skin_tex : filter_nearest, repeat_enable;
 uniform vec3 deep : source_color = vec3(0.16, 0.012, 0.014);
 uniform vec3 wet : source_color = vec3(0.46, 0.055, 0.045);
 uniform vec3 fat : source_color = vec3(0.50, 0.33, 0.17);
@@ -18,8 +20,8 @@ void vertex() {
 
 void fragment() {
 	vec2 uv = UV * tile + vec2(0.0, flow);
-	vec4 a = texture(skin_tex, uv);
-	vec4 b = texture(skin_tex, uv * 2.7 + 0.4);
+	vec4 a = TONES(CHUNK_TEX(skin_tex, uv, 64.0), 6.0);
+	vec4 b = TONES(CHUNK_TEX(skin_tex, uv * 2.7 + 0.4, 24.0), 5.0);
 	float vein = smoothstep(0.10, 0.02, abs(a.g - 0.5)) * 0.8;
 	vec3 col = mix(deep, wet, a.r * 0.8 + b.r * 0.35);
 	col = mix(col, deep * 0.35, vein);
@@ -27,9 +29,6 @@ void fragment() {
 	col *= mix(1.0, 0.45, COLOR.r) * mix(1.0, 0.02, murk * v_deep);
 	ALBEDO = col;
 	EMISSION = col * glow * (0.6 + 0.4 * a.r);
-	ROUGHNESS = mix(0.16, 0.42, b.r);
-	SPECULAR = 0.6;
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
+	ROUGHNESS = 1.0;
+	NORMAL = FACET(FRONT_FACING ? NORMAL : -NORMAL, 0.7);
 }

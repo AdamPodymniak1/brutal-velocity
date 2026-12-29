@@ -110,7 +110,7 @@ func _setup_eerie_audio() -> void:
 		_drone_player.play()
 
 	_wind_player = AudioStreamPlayer.new()
-	_wind_player.bus = &"Ambience"
+	_wind_player.bus = &"Out_Air"
 	_wind_player.volume_db = -40.0
 	_wind_player.stream = _load_audio(SFX_WIND, true)
 	add_child(_wind_player)
@@ -129,7 +129,7 @@ func _setup_eerie_audio() -> void:
 
 	_creak_3d = AudioStreamPlayer3D.new()
 	_creak_3d.name = "DistantCreak3D"
-	_creak_3d.bus = &"Ambience"
+	_creak_3d.bus = &"Out_Air"
 	_creak_3d.unit_size = 34.0
 	_creak_3d.max_distance = 260.0
 	_creak_3d.volume_db = -12.0

@@ -28,6 +28,17 @@ func get_frame(s: float) -> Transform3D:
 	return Transform3D(Basis(side, up, -ahead), b.lerp(d, f) + ahead * (s - c))
 
 
+func get_nearest(at: Vector3) -> float:
+	var best := 0
+	var gap := INF
+	for i in points.size():
+		var d := points[i].distance_squared_to(at)
+		if d < gap:
+			gap = d
+			best = i
+	return float(best)
+
+
 func get_lead(z: float) -> float:
 	if lead_z.is_empty():
 		return 0.0

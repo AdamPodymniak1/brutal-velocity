@@ -69,6 +69,11 @@ const LEVEL_2_LOCATIONS: Array[Dictionary] = [
 	{"id": "l1_runrocket", "label": "Level 1: 34. Last Run: Rocket (CP38)", "pos": Vector3(193.0, -942.75, -4136.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l1_end", "label": "Level 1: The Lift", "pos": Vector3(193.0, -991.75, -4594.0), "yaw": 0.0, "course": false, "cid": 0},
 ]
+const WIP_LOCATIONS: Array[Dictionary] = [
+	{"id": "wip_start", "label": "WIP: 1. The Lift", "pos": Vector3(0.0, 0.05, 50.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "wip_end", "label": "WIP: The Lift Up", "pos": Vector3(0.0, 0.05, 2.0), "yaw": 0.0, "course": false, "cid": 0},
+]
+
 const LEVEL_3_LOCATIONS: Array[Dictionary] = [
 	{"id": "l2_lift", "label": "Level 2: 1. The Lift", "pos": Vector3(0.0, 0.05, 1910.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l2_hall", "label": "Level 2: 2. It Crawls", "pos": Vector3(0.0, 0.05, 1856.0), "yaw": 0.0, "course": false, "cid": 0},
@@ -78,6 +83,22 @@ const LEVEL_3_LOCATIONS: Array[Dictionary] = [
 	{"id": "l2_dye", "label": "Level 2: 6. The Dye Works (CP5)", "pos": Vector3(0.0, -305.95, -71.2), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l2_pipe", "label": "Level 2: 7. The Pipe (CP7)", "pos": Vector3(0.0, -420.95, -1700.6), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l2_end", "label": "Level 2: The Lift Up (CP8)", "pos": Vector3(0.0, -441.95, -2073.6), "yaw": 0.0, "course": false, "cid": 0},
+]
+
+const LEVEL_6_LOCATIONS: Array[Dictionary] = [
+	{"id": "l5_lift", "label": "Level 5: 1. The Lift", "pos": Vector3(0.0, 0.05, 2698.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_hook", "label": "Level 5: 2. The Hook (CP1)", "pos": Vector3(0.0, 0.05, 2576.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_estate", "label": "Level 5: 3. The Estate (CP2)", "pos": Vector3(0.0, -129.95, 1758.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_street", "label": "Level 5: 4. The Street (CP3)", "pos": Vector3(4.0, -157.95, 1612.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_bounce", "label": "Level 5: 5. The Bounce (CP4)", "pos": Vector3(0.0, -194.95, 1182.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_roof", "label": "Level 5: 6. The Roof (CP5)", "pos": Vector3(108.0, -209.95, 956.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_harbour", "label": "Level 5: 7. The Rocket (CP6)", "pos": Vector3(158.0, -241.95, 780.0), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l5_stomach", "label": "Level 5: 8. The Stomach (CP7)", "pos": Vector3(0.0, -181.08, 619.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_gut", "label": "Level 5: 9. The Gut (CP8)", "pos": Vector3(0.0, -184.08, 472.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_heart", "label": "Level 5: 10. The Heart (CP9)", "pos": Vector3(0.0, -236.08, 84.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_nerve", "label": "Level 5: 11. The Nerve (CP10)", "pos": Vector3(0.0, -247.08, -69.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_knot", "label": "Level 5: 12. The Nerves (CP11)", "pos": Vector3(0.0, -247.08, -304.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l5_brain", "label": "Level 5: 13. The Brain", "pos": Vector3(0.0, -247.08, -430.0), "yaw": 0.0, "course": false, "cid": 0},
 ]
 
 const TUTORIAL_LOCATIONS: Array[Dictionary] = [
@@ -351,8 +372,14 @@ func _get_available_locations() -> Array[Dictionary]:
 			places = LEVEL_2_LOCATIONS
 		elif director.get_level_id() == "level3":
 			places = LEVEL_3_LOCATIONS
+		elif director.get_level_id() == "level6":
+			places = LEVEL_6_LOCATIONS
+		elif director is LevelWipDirector:
+			places = WIP_LOCATIONS
 		for tloc in places:
-			if is_speedrun and (tloc["id"] == "l1_hall" or tloc["id"] == "l2_lift"):
+			if is_speedrun and tloc["id"] == "l5_hook":
+				continue
+			if is_speedrun and tloc["id"] in ["l1_hall", "l2_lift", "wip_start", "l5_lift"]:
 				var room := tloc.duplicate()
 				room["label"] = String(tloc["label"]).get_slice(":", 0) + ": 1. Speedrun Start"
 				room["pos"] = director._get_speedrun_spawn()
@@ -412,7 +439,7 @@ func _try_autocomplete() -> void:
 				return
 	elif raw.begins_with("clear_times "):
 		var q := raw.substr(12).strip_edges()
-		for opt: String in ["tutorial", "level1", "level2", "all"]:
+		for opt: String in ["tutorial", "level1", "level2", "wip1", "wip2", "all"]:
 			if q.is_empty() or opt.begins_with(q):
 				_cmd_input.text = "clear_times " + opt
 				_cmd_input.caret_column = _cmd_input.text.length()
@@ -558,7 +585,7 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
 			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
 			_log_line("  [color=#ffd152]ui <minimal|classic|toggle>[/color] — switch between brutalist minimal HUD and classic HUD")
-			_log_line("  [color=#ffd152]clear_times [tutorial|level1|level2|all][/color] — clear saved best course times and ghost players")
+			_log_line("  [color=#ffd152]clear_times [tutorial|level1|level2|wip1|wip2|level5|all][/color] — clear saved best course times and ghost players")
 			_log_line("  [color=#ffd152]clear_perks[/color] — clear held perks   |   [color=#ffd152]clear[/color] — clear console log")
 		"clear":
 			_output.clear()
@@ -596,11 +623,17 @@ func _handle_clear_times(arg: String) -> void:
 		arg = "level2"
 	elif arg == "level2":
 		arg = "level3"
+	elif arg == "wip1":
+		arg = "level4"
+	elif arg == "wip2":
+		arg = "level5"
+	elif arg == "level5":
+		arg = "level6"
 	if arg.is_empty():
 		_log_line("[color=#3cd8ff]Best Course Times & Ghosts:[/color]")
 		for map_id: String in GameSettings.STORY_LEVELS:
 			_log_line("  %s speedrun: [color=#ffd152]%s[/color]" % [String(GameSettings.get_map_info(map_id)["name"]).capitalize(), GameSettings.format_time(GameSettings.get_best_time(GameSettings.get_speedrun_record_id(map_id)))])
-		_log_line("  Use [color=#ffd152]clear_times tutorial|level1|level2|all[/color] or click a button below.")
+		_log_line("  Use [color=#ffd152]clear_times tutorial|level1|level2|wip1|wip2|level5|all[/color] or click a button below.")
 		_refresh_chips("clear_times")
 		return
 	if arg == "all":
@@ -735,12 +768,12 @@ func _handle_tp(arg: String) -> void:
 	var is_course: bool = bool(matched["course"])
 	var cid: int = int(matched.get("cid", 1))
 	var lid_hit: String = str(matched["id"])
-	if lid_hit.begins_with("tut_") or lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_"):
+	if lid_hit.begins_with("tut_") or lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_"):
 		for td in get_tree().get_nodes_in_group(&"tutorial_director"):
 			if td.has_method(&"cancel_intro_for_teleport"):
 				td.call(&"cancel_intro_for_teleport")
 	_player.teleport_to_location(pos, yaw, lbl.to_upper(), is_course, cid)
-	if lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_"):
+	if lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_"):
 		_player.tutorial_completed_lock = false
 		_player.course_active = true
 	if lid_hit == "tut_end":

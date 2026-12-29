@@ -17,6 +17,10 @@ const DODGE_THREAT := 0.4
 const DODGE_WAIT := 2.4
 const DODGE_SEC := 0.34
 const DODGE_SPEED := 17.0
+const HANG_DEPTH := 8.0
+const EDGE_MARGIN := 0.6
+const STEP_DOWN := 1.4
+const FALL_PULL := 30.0
 const SHIELD_AURA_SHADER: Shader = preload("res://shaders/shield_aura_25d.gdshader")
 const CORPSE_STAYS_SEC := 8.0
 const CORPSE_SINKS_SEC := 1.6
@@ -81,9 +85,11 @@ var _burst_step: int = 0
 var _hit_flash: float = 0.0
 var _respawn_timer: float = 0.0
 var _hover_t: float = 0.0
-var _ground_off: float = 0.0
 var _ground_check: float = 0.0
 var _settled: bool = false
+var _hangs: bool = false
+var _fall_v: float = 0.0
+var _hoist: HoistRig = null
 var _patrol_clock: float = 0.0
 var _patrol_phase: float = 0.0
 var _patrol_dir_sign: float = 1.0
@@ -499,52 +505,107 @@ func _stands_on_ground() -> bool:
 	return enemy_type == EnemyType.STRIKER or enemy_type == EnemyType.LASER_MONOLITH or enemy_type == EnemyType.SWARM_HIVE or enemy_type == EnemyType.AEGIS_PYLON or enemy_type == EnemyType.INTERCEPTOR
 
 
-func _probe_ground(from: Vector3, depth: float) -> Dictionary:
+func _cast_down(from: Vector3, depth: float) -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.create(from + Vector3(0.0, 1.3, 0.0), from + Vector3(0.0, -depth, 0.0), 1)
 	q.collide_with_areas = false
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
 
+func _probe_ground(from: Vector3, depth: float) -> Dictionary:
+	var best := {}
+	for off: Vector3 in [Vector3.ZERO, Vector3(0.11, 0.0, 0.07)]:
+		var hit := _cast_down(from + off, depth)
+		if not hit.is_empty() and (best.is_empty() or (hit["position"] as Vector3).y > (best["position"] as Vector3).y):
+			best = hit
+	return best
+
+
 func _settle_on_ground() -> void:
 	_settled = true
+	_fall_v = 0.0
+	_hangs = false
 	if not _stands_on_ground():
 		return
-	var hit := _probe_ground(_home_pos, 8.0)
-	if hit.is_empty() or hit["collider"] is AnimatableBody3D:
+	var hit := _probe_ground(_home_pos, HANG_DEPTH)
+	if hit.is_empty():
+		_hangs = _move_speed <= 0.0
+		if _hangs:
+			_hang_up()
 		return
-	var drop: float = (hit["position"] as Vector3).y - _home_pos.y
-	_home_pos.y += drop
-	global_position.y += drop
+	var floor_y: float = (hit["position"] as Vector3).y
+	_home_pos.y = floor_y
+	global_position.y = floor_y
 	vertical_range = 0.0
 
 
+func _hang_up() -> void:
+	if _hoist == null:
+		_hoist = HoistRig.new()
+		add_child(_hoist)
+	_hoist.hang(global_position, _sprite_height_m)
+
+
+func _drop_from_hoist() -> void:
+	_hangs = false
+	if _hoist != null:
+		_hoist.snap()
+
+
 func _update_footing(delta: float) -> void:
-	if _tow_mode != 0:
-		_ground_off = move_toward(_ground_off, 0.0, 14.0 * delta)
-		_apply_ground_offset()
+	if _tow_mode != 0 or _hangs or not _stands_on_ground():
+		_fall_v = 0.0
 		return
 	_ground_check -= delta
-	if _ground_check > 0.0 or not _stands_on_ground():
+	if _ground_check > 0.0 and _fall_v <= 0.0 and velocity.length_squared() < 0.2:
 		return
 	_ground_check = 0.08
-	var hit := _probe_ground(global_position, 5.0)
+	var hit := _probe_ground(global_position, STEP_DOWN if _fall_v <= 0.0 else _fall_v * delta + 0.1)
 	if not hit.is_empty():
-		_ground_off = clampf((hit["position"] as Vector3).y - global_position.y, -5.0, 1.3)
-	_apply_ground_offset()
-
-
-func _apply_ground_offset() -> void:
-	if not _stands_on_ground():
+		var floor_y: float = (hit["position"] as Vector3).y
+		if _fall_v > 0.0:
+			_home_pos = Vector3(global_position.x, floor_y, global_position.z)
+		_fall_v = 0.0
+		global_position.y = floor_y
 		return
-	if _sprite != null:
-		_sprite.position.y = _ground_off
-	if _shield_aura_mesh != null:
-		_shield_aura_mesh.position.y = _ground_off + _sprite_height_m * 0.48
+	_fall_v += FALL_PULL * delta
+	global_position.y -= _fall_v * delta
+	if global_position.y < _home_pos.y - FALL_KILL_DEPTH and _probe_ground(global_position, 6.0).is_empty():
+		drown()
+
+
+func _has_floor_along(way: Vector3, reach: float) -> bool:
+	var steps := maxi(1, ceili(reach / 1.2))
+	for i in steps:
+		var hit := _probe_ground(global_position + way * (reach * float(i + 1) / float(steps)), STEP_DOWN + 1.0)
+		if hit.is_empty() or (hit["normal"] as Vector3).y < 0.6:
+			return false
+	return true
+
+
+func _walk() -> bool:
+	if not _stands_on_ground():
+		move_and_slide()
+		return true
+	velocity.y = 0.0
+	var was := global_position
+	move_and_slide()
+	var step := global_position - was
+	step.y = 0.0
+	if step.length_squared() < 0.000001:
+		return true
+	var ahead := step.normalized() * EDGE_MARGIN
+	for turn: float in [-0.8, 0.8]:
+		var toe := global_position + ahead.rotated(Vector3.UP, turn)
+		if _cast_down(Vector3(toe.x, was.y, toe.z), STEP_DOWN).is_empty():
+			global_position = was
+			velocity = Vector3.ZERO
+			return false
+	return true
 
 
 func _get_hover_y() -> float:
 	if _stands_on_ground():
-		return _ground_off
+		return 0.0
 	if enemy_type == EnemyType.SWARM_MITE:
 		return 0.35
 	if enemy_type == EnemyType.SEEKER_BOMB:
@@ -954,6 +1015,8 @@ func trigger_spawn_effect(delay_sec: float = 0.0) -> void:
 	_state = AIState.IDLE
 	_state_timer = 0.34 + float(_spawn_order_slot % 3) * 0.14
 	collision_layer = 4
+	if not _settled:
+		_settle_on_ground()
 	if _sprite != null:
 		_sprite.position = Vector3(0.0, _get_hover_y(), 0.0)
 		_sprite.modulate = Color.WHITE
@@ -997,6 +1060,11 @@ func reset_enemy() -> void:
 	velocity = Vector3.ZERO
 	_tow_mode = 0
 	_tow_owner = null
+	_dodge_t = 0.0
+	_settled = false
+	_hangs = false
+	if _hoist != null:
+		_hoist.clear()
 	_reset_internal_state()
 
 
@@ -1026,6 +1094,10 @@ func relocate(pos: Vector3, delay_sec: float) -> void:
 	_home_pos = pos
 	stow()
 	global_position = pos
+	_settled = false
+	_hangs = false
+	if _hoist != null:
+		_hoist.clear()
 	unstow(delay_sec)
 
 
@@ -1054,6 +1126,7 @@ func is_being_thrown() -> bool:
 
 
 func begin_tow(tow_player: PlayerController) -> void:
+	_drop_from_hoist()
 	_tow_mode = 1
 	_tow_owner = tow_player
 	_tow_vel = tow_player.velocity * tow_player.movement_time_scale
@@ -1108,6 +1181,7 @@ func shove(push: Vector3, top: float = 34.0) -> void:
 	if enemy_type == EnemyType.SWARM_HIVE or enemy_type == EnemyType.LASER_MONOLITH:
 		weight = 0.45
 	var flat := Vector3(push.x, 0.0, push.z) * weight
+	_drop_from_hoist()
 	_tow_mode = 4
 	_tow_chase = null
 	_tow_power = 1.0
@@ -1279,7 +1353,6 @@ func _settle_after_tow() -> void:
 	var hit := _probe_ground(global_position, 6.0)
 	if not hit.is_empty():
 		global_position.y = (hit["position"] as Vector3).y
-	_ground_off = 0.0
 	if _move_speed <= 0.0 or absf(global_position.y - _home_pos.y) > 1.5 or Vector2(global_position.x - _home_pos.x, global_position.z - _home_pos.z).length() > patrol_radius + 3.0:
 		_home_pos = global_position
 
@@ -1471,6 +1544,7 @@ func _die(hit_pos: Vector3, knockback: Vector3) -> void:
 	is_alive = false
 	_state = AIState.DEAD
 	collision_layer = 0
+	_drop_from_hoist()
 	if _tow_mode == 3 and _player != null and is_instance_valid(_player):
 		_player.carry_throw_to_wall(get_aim_target_pos(), _tow_vel)
 	if _tow_mode >= 3:
@@ -2189,7 +2263,7 @@ func _process_skirmisher(delta: float) -> void:
 				_process_interceptor_dash(delta)
 			else:
 				velocity = velocity.move_toward(Vector3.ZERO, 24.0 * delta)
-				move_and_slide()
+				_walk()
 				_state_timer += delta
 				if _burst_step > 0:
 					_aim_dir = _rotate_dir_toward(_aim_dir, to_player_lead.normalized(), 1.45 * delta)
@@ -2227,7 +2301,7 @@ func _process_interceptor_dash(delta: float) -> void:
 	var flat_d := Vector3(_aim_dir.x, 0.0, _aim_dir.z)
 	if flat_d.length_squared() > 0.01:
 		rotation.y = atan2(-flat_d.x, -flat_d.z)
-	move_and_slide()
+	var at_edge := not _walk()
 
 	if _interceptor_mine_cd <= 0.0:
 		_interceptor_mine_cd = 0.18
@@ -2237,7 +2311,7 @@ func _process_interceptor_dash(delta: float) -> void:
 		_interceptor_hit_this_dash = true
 		_player.take_damage(_shot_damage, global_position, 9.5, "ROVER CHARGE")
 
-	if _interceptor_dash_timer <= 0.0 or is_on_wall():
+	if _interceptor_dash_timer <= 0.0 or at_edge or is_on_wall():
 		velocity = velocity * 0.25
 		_state = AIState.COOLDOWN
 		_state_timer = _get_coordinated_cooldown()
@@ -2264,11 +2338,11 @@ func _try_dodge(from: Vector3) -> void:
 	if randf() < 0.5:
 		side = -side
 	for way: Vector3 in [side, -side]:
-		var goal := global_position + way * 4.6
+		var goal := global_position + way * DODGE_SPEED * DODGE_SEC
 		var q := PhysicsRayQueryParameters3D.create(get_aim_target_pos(), goal + Vector3(0.0, 1.2, 0.0), 1)
 		if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
 			continue
-		if _stands_on_ground() and _probe_ground(goal + Vector3(0.0, 1.0, 0.0), 3.0).is_empty():
+		if _stands_on_ground() and not _has_floor_along(way, DODGE_SPEED * DODGE_SEC + EDGE_MARGIN):
 			continue
 		_dodge_dir = way
 		_dodge_t = DODGE_SEC
@@ -2281,22 +2355,25 @@ func _steer_deterministic_patrol(delta: float, speed_scale: float) -> void:
 	if _dodge_t > 0.0:
 		_dodge_t -= delta
 		velocity = _dodge_dir * DODGE_SPEED
-		move_and_slide()
+		if not _walk():
+			_dodge_t = 0.0
 		return
 	if patrol_radius <= 1.5 and vertical_range <= 0.5:
 		velocity = velocity.move_toward(Vector3.ZERO, 20.0 * delta)
-		move_and_slide()
+		_walk()
 		return
 	_patrol_clock += delta * speed_scale
 	var target_pt := _sample_deterministic_orbit_pos(_patrol_clock)
 	var diff := target_pt - global_position
+	if _stands_on_ground():
+		diff.y = 0.0
 	var dist_d := diff.length()
 	if dist_d > 0.05:
 		var desired := diff.normalized() * minf(_move_speed * speed_scale * 1.25, dist_d * 6.5)
 		velocity = velocity.lerp(desired, clampf(10.0 * delta, 0.0, 1.0))
 	else:
 		velocity = velocity.move_toward(Vector3.ZERO, 18.0 * delta)
-	move_and_slide()
+	_walk()
 
 
 func _get_coordinated_cooldown() -> float:

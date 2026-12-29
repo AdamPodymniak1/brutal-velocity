@@ -55,6 +55,8 @@ const MIN_SLATE := Color(0.42, 0.64, 0.64, 0.92)
 const MIN_AMBER := Color(0.82, 0.62, 0.28, 0.96)
 const MIN_RUST := Color(0.76, 0.26, 0.22, 0.96)
 const MIN_OLIVE := Color(0.48, 0.68, 0.44, 0.94)
+const BUTTON_SEE := 26.0
+const BUTTON_MARK := Color(0.66, 0.80, 0.40)
 const TOLD_EVENTS: Array[String] = ["SHIELDED", "TOO ", "NO ", "NOTHING TO REWIND", "GRAPPLE LOCKED", "ANCHOR OUT", "FIRE THE ROCKET", "ROCKET AWAY", "RIDING", "HOOKED", "ENCORE  -", "DRY CLICK", "CLICK", "EMPTY", "GOD MODE", "NOCLIP", "SANDBOX", "SECTION TEST", "TP //"]
 const MIN_SHADOW := Color(0.03, 0.035, 0.04, 0.78)
 
@@ -292,12 +294,27 @@ func _get_state_label() -> String:
 			return "OVERDRIVE AIR" if _player.horiz_speed >= _player.overdrive_threshold else "AIRBORNE"
 
 
+func _draw_restart_hold(center: Vector2) -> void:
+	if _player.restart_hold < 0.25:
+		return
+	var wide := 176.0
+	var at := center + Vector2(-wide * 0.5, 92.0)
+	var fs := 14
+	var text := "RESTART LEVEL"
+	var tw := _font_display.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_rect(Rect2(at - Vector2(8.0, 22.0), Vector2(wide + 16.0, 38.0)), MIN_BG)
+	draw_string(_font_display, at + Vector2((wide - tw) * 0.5, -4.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, MIN_BONE)
+	draw_rect(Rect2(at + Vector2(0.0, 4.0), Vector2(wide, 5.0)), MIN_BORDER)
+	draw_rect(Rect2(at + Vector2(0.0, 4.0), Vector2(roundf(wide * _player.restart_hold), 5.0)), MIN_AMBER)
+
+
 func _draw() -> void:
 	if _player == null or _font == null:
 		return
 
 	var sz := get_viewport_rect().size
 	var center := sz * 0.5
+	_draw_restart_hold(center)
 
 	if minimal_ui:
 		_draw_minimal_hud(sz, center)
@@ -317,6 +334,7 @@ func _draw() -> void:
 	_draw_grapple_assist_lock(center)
 	_draw_enemy_target_markers(sz, center)
 	_draw_gun_lock_reticle()
+	_draw_button_marks()
 	_draw_hitmarker(center)
 	_draw_kinetic_callout(center)
 	_draw_arena_clear_pulse(sz, center)
@@ -484,6 +502,7 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	_draw_minimal_grapple_lock(center)
 	_draw_minimal_enemy_markers(sz, center)
 	_draw_minimal_gun_lock_reticle()
+	_draw_button_marks()
 	_draw_minimal_hitmarker(center)
 	_draw_minimal_arena_clear_pulse(sz, center)
 	_draw_minimal_perk_inventory(sz)
@@ -750,6 +769,35 @@ func _draw_minimal_gun_lock_reticle() -> void:
 	_draw_px_brackets(pt, 16.0, 6.0, col, 2.0)
 	draw_rect(Rect2(pt + Vector2(-4.0, -1.0), Vector2(8.0, 2.0)), col, true)
 	draw_rect(Rect2(pt + Vector2(-1.0, -4.0), Vector2(2.0, 8.0)), col, true)
+
+
+func _draw_button_marks() -> void:
+	if _player.camera == null or _player.is_dead:
+		return
+	var cam := _player.camera
+	for n in get_tree().get_nodes_in_group(&"press_buttons"):
+		if not n.call(&"is_button_waiting"):
+			continue
+		var at: Vector3 = n.call(&"get_button_pos")
+		var gap := cam.global_position.distance_to(at)
+		if gap > BUTTON_SEE or cam.is_position_behind(at):
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(cam.global_position, at.move_toward(cam.global_position, 0.9), 1, [_player.get_rid()])
+		if not _player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			continue
+		var ready: bool = n.call(&"can_press")
+		var pt := _px(cam.unproject_position(at), 2.0)
+		var pulse := 0.78 + 0.22 * sin(_hud_clock * 10.0)
+		var col := Color(BUTTON_MARK.r, BUTTON_MARK.g, BUTTON_MARK.b, pulse)
+		var wide := roundf(lerpf(50.0, 22.0, clampf(gap / BUTTON_SEE, 0.0, 1.0)) / 2.0) * 2.0
+		var shade := Color(0.03, 0.035, 0.025, 0.80)
+		_draw_px_brackets(pt + Vector2(2.0, 2.0), wide, 12.0, shade, 4.0)
+		_draw_px_brackets(pt, wide, 12.0, col, 4.0)
+		var text := "PRESS [%s]" % GameSettings.get_action_bind_label("interact") if ready else "BUTTON"
+		var plate := Rect2(_px(pt + Vector2(-58.0, wide + 12.0), 2.0), Vector2(116.0, 26.0))
+		draw_rect(plate, shade, true)
+		draw_rect(Rect2(plate.position, Vector2(4.0, plate.size.y)), col, true)
+		_draw_px_text(_font, plate.position + Vector2(4.0, 19.0), text, HORIZONTAL_ALIGNMENT_CENTER, plate.size.x - 4.0, 16, col)
 
 
 func _draw_minimal_enemy_markers(sz: Vector2, center: Vector2) -> void:

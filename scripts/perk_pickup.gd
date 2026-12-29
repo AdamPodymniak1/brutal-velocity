@@ -111,7 +111,7 @@ func _rebuild_visuals() -> void:
 
 	var col := _get_perk_color(perk_type)
 	var gun_title := _get_gun_name(perk_type)
-	var perk_title := "PULL TO ROCKET" if rides_rocket else _get_perk_name(perk_type)
+	var perk_title := ("ROCKET LAUNCHER" if silent else "PULL TO ROCKET") if rides_rocket else _get_perk_name(perk_type)
 
 	_visual_root = Node3D.new()
 	_visual_root.name = "VisualRoot"

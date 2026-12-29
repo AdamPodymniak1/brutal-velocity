@@ -46,8 +46,12 @@ var writhe: float = 0.0
 var curl: float = 0.0
 var dead: float = 0.0
 var look_at_player: float = 0.0
+var fall: CaterpillarFall = null
 
 var _player: PlayerController
+var _whole_path: CaterpillarPath
+var _path_img: Image
+var _path_tex: ImageTexture
 var _far_z: float = INF
 var _was_dead: bool = false
 var _body_mat: ShaderMaterial
@@ -96,20 +100,16 @@ func _ready() -> void:
 func _build_materials() -> void:
 	var count := path.size()
 	var rows := ceili(float(count) / float(PATH_WIDE)) * 2
-	var img := Image.create(PATH_WIDE, rows, false, Image.FORMAT_RGBAF)
-	for i in count:
-		var at := path.points[i]
-		var up := path.ups[i]
-		img.set_pixel(i % PATH_WIDE, (i / PATH_WIDE) * 2, Color(at.x, at.y, at.z, 1.0))
-		img.set_pixel(i % PATH_WIDE, (i / PATH_WIDE) * 2 + 1, Color(up.x, up.y, up.z, 1.0))
-	var tex := ImageTexture.create_from_image(img)
+	_path_img = Image.create(PATH_WIDE, rows, false, Image.FORMAT_RGBAF)
+	_draw_path(0, count - 1)
+	_path_tex = ImageTexture.create_from_image(_path_img)
 	var skin := load(DIR + "skin.res") as Texture2D
 	_body_mat = ShaderMaterial.new()
 	_body_mat.shader = BODY_SHADER
 	_leg_mat = ShaderMaterial.new()
 	_leg_mat.shader = LEG_SHADER
 	for mat: ShaderMaterial in [_body_mat, _leg_mat]:
-		mat.set_shader_parameter(&"path_tex", tex)
+		mat.set_shader_parameter(&"path_tex", _path_tex)
 		mat.set_shader_parameter(&"path_count", count)
 		mat.set_shader_parameter(&"body_len", body_length)
 		mat.set_shader_parameter(&"skin_tex", skin)
@@ -119,6 +119,33 @@ func _build_materials() -> void:
 	_body_mat.set_shader_parameter(&"runs", marks)
 	_eye_mat = ShaderMaterial.new()
 	_eye_mat.shader = EYE_SHADER
+
+
+func _draw_path(from: int, to: int) -> void:
+	for i in range(from, to + 1):
+		var at := path.points[i]
+		var up := path.ups[i]
+		_path_img.set_pixel(i % PATH_WIDE, (i / PATH_WIDE) * 2, Color(at.x, at.y, at.z, 1.0))
+		_path_img.set_pixel(i % PATH_WIDE, (i / PATH_WIDE) * 2 + 1, Color(up.x, up.y, up.z, 1.0))
+
+
+func collapse(mouth: Vector3) -> void:
+	if fall != null:
+		return
+	speed = 0.0
+	_whole_path = path
+	path = path.duplicate() as CaterpillarPath
+	fall = CaterpillarFall.new(path, head_s, mouth)
+
+
+func _stand_up() -> void:
+	if fall == null:
+		return
+	var span := fall.get_range()
+	fall = null
+	path = _whole_path
+	_draw_path(span.x, span.y)
+	_path_tex.update(_path_img)
 
 
 func _build_body() -> void:
@@ -205,7 +232,7 @@ func _build_head() -> void:
 
 func _build_sound() -> void:
 	_rumble = AudioStreamPlayer3D.new()
-	_rumble.bus = KineticAudio.BUS_WORLD
+	_rumble.bus = KineticAudio.OUT_WORLD
 	_rumble.unit_size = 16.0
 	_rumble.max_distance = 190.0
 	_rumble.volume_db = -60.0
@@ -215,7 +242,7 @@ func _build_sound() -> void:
 	_rumble.stream = crawl
 	add_child(_rumble)
 	_voice = AudioStreamPlayer3D.new()
-	_voice.bus = KineticAudio.BUS_WORLD
+	_voice.bus = KineticAudio.OUT_WORLD
 	_voice.unit_size = 42.0
 	_voice.max_distance = 600.0
 	_voice.top_level = true
@@ -225,6 +252,7 @@ func _build_sound() -> void:
 
 
 func snap_to(s: float) -> void:
+	_stand_up()
 	head_s = s
 	speed = 0.0
 	_gait = s + flow
@@ -303,6 +331,10 @@ func _process(delta: float) -> void:
 	flow = fmod(flow + (pace - speed) * delta, FLOW_WRAP)
 	_gait = head_s + flow
 	jaw = lerpf(jaw, jaw_goal, 1.0 - exp(-delta * 7.0))
+	if fall != null and fall.step(delta):
+		var span := fall.get_range()
+		_draw_path(span.x, span.y)
+		_path_tex.update(_path_img)
 	_solve_neck(delta)
 	_push_pose()
 	_update_sound(delta)
@@ -438,6 +470,8 @@ func _update_sound(delta: float) -> void:
 	var at := path.points[clampi(int(head_s - _near_d), 0, path.size() - 1)]
 	_rumble.global_position = at
 	var push := clampf(pace / 34.0, 0.0, 1.0) * (1.0 - dead)
+	if fall != null:
+		push = clampf(fall.pace / 40.0, 0.0, 1.0) * clampf(1.0 - fall.head_drop / 70.0, 0.0, 1.0)
 	_rumble.volume_db = lerpf(_rumble.volume_db, lerpf(-46.0, -3.0, sqrt(push)), 1.0 - exp(-delta * 6.0))
 	_rumble.pitch_scale = lerpf(0.34, 0.52, push)
 	var gap := at.distance_to(_player.global_position)

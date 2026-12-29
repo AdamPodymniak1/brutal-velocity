@@ -26,6 +26,7 @@ uniform float abyss_near = 18.0;
 uniform float abyss_deep = 105.0;
 uniform float beacon : hint_range(0.0, 1.0) = 0.0;
 uniform float drift : hint_range(0.0, 1.0) = 0.0;
+uniform float stream = 0.0;
 
 float bayer4(vec2 p) {
 	ivec2 ip = ivec2(mod(p, 4.0));
@@ -71,7 +72,7 @@ void fragment() {
 		}
 		float radial_dist = length(view_pos.xyz);
 		vec3 fog_at = INV_VIEW_MATRIX[3].xyz + ray_dir_world * min(radial_dist, fog_end);
-		float bank = sin(fog_at.x * 0.031 + TIME * 0.17) + sin(fog_at.z * 0.024 - TIME * 0.13 + fog_at.y * 0.05);
+		float bank = sin(fog_at.x * 0.031 + TIME * 0.17) + sin((fog_at.z - stream) * 0.024 - TIME * 0.13 + fog_at.y * 0.05);
 		float bank_scale = 1.0 - drift * 0.17 * bank;
 		float fog_t = clamp((radial_dist - fog_start * bank_scale) / max(fog_end * bank_scale - fog_start * bank_scale, 1.0), 0.0, 1.0);
 		fog_t = fog_t * fog_t * (3.0 - 2.0 * fog_t);

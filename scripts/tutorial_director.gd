@@ -5,6 +5,7 @@ extends Node
 const SFX_BAHM_1 := "res://assets/audio/tutorial/tutorial_bahm_1.ogg"
 const SFX_BAHM_2 := "res://assets/audio/tutorial/tutorial_bahm_2.ogg"
 const SFX_ALARM_LOOP := "res://assets/audio/tutorial/tutorial_alarm_loop.ogg"
+const SIREN_CUT := 9.0
 const SFX_NUMBERS := "res://assets/audio/tutorial/tutorial_numbers_eerie.ogg"
 const SFX_PULSE := "res://assets/audio/tutorial/tutorial_weird_pulse.ogg"
 const SFX_DRONE := "res://assets/audio/tutorial/tutorial_eerie_drone.ogg"
@@ -256,7 +257,7 @@ func _setup_eerie_audio() -> void:
 
 	_alarm_bed = AudioStreamPlayer.new()
 	_alarm_bed.bus = &"Ambience"
-	_alarm_bed.volume_db = -26.0
+	_alarm_bed.volume_db = -26.0 - SIREN_CUT
 	_alarm_bed.pitch_scale = 0.85
 	_alarm_bed.stream = _load_audio(SFX_ALARM_LOOP, true)
 	add_child(_alarm_bed)
@@ -269,8 +270,8 @@ func _setup_eerie_audio() -> void:
 	_alarm_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	_alarm_3d.unit_size = 54.0
 	_alarm_3d.max_distance = 320.0
-	_alarm_3d.max_db = 6.0
-	_alarm_3d.volume_db = -12.0
+	_alarm_3d.max_db = 6.0 - SIREN_CUT
+	_alarm_3d.volume_db = -12.0 - SIREN_CUT
 	_alarm_3d.pitch_scale = 0.86
 	_alarm_3d.stream = _load_audio(SFX_ALARM_LOOP, true)
 	add_child(_alarm_3d)
@@ -299,12 +300,12 @@ func _setup_eerie_audio() -> void:
 	add_child(_pulse_3d)
 
 	_thunder_player = AudioStreamPlayer.new()
-	_thunder_player.bus = &"Master"
+	_thunder_player.bus = &"Out_Sky"
 	_thunder_player.volume_db = -1.5
 	add_child(_thunder_player)
 
 	_crack_player = AudioStreamPlayer.new()
-	_crack_player.bus = &"Master"
+	_crack_player.bus = &"Out_Sky"
 	_crack_player.volume_db = -2.5
 	add_child(_crack_player)
 
@@ -2389,9 +2390,9 @@ func _update_finish(real_dt: float) -> void:
 	if _finish_t > 7.4:
 		_fade_scene_audio(smoothstep(7.4, fade_start + fade_dur, _finish_t))
 	if _alarm_3d != null:
-		_alarm_3d.volume_db = lerpf(2.5, -44.0, smooth_p)
+		_alarm_3d.volume_db = lerpf(2.5, -44.0, smooth_p) - SIREN_CUT
 	if _alarm_bed != null:
-		_alarm_bed.volume_db = lerpf(-11.0, -48.0, smooth_p)
+		_alarm_bed.volume_db = lerpf(-11.0, -48.0, smooth_p) - SIREN_CUT
 	if fade_p >= 1.0 and not _finish_shown:
 		_finish_shown = true
 		_finish_stats.text = _get_finish_stats_text()
@@ -2420,11 +2421,11 @@ func _update_eerie_soundscape(real_dt: float) -> void:
 		var sway_x := sin(_elapsed * 0.28) * 14.0
 		_alarm_3d.global_position = p_pos + Vector3(sway_x, 9.5, alarm_dist)
 		var base_vol := lerpf(-10.0, 3.5, _dread_level) - (1.0 - intro_amb_scale) * 14.0
-		_alarm_3d.volume_db = base_vol
+		_alarm_3d.volume_db = base_vol - SIREN_CUT
 		_alarm_3d.pitch_scale = lerpf(0.86, 1.07, _dread_level) + sin(_elapsed * 0.68) * 0.022
 
 	if _alarm_bed != null and not _finish_active:
-		_alarm_bed.volume_db = lerpf(-23.0, -10.5, _dread_level) - (1.0 - intro_amb_scale) * 16.0
+		_alarm_bed.volume_db = lerpf(-23.0, -10.5, _dread_level) - (1.0 - intro_amb_scale) * 16.0 - SIREN_CUT
 		_alarm_bed.pitch_scale = lerpf(0.83, 1.04, _dread_level) + cos(_elapsed * 0.45) * 0.016
 
 	if _drone_player != null:
