@@ -31,6 +31,7 @@ varying vec3 v_world_pos;
 varying vec3 v_world_normal;
 varying vec3 v_paint_pos;
 varying vec3 v_paint_normal;
+varying float v_run;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -130,6 +131,7 @@ void vertex() {
 	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_paint_pos = moves_with_object ? VERTEX + vec3(7.3, 3.1, 5.7) : v_world_pos;
 	v_paint_normal = moves_with_object ? NORMAL : v_world_normal;
+	v_run = dot(v_world_pos, normalize((MODEL_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz));
 }
 
 void fragment() {
@@ -257,7 +259,7 @@ void fragment() {
 	float metal = metallic_base;
 
 	if (surface_mode == 1) {
-		float chev_x = uv_tri.x * 0.38;
+		float chev_x = v_run * 0.38;
 		float chev_v = abs(fract(uv_tri.y * 0.22) - 0.5) * 1.35;
 		float phase = fract(chev_x - chev_v);
 		float aa = max(fwidth(chev_x - chev_v) * 1.5, 0.02);

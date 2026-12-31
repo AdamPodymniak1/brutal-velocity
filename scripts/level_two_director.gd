@@ -6,32 +6,32 @@ const LEVEL_ID := "level2"
 const PERK_PROMPTS: Dictionary = {
 	1: {
 		"title": "GLIDE",
-		"body": "JUMP, THEN HOLD [{PERK}]. LOOK DOWN TO GET FASTER, LOOK UP TO CLIMB.",
+		"body": "HOLD [{PERK}] IN THE AIR AND LOOK DOWN TO SPEED UP.",
 		"key": "activate_perk",
 	},
 	3: {
 		"title": "JUMP MINE",
-		"body": "PRESS [{PERK}] TO THROW A MINE, THEN RUN INTO IT.",
+		"body": "THROW A MINE WITH [{PERK}] AND RUN INTO IT.",
 		"key": "activate_perk",
 	},
 	4: {
 		"title": "WRECKING BALL",
-		"body": "GET FAST AND PRESS [{PERK}]. EVERY WINDOW AND BARRICADE YOU SMASH ADDS TIME.",
+		"body": "PRESS [{PERK}] AND RAM WALLS AND ROBOTS.",
 		"key": "activate_perk",
 	},
 	5: {
 		"title": "BLINK ORB",
-		"body": "HOLD [{PERK}] TO SEND AN ORB. LET GO AND YOU ARE THERE. IT FITS THROUGH GRILLES.",
+		"body": "HOLD [{PERK}] TO SEND THE ORB, LET GO TO JUMP TO IT.",
 		"key": "activate_perk",
 	},
 	6: {
 		"title": "REWIND",
-		"body": "IN TROUBLE? HOLD [{PERK}] TO REWIND YOURSELF AND YOUR HEALTH. LET GO TO MOVE AGAIN.",
+		"body": "HOLD [{PERK}] TO GO BACK IN TIME.",
 		"key": "activate_perk",
 	},
 	7: {
 		"title": "ENCORE",
-		"body": "PRESS [{PERK}], THEN AGAIN WHEN THE RING CLOSES. EVERY GUN YOU HOLD LEARNS A NEW TRICK.",
+		"body": "PRESS [{PERK}], THEN AGAIN WHEN THE RING CLOSES.",
 		"key": "activate_perk",
 	},
 }
@@ -308,10 +308,13 @@ func _update_intro(real_dt: float) -> void:
 		_hud_layer.visible = true
 
 
-func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, _slot_index: int) -> void:
-	if _player == null or _intro_active or _finish_active or _is_in_sealed_arena():
+func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, slot_index: int) -> void:
+	if _player == null or _intro_active or _finish_active:
 		return
-	if _perk_prompts_shown.has(perk_type) or not PERK_PROMPTS.has(perk_type):
+	if _player.taking_arena_gun or _is_in_sealed_arena():
+		_teach_gun(slot_index)
+		return
+	if _perk_prompts_shown.has(perk_type) or not PERK_PROMPTS.has(perk_type) or _player.is_rocket_ride_slot(_player.perks[clampi(slot_index, 0, _player.perks.size() - 1)]):
 		return
 	_perk_prompts_shown[perk_type] = true
 	var d: Dictionary = PERK_PROMPTS[perk_type]
@@ -334,16 +337,19 @@ func _update_red_sprite_lightning(_real_dt: float) -> void:
 	pass
 
 
+func _find_haze(at: Vector3) -> int:
+	for i in haze_z.size():
+		if at.z >= haze_z[i]:
+			return i
+	return -1
+
+
 func _update_haze(real_dt: float) -> void:
 	if _haze_mat == null or _player == null or not is_instance_valid(_player):
 		return
-	var tint := Color.WHITE
-	var span := Vector2.ONE
-	for i in haze_z.size():
-		if _player.global_position.z >= haze_z[i]:
-			tint = haze_colors[i]
-			span = haze_ranges[i]
-			break
+	var found := _find_haze(_player.global_position)
+	var tint := haze_colors[found] if found >= 0 else Color.WHITE
+	var span := haze_ranges[found] if found >= 0 else Vector2.ONE
 	var k := clampf(real_dt * 0.9, 0.0, 1.0)
 	_haze_now = _haze_now.lerp(_haze_base * tint, k)
 	_haze_range = _haze_range.lerp(_haze_base_range * span, k)
@@ -396,8 +402,12 @@ func _open_finish(run_time: float, peak_spd: float) -> void:
 	_finish_peak_spd = peak_spd
 
 
+func can_start_lift() -> bool:
+	return not _finish_active and not _speedrun
+
+
 func start_lift(lift: LiftCar) -> bool:
-	if _finish_active or _speedrun:
+	if not can_start_lift():
 		return false
 	_lift = lift
 	_open_finish(_player.course_timer, _player.course_peak_speed)

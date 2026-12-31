@@ -17,6 +17,7 @@ const GLIDE_FLAP := 8.5
 const GLIDE_RAM := 24.0
 const GLIDE_RAM_REACH := 2.7
 
+const LET_GO_SIGNS: Array[int] = [PlayerController.PerkType.GREAT_STOMP, PlayerController.PerkType.BLINK_ORB, PlayerController.PerkType.SPATIAL_ECHO]
 const ORB_SEC := 0.55
 const ORB_SPEED := 46.0
 const ORB_WAIT := 0.7
@@ -28,6 +29,8 @@ const MINE_TOUCH := 3.2
 const MINE_LIFE := 9.0
 const MINE_GAIN := 5.0
 const MINE_AHEAD := 0.6
+const MINE_BLAST := 9.0
+const MINE_DAMAGE := 190.0
 
 const DIVE_PERFECT := 3.4
 const DIVE_READ := 13.0
@@ -52,11 +55,11 @@ const GUN_ENCORES: Array[String] = [
 	"ROUNDS FIND ENEMIES",
 	"SHOTS JUMP TO MORE ENEMIES",
 	"BLASTS ALL AROUND, EATS BULLETS",
-	"THREE ROCKETS",
+	"THREE SAWS",
 	"HURLED ENEMIES EXPLODE",
 	"ORB BURSTS INTO MORE ORBS",
 	"NEEDLES KEEP HUNTING",
-	"THREE SAWS",
+	"THREE ROCKETS",
 	"BEAM BOUNCES TO ENEMIES",
 ]
 
@@ -634,8 +637,8 @@ func _mine_blast(pos: Vector3, gap: float) -> void:
 	KineticAudio.play_world_3d("explosion_3d", pos, 0.0, 1.18, 0.05, 26.0, 200.0, KineticAudio.BUS_WEAPONS)
 	p._spawn_fx_ring(pos, Vector3.UP, PlayerController.get_perk_color(PlayerController.PerkType.REPULSION_BLAST), 0.34, 8.0)
 	p._spawn_dust_burst(pos, Vector3.UP, 10, 1.2)
-	hurt_around(pos, 8.0, 150.0, 24.0)
-	clear_bullets(pos, 8.0)
+	hurt_around(pos, MINE_BLAST, MINE_DAMAGE, 26.0)
+	clear_bullets(pos, MINE_BLAST)
 	if gap > 5.0:
 		return
 	if p._ridden_rocket != null:

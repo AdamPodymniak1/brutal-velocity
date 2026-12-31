@@ -191,6 +191,26 @@ static func style_button(btn: Button, font_px: int, tint := INK) -> void:
 		btn.add_theme_icon_override(&"arrow", _make_arrow(INK))
 
 
+static func make_tag(tint := INK, pad := Vector2(10.0, 5.0)) -> CouponStyle:
+	return CouponStyle.make(PAPER, tint, pad)
+
+
+static func style_tag(label: Label, font_px: int, tint := INK) -> void:
+	label.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
+	label.add_theme_font_size_override(&"font_size", font_px)
+	label.add_theme_color_override(&"font_color", tint)
+	label.add_theme_stylebox_override(&"normal", make_tag(tint))
+
+
+static func style_ticket(btn: Button, font_px: int, tint := INK) -> void:
+	style_button(btn, font_px, tint)
+	btn.add_theme_color_override(&"font_color", tint)
+	btn.add_theme_color_override(&"font_focus_color", tint)
+	btn.add_theme_stylebox_override(&"normal", CouponStyle.make(PAPER, Color(tint, 0.85), Vector2(10.0, 5.0)))
+	btn.add_theme_stylebox_override(&"hover", CouponStyle.make(tint, tint.darkened(0.35), Vector2(10.0, 5.0), 2.0, true))
+	btn.add_theme_stylebox_override(&"pressed", CouponStyle.make(tint.darkened(0.25), tint.darkened(0.45), Vector2(10.0, 5.0), 0.0, true))
+
+
 static func _style_list(list: PopupMenu, font_px: int, tint: Color) -> void:
 	var back := StyleBoxFlat.new()
 	back.bg_color = PAPER.darkened(0.04)

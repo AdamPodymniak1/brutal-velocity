@@ -26,7 +26,12 @@ var _last_finish_peak: float = 0.0
 var _last_finish_chain: int = 0
 var _last_finish_is_best: bool = false
 var _last_finish_unlocked_cassette: bool = false
-var _pickup_anims: Array[Dictionary] = []
+var _sign_pops: Array[Dictionary] = []
+var _sign_slot: Dictionary = {}
+var _sign_out: Dictionary = {}
+var _sign_slide: float = 1.0
+var _sign_ready: float = 1.0
+var _sign_size: float = 1.0
 var _hp_ghost: float = 100.0
 var _hud_clock: float = 0.0
 var _loc_banner_title: String = ""
@@ -47,6 +52,8 @@ const COL_CAP_WARN := Color(0.84, 0.30, 0.24, 0.98)
 const COL_TEXT := Color(0.92, 0.93, 0.92, 0.96)
 const COL_MUTED := Color(0.62, 0.65, 0.68, 0.88)
 
+const SIGN_SIDE := 72.0
+const SIGN_TELL_SEC := 2.2
 const MIN_BG := Color(0.06, 0.07, 0.075, 0.76)
 const MIN_BORDER := Color(0.56, 0.58, 0.57, 0.44)
 const MIN_BONE := Color(0.86, 0.87, 0.84, 0.94)
@@ -55,8 +62,6 @@ const MIN_SLATE := Color(0.42, 0.64, 0.64, 0.92)
 const MIN_AMBER := Color(0.82, 0.62, 0.28, 0.96)
 const MIN_RUST := Color(0.76, 0.26, 0.22, 0.96)
 const MIN_OLIVE := Color(0.48, 0.68, 0.44, 0.94)
-const BUTTON_SEE := 26.0
-const BUTTON_MARK := Color(0.66, 0.80, 0.40)
 const TOLD_EVENTS: Array[String] = ["SHIELDED", "TOO ", "NO ", "NOTHING TO REWIND", "GRAPPLE LOCKED", "ANCHOR OUT", "FIRE THE ROCKET", "ROCKET AWAY", "RIDING", "HOOKED", "ENCORE  -", "DRY CLICK", "CLICK", "EMPTY", "GOD MODE", "NOCLIP", "SANDBOX", "SECTION TEST", "TP //"]
 const MIN_SHADOW := Color(0.03, 0.035, 0.04, 0.78)
 
@@ -65,6 +70,7 @@ func _ready() -> void:
 	instance = self
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_font = ThemeDB.fallback_font
 	_font_mono = _load_pixel_font("res://assets/fonts/Silkscreen-Regular.ttf")
 	_font_display = _load_pixel_font("res://assets/fonts/Silkscreen-Bold.ttf")
@@ -126,32 +132,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		queue_redraw()
 
 
-func _on_perk_collected(perk_type: int, perk_name: String, perk_sub: String, perk_color: Color, slot_index: int) -> void:
-	_pickup_anims.append({
-		"type": perk_type,
-		"name": perk_name,
-		"sub": perk_sub,
-		"color": perk_color,
-		"slot": slot_index,
-		"held": _player.perks[slot_index],
-		"t": 0.0,
-	})
+func _on_perk_collected(_perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, slot_index: int) -> void:
+	_sign_pops.append({"held": _player.perks[slot_index], "t": 0.0})
 
 
-func _on_perk_used(_perk_type: int, _perk_name: String, _perk_color: Color) -> void:
-	_sync_pickup_anims()
-
-
-func _sync_pickup_anims() -> void:
-	for a in range(_pickup_anims.size() - 1, -1, -1):
-		var at := -1
-		for i in range(_player.perks.size()):
-			if is_same(_player.perks[i], _pickup_anims[a]["held"]):
-				at = i
-		if at < 0:
-			_pickup_anims.remove_at(a)
-		else:
-			_pickup_anims[a]["slot"] = at
+func _on_perk_used(perk_type: int, _perk_name: String, _perk_color: Color) -> void:
+	_sign_out = {"id": PerkSign.RIDE if not _sign_slot.is_empty() and int(_sign_slot["type"]) == perk_type and _player.is_rocket_ride_slot(_sign_slot) else perk_type, "t": 0.0}
 
 
 func _on_kinetic_event(label: String, bonus: float, _intensity: float, _pos: Vector3) -> void:
@@ -236,15 +222,7 @@ func _process(delta: float) -> void:
 			_loc_banner_fade_t += real_dt / 0.42
 			if _loc_banner_fade_t >= 1.0:
 				_loc_banner_elapsed = _loc_banner_duration + 1.0
-	if not _pickup_anims.is_empty():
-		_sync_pickup_anims()
-	var i := _pickup_anims.size() - 1
-	while i >= 0:
-		var item: Dictionary = _pickup_anims[i]
-		item["t"] = float(item["t"]) + real_dt
-		if float(item["t"]) >= 1.18:
-			_pickup_anims.remove_at(i)
-		i -= 1
+	_update_perk_signs(real_dt)
 	queue_redraw()
 
 
@@ -278,6 +256,8 @@ func _get_state_label() -> String:
 			return "OVERDRIVE" if _player.horiz_speed >= _player.overdrive_threshold else "FLOW"
 		PlayerController.MoveState.SLIDING:
 			return "KINETIC SLIDE"
+		PlayerController.MoveState.CROUCH:
+			return "CROUCH"
 		PlayerController.MoveState.SLAM_DIVE:
 			return "GREAT STOMP" if _player.great_stomp_active else "GROUND SLAM"
 		PlayerController.MoveState.WALL_RUN:
@@ -334,12 +314,10 @@ func _draw() -> void:
 	_draw_grapple_assist_lock(center)
 	_draw_enemy_target_markers(sz, center)
 	_draw_gun_lock_reticle()
-	_draw_button_marks()
 	_draw_hitmarker(center)
 	_draw_kinetic_callout(center)
 	_draw_arena_clear_pulse(sz, center)
-	_draw_perk_inventory_left(sz)
-	_draw_perk_pickup_anims(sz, center)
+	_draw_perk_signs(sz)
 	if _player.reload_active:
 		_draw_reload_gesture_ui(center)
 	_draw_armed_bars(center)
@@ -502,11 +480,9 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	_draw_minimal_grapple_lock(center)
 	_draw_minimal_enemy_markers(sz, center)
 	_draw_minimal_gun_lock_reticle()
-	_draw_button_marks()
 	_draw_minimal_hitmarker(center)
 	_draw_minimal_arena_clear_pulse(sz, center)
-	_draw_minimal_perk_inventory(sz)
-	_draw_minimal_pickup_anims(sz, center)
+	_draw_perk_signs(sz)
 	if _player.reload_active:
 		_draw_minimal_reload_ui(center)
 	_draw_minimal_armed_bars(center)
@@ -771,35 +747,6 @@ func _draw_minimal_gun_lock_reticle() -> void:
 	draw_rect(Rect2(pt + Vector2(-1.0, -4.0), Vector2(2.0, 8.0)), col, true)
 
 
-func _draw_button_marks() -> void:
-	if _player.camera == null or _player.is_dead:
-		return
-	var cam := _player.camera
-	for n in get_tree().get_nodes_in_group(&"press_buttons"):
-		if not n.call(&"is_button_waiting"):
-			continue
-		var at: Vector3 = n.call(&"get_button_pos")
-		var gap := cam.global_position.distance_to(at)
-		if gap > BUTTON_SEE or cam.is_position_behind(at):
-			continue
-		var ray := PhysicsRayQueryParameters3D.create(cam.global_position, at.move_toward(cam.global_position, 0.9), 1, [_player.get_rid()])
-		if not _player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
-			continue
-		var ready: bool = n.call(&"can_press")
-		var pt := _px(cam.unproject_position(at), 2.0)
-		var pulse := 0.78 + 0.22 * sin(_hud_clock * 10.0)
-		var col := Color(BUTTON_MARK.r, BUTTON_MARK.g, BUTTON_MARK.b, pulse)
-		var wide := roundf(lerpf(50.0, 22.0, clampf(gap / BUTTON_SEE, 0.0, 1.0)) / 2.0) * 2.0
-		var shade := Color(0.03, 0.035, 0.025, 0.80)
-		_draw_px_brackets(pt + Vector2(2.0, 2.0), wide, 12.0, shade, 4.0)
-		_draw_px_brackets(pt, wide, 12.0, col, 4.0)
-		var text := "PRESS [%s]" % GameSettings.get_action_bind_label("interact") if ready else "BUTTON"
-		var plate := Rect2(_px(pt + Vector2(-58.0, wide + 12.0), 2.0), Vector2(116.0, 26.0))
-		draw_rect(plate, shade, true)
-		draw_rect(Rect2(plate.position, Vector2(4.0, plate.size.y)), col, true)
-		_draw_px_text(_font, plate.position + Vector2(4.0, 19.0), text, HORIZONTAL_ALIGNMENT_CENTER, plate.size.x - 4.0, 16, col)
-
-
 func _draw_minimal_enemy_markers(sz: Vector2, center: Vector2) -> void:
 	if _player.camera == null:
 		return
@@ -808,7 +755,7 @@ func _draw_minimal_enemy_markers(sz: Vector2, center: Vector2) -> void:
 	var live_list: Array[KineticEnemy] = []
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
-		if e == null or not e.is_alive or not e.is_spawned:
+		if e == null or not e.is_alive or not e.is_spawned or not e.wants_marker():
 			continue
 		if cam_pos.distance_to(e.global_position) <= 165.0:
 			live_list.append(e)
@@ -1167,149 +1114,254 @@ func _draw_minimal_damage_dirs(center: Vector2) -> void:
 		_draw_px_text(_font_mono, Vector2(hx + 4.0, hy + 15.0), hit_txt, HORIZONTAL_ALIGNMENT_CENTER, hw - 8.0, 10, Color(1.0, 0.72, 0.64, ha))
 
 
-func _draw_minimal_perk_inventory(sz: Vector2) -> void:
-	if _player.perks.is_empty():
-		return
-
-	var base_x := 22.0
-	var base_y := roundf(maxf(120.0, sz.y * 0.42) / 2.0) * 2.0
-	var active_idx := clampi(_player.active_perk_index, 0, _player.perks.size() - 1)
-
-	var flying_slots: Dictionary = {}
-	for anim in _pickup_anims:
-		flying_slots[int(anim["slot"])] = true
-
-	var cur_y := base_y
-	for idx in range(_player.perks.size()):
-		var is_active := (idx == active_idx)
-		var slot: Dictionary = _player.perks[idx]
-		var p_type: int = int(slot["type"])
-		var ammo: int = int(slot["ammo"])
-		var max_ammo: int = int(slot["max_ammo"])
-		var reloads_left: int = int(slot.get("reloads_left", 0))
-		var max_reloads: int = int(slot.get("max_reloads", 0))
-		var gun_drawn: bool = bool(slot.get("gun_drawn", false))
-		var needs_reload := (ammo <= 0 and reloads_left > 0 and not PlayerController.get_gun_reload_steps(p_type).is_empty())
-		var is_dry := (ammo <= 0 and not needs_reload)
-
-		var card_h := 60.0 if is_active else 30.0
-		var card_w := 264.0 if is_active else 204.0
-		if flying_slots.has(idx):
-			cur_y += card_h + 6.0
-			continue
-
-		var p_name := _player.get_perk_label(p_type)
-		var g_name := PlayerController.get_gun_name(p_type)
-		var accent := _muted_brutal_accent(PlayerController.get_perk_color(p_type))
-
-		var rect := Rect2(base_x, cur_y, card_w, card_h)
-		var bg_col := Color(0.055, 0.062, 0.068, 0.86) if is_active else Color(0.055, 0.062, 0.068, 0.60)
-		var border_col := Color(MIN_BORDER.r, MIN_BORDER.g, MIN_BORDER.b, 0.72 if is_active else 0.34)
-		_draw_px_box(rect, bg_col, border_col, accent if is_active else Color(accent.r, accent.g, accent.b, 0.55), -1)
-
-		if is_active:
-			_draw_px_text(_font_display, Vector2(base_x + 12.0, cur_y + 20.0), g_name, HORIZONTAL_ALIGNMENT_LEFT, 174, 11, MIN_BONE)
-			var status_txt := ""
-			var status_col := MIN_BONE
-			if not gun_drawn:
-				status_txt = "DRAW"
-				status_col = MIN_AMBER
-			elif needs_reload:
-				status_txt = "RLD"
-				status_col = MIN_AMBER
-			elif is_dry:
-				status_txt = "EMPTY"
-				status_col = MIN_RUST
-			else:
-				status_txt = "%d/%d" % [ammo, max_ammo]
-			_draw_px_text(_font_mono, Vector2(base_x + card_w - 76.0, cur_y + 20.0), status_txt, HORIZONTAL_ALIGNMENT_RIGHT, 66, 11, status_col)
-
-			_draw_px_text(_font_mono, Vector2(base_x + 12.0, cur_y + 36.0), "SHF:" + p_name, HORIZONTAL_ALIGNMENT_LEFT, card_w - 22.0, 9, accent, false)
-
-			var bar_x := base_x + 12.0
-			var bar_y := cur_y + 44.0
-			var bar_w := card_w - 24.0
-			if max_reloads > 0:
-				var dots_w := float(max_reloads) * 8.0 + 6.0
-				bar_w -= dots_w
-				for ri in range(max_reloads):
-					var dx := base_x + card_w - 12.0 - float(max_reloads - ri) * 8.0 + 2.0
-					var dc := MIN_AMBER if ri < reloads_left else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.14)
-					_draw_px_rect(Vector2(dx, bar_y), Vector2(6.0, 6.0), dc)
-
-			if max_ammo <= 10 and max_ammo > 0:
-				var gap := 4.0
-				var pip_w := maxf(4.0, floorf(((bar_w - gap * float(max_ammo - 1)) / float(max_ammo)) / 2.0) * 2.0)
-				for pi in range(max_ammo):
-					var px := bar_x + float(pi) * (pip_w + gap)
-					var filled := pi < ammo
-					var pc := (accent if gun_drawn else Color(accent.r, accent.g, accent.b, 0.45)) if filled else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12)
-					_draw_px_rect(Vector2(px, bar_y), Vector2(pip_w, 6.0), pc)
-			else:
-				var segs := 16
-				var ratio := clampf(float(ammo) / maxf(float(max_ammo), 1.0), 0.0, 1.0)
-				var gap := 2.0
-				var seg_w := maxf(4.0, floorf(((bar_w - gap * float(segs - 1)) / float(segs)) / 2.0) * 2.0)
-				for si in range(segs):
-					var sfrac := (float(si) + 0.5) / float(segs)
-					var sx := bar_x + float(si) * (seg_w + gap)
-					var sc := (accent if gun_drawn else Color(accent.r, accent.g, accent.b, 0.45)) if sfrac <= ratio else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.12)
-					_draw_px_rect(Vector2(sx, bar_y), Vector2(seg_w, 6.0), sc)
-		else:
-			_draw_px_text(_font_display, Vector2(base_x + 10.0, cur_y + 19.0), g_name, HORIZONTAL_ALIGNMENT_LEFT, 138, 9, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.72), false)
-			var s_tag := "DRAW" if not gun_drawn else ("RLD" if needs_reload else ("EMPTY" if is_dry else "%d" % ammo))
-			var s_col := MIN_AMBER if (not gun_drawn or needs_reload) else (MIN_RUST if is_dry else MIN_MUTED)
-			_draw_px_text(_font_mono, Vector2(base_x + card_w - 58.0, cur_y + 19.0), s_tag, HORIZONTAL_ALIGNMENT_RIGHT, 48, 9, s_col, false)
-			if idx == (active_idx + 1) % _player.perks.size():
-				_draw_px_text(_font_mono, Vector2(base_x + card_w + 8.0, cur_y + 20.0), GameSettings.get_action_bind_label("perk_next"), HORIZONTAL_ALIGNMENT_LEFT, 40, 11, MIN_MUTED)
-
-		cur_y += card_h + 6.0
-
-
-func _draw_minimal_pickup_anims(sz: Vector2, center: Vector2) -> void:
-	if _pickup_anims.is_empty():
-		return
-	var hold_end := 0.56
-	var total_dur := 1.04
-	var base_y := roundf(maxf(120.0, sz.y * 0.42) / 2.0) * 2.0
-	for anim in _pickup_anims:
-		var t: float = float(anim["t"])
-		var p_type: int = int(anim["type"])
-		var p_name: String = str(anim["name"])
-		var g_name := PlayerController.get_gun_name(p_type)
-		var accent := _muted_brutal_accent(anim["color"] as Color)
-		var slot: int = int(anim["slot"])
-
-		var start_size := Vector2(264.0, 52.0)
-		var end_size := Vector2(220.0, 42.0)
-		var start_pos := center + Vector2(-start_size.x * 0.5, -138.0)
-		var end_pos := Vector2(22.0, base_y + float(slot) * 36.0)
-		var pos := start_pos
-		var box_sz := start_size
-		var alpha := 1.0
-		if t < hold_end:
-			var pop_t := clampf(t / 0.12, 0.0, 1.0)
-			var ease_pop := 1.0 - pow(1.0 - pop_t, 3.0)
-			pos = center + Vector2(-box_sz.x * 0.5, -138.0 - (1.0 - ease_pop) * 10.0)
-			alpha = ease_pop
-		else:
-			var move_t := clampf((t - hold_end) / (total_dur - hold_end), 0.0, 1.0)
-			var ease_m := move_t * move_t * (3.0 - 2.0 * move_t)
-			pos = start_pos.lerp(end_pos, ease_m)
-			box_sz = start_size.lerp(end_size, ease_m)
-
-		_draw_px_box(Rect2(pos, box_sz), Color(MIN_BG.r, MIN_BG.g, MIN_BG.b, 0.90 * alpha), Color(MIN_BORDER.r, MIN_BORDER.g, MIN_BORDER.b, 0.72 * alpha), Color(accent.r, accent.g, accent.b, alpha), -1)
-		_draw_px_text(_font_display, Vector2(pos.x + 12.0, pos.y + 21.0), g_name, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 20.0, 11, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, alpha))
-		_draw_px_text(_font_mono, Vector2(pos.x + 12.0, pos.y + 38.0), "SHF:" + p_name, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 20.0, 9, Color(accent.r, accent.g, accent.b, alpha), false)
-
-
 func _get_armed_perks() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 
 	if _player.wrecking_timer > 0.0:
-		out.append({"type": PlayerController.PerkType.WRECKING_BALL, "ratio": _player.wrecking_timer / maxf(_player.wrecking_duration, 0.1), "text": "WRECKING BALL  -  HIT CRACKED WALLS OR ENEMIES"})
+		out.append({"type": PlayerController.PerkType.WRECKING_BALL, "ratio": _player.wrecking_timer / maxf(_player.wrecking_duration, 0.1), "text": "WRECKING BALL  -  HIT WALLS OR ROBOTS"})
+	if _player._ridden_rocket != null:
+		out.append({"type": PlayerController.PerkType.ENCORE, "sign": PerkSign.RIDE, "ratio": _player.get_ride_fuel(), "text": "ROCKET FUEL  -  FLY THROUGH THE RINGS"})
 	out.append_array(_player.moves.get_hud_items())
 	return out
+
+
+func _update_perk_signs(dt: float) -> void:
+	if _player == null:
+		return
+	for i in range(_sign_pops.size() - 1, -1, -1):
+		_sign_pops[i]["t"] = float(_sign_pops[i]["t"]) + dt
+		if float(_sign_pops[i]["t"]) > SIGN_TELL_SEC or not _player.holds_perk(_sign_pops[i]["held"]):
+			_sign_pops.remove_at(i)
+	if not _sign_out.is_empty():
+		_sign_out["t"] = float(_sign_out["t"]) + dt
+		if float(_sign_out["t"]) > 0.26:
+			_sign_out = {}
+	_sign_slide = minf(1.0, _sign_slide + dt * 7.0)
+	if _player.perks.is_empty():
+		_sign_slot = {}
+		return
+	var slot: Dictionary = _player.perks[clampi(_player.active_perk_index, 0, _player.perks.size() - 1)]
+	_sign_size = move_toward(_sign_size, 1.0 if int(slot.get("batch", 0)) > 0 else 0.0, dt * 6.0)
+	if not is_same(slot, _sign_slot):
+		if _sign_slot.is_empty():
+			_sign_size = 1.0 if int(slot.get("batch", 0)) > 0 else 0.0
+		_sign_slide = 1.0 if _sign_slot.is_empty() else 0.0
+		_sign_slot = slot
+	_sign_ready = move_toward(_sign_ready, 1.0 if _player.is_perk_in_reach(slot) else 0.0, dt * 12.0)
+
+
+func _get_sign_id(slot: Dictionary) -> int:
+	return PerkSign.RIDE if _player.is_rocket_ride_slot(slot) else int(slot["type"])
+
+
+func _get_sign_pop(slot: Dictionary) -> float:
+	for pop in _sign_pops:
+		if is_same(pop["held"], slot):
+			return float(pop["t"])
+	return -1.0
+
+
+func _draw_sign(id: int, mid: Vector2, side: float, pose: int, tint: Color = Color.WHITE) -> void:
+	var s := roundf(side / 2.0) * 2.0
+	var at := _px(mid - Vector2(s, s) * 0.5, 2.0)
+	draw_rect(Rect2(at + Vector2(4.0, 4.0), Vector2(s, s)), Color(0.02, 0.02, 0.02, 0.45 * tint.a), true)
+	draw_texture_rect_region(PerkSign.get_hud_sheet(id), Rect2(at, Vector2(s, s)), PerkSign.get_hud_frame(pose), Color(tint.r * 1.14, tint.g * 1.14, tint.b * 1.14, tint.a))
+
+
+func _draw_sign_bar(mid: Vector2, wide: float, ratio: float, lit: Color) -> void:
+	var at := _px(mid - Vector2(wide * 0.5, 0.0), 2.0)
+	draw_rect(Rect2(at - Vector2(2.0, 2.0), Vector2(wide + 4.0, 10.0)), Color(0.04, 0.04, 0.045, 0.86), true)
+	draw_rect(Rect2(at, Vector2(roundf(wide * clampf(ratio, 0.0, 1.0) / 2.0) * 2.0, 6.0)), lit, true)
+
+
+func _draw_keycap(mid: Vector2, action: String, before: String, lit: float) -> void:
+	var label := GameSettings.get_action_bind_label(action)
+	var wide := maxf(28.0, roundf(_font_display.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x / 2.0) * 2.0 + 18.0)
+	var lead := 0.0 if before == "" else roundf(_font_display.get_string_size(before, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x / 2.0) * 2.0 + 8.0
+	var at := _px(mid - Vector2((wide + lead) * 0.5, 0.0), 2.0)
+	if before != "":
+		_draw_px_text(_font_display, at + Vector2(0.0, 17.0), before, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, lerpf(0.55, 1.0, lit)))
+		at.x += lead
+	var down := 2.0 if Input.is_action_pressed(action) else 0.0
+	var face := Color(0.40, 0.39, 0.36).lerp(Color(0.90, 0.85, 0.71), lit)
+	draw_rect(Rect2(at.x, at.y - 2.0, wide, 28.0), Color(0.04, 0.04, 0.045, 0.92), true)
+	draw_rect(Rect2(at.x + 2.0, at.y + 20.0, wide - 4.0, 4.0), face.darkened(0.48), true)
+	draw_rect(Rect2(at.x + 2.0, at.y + down, wide - 4.0, 20.0), face, true)
+	draw_string(_font_display, Vector2(at.x, at.y + 16.0 + down), label, HORIZONTAL_ALIGNMENT_CENTER, wide, 16, Color(0.09, 0.08, 0.075))
+
+
+func _draw_perk_signs(sz: Vector2) -> void:
+	var foot := roundf(sz.y / 2.0) * 2.0 - 46.0
+	var mid := roundf(sz.x * 0.25) * 2.0
+	var busy := _get_armed_perks()
+	var big := roundf(lerpf(PerkSign.HUD_CELL, SIGN_SIDE, _sign_size) / 2.0) * 2.0
+	var small := PerkSign.HUD_CELL
+	var main := Vector2(mid, foot - big * 0.5)
+	var row := foot - small * 0.5
+
+	if not _sign_out.is_empty():
+		var f := float(_sign_out["t"]) / 0.26
+		_draw_sign(int(_sign_out["id"]), main + Vector2(0.0, 26.0 * f * f), big * (1.0 + 0.10 * (1.0 - f)), PerkSign.POSES[int(_sign_out["id"])], Color(1.35, 1.32, 1.22, 1.0 - f))
+
+	var active := clampi(_player.active_perk_index, 0, maxi(_player.perks.size() - 1, 0))
+	var held := -1
+	for i in busy.size():
+		if PerkMoves.LET_GO_SIGNS.has(int(busy[i]["type"])) and Input.is_action_pressed("activate_perk"):
+			held = i
+	if held >= 0 or _player.perks.is_empty():
+		if not busy.is_empty():
+			var item: Dictionary = busy[maxi(held, 0)]
+			_draw_sign(int(item.get("sign", item["type"])), main, big, int(_hud_clock * 6.0) % 3)
+			_draw_sign_bar(Vector2(mid, foot + 6.0), big - 4.0, float(item["ratio"]), MIN_AMBER)
+			if held >= 0:
+				_draw_keycap(Vector2(mid, foot + 18.0), "activate_perk", "LET GO", 1.0)
+		_draw_next_signs(active, 0, Vector2(mid + big * 0.5, foot))
+		return
+
+	var slot: Dictionary = _player.perks[active]
+	var sign_id := _get_sign_id(slot)
+	var own: Dictionary = {}
+	var plate := _get_gun_plate()
+	_draw_gun_plate(slot, Vector2(mid - big * 0.5 - 10.0 - plate.x, foot - plate.y), plate)
+	var left := mid - big * 0.5 - 26.0 - plate.x - small * 0.5
+	for item in busy:
+		var id := int(item.get("sign", item["type"]))
+		if id == sign_id:
+			own = item
+			continue
+		_draw_sign(id, Vector2(left, row), small, int(_hud_clock * 6.0) % 3)
+		_draw_sign_bar(Vector2(left, foot + 6.0), small - 4.0, float(item["ratio"]), MIN_AMBER)
+		left -= small + 10.0
+
+	_draw_next_signs(active, 1, Vector2(mid + big * 0.5, foot))
+
+	var pop := _get_sign_pop(slot)
+	var pose := PerkSign.POSES[sign_id]
+	var place := main
+	var side := big
+	var tint := Color.WHITE
+	if _sign_slide < 1.0:
+		var f := _sign_slide * _sign_slide * (3.0 - 2.0 * _sign_slide)
+		place = Vector2(mid + big * 0.5 + 12.0 + PerkSign.GUN_ICON.x * 0.5, foot - PerkSign.GUN_ICON.y - 4.0 - small * 0.5).lerp(main, f)
+		side = lerpf(small, big, f)
+	if pop >= 0.0:
+		var f := 1.0 - pow(1.0 - clampf(pop / 0.18, 0.0, 1.0), 3.0)
+		side = big * lerpf(1.7, 1.0, f)
+		place = Vector2(mid, foot - side * 0.5)
+		if pop < 1.3:
+			pose = [0, 1, 2, 2][int(pop * 7.0) % 4]
+		tint = Color.WHITE.lerp(Color(2.0, 1.95, 1.8), 1.0 - clampf(pop / 0.22, 0.0, 1.0))
+		if int(slot.get("batch", 0)) > 0:
+			_draw_sign_rush(sz, foot - big * 0.5, mid, big * 0.5 + 6.0, pop, sign_id)
+		if not _player.tutorial_slowmo_active and int(slot.get("batch", 0)) > 0:
+			_draw_sign_words(Vector2(mid, foot - big - 12.0), sign_id, slot, pop)
+	elif not own.is_empty():
+		pose = int(_hud_clock * 6.0) % 3
+	_draw_sign(sign_id, place, side, pose, tint)
+	_draw_uses(slot, place + Vector2(side, side) * 0.5, 16 if big > 60.0 else 9)
+
+	if not own.is_empty():
+		_draw_sign_bar(Vector2(mid, foot + 6.0), big - 4.0, float(own["ratio"]), MIN_AMBER)
+		_draw_keycap(Vector2(mid, foot + 18.0), "activate_perk", "HOLD" if PerkSign.HELD.has(sign_id) else "", 1.0)
+	elif sign_id == PerkSign.RIDE and not _player.is_rocket_fired():
+		_draw_keycap(Vector2(mid, foot + 10.0), "use_perk", "", 1.0)
+	elif _player.moves.placing:
+		_draw_keycap(Vector2(mid, foot + 10.0), "use_perk", "", 1.0)
+	else:
+		_draw_keycap(Vector2(mid, foot + 10.0), "activate_perk", "HOLD" if PerkSign.HELD.has(sign_id) else "", _sign_ready)
+
+
+func _get_gun_plate() -> Vector2:
+	return PerkSign.GUN_ICON * (1.0 if _sign_size > 0.5 else 2.0) + Vector2(8.0, 18.0)
+
+
+func _draw_gun_plate(slot: Dictionary, at: Vector2, plate: Vector2) -> void:
+	var gun := int(slot["type"])
+	var ammo := int(slot["ammo"])
+	var most := maxi(int(slot["max_ammo"]), 1)
+	var spare := int(slot.get("reloads_left", 0))
+	var needs_reload := ammo <= 0 and spare > 0 and not PlayerController.get_gun_reload_steps(gun).is_empty()
+	var dry := ammo <= 0 and not needs_reload
+	var wide := plate.x > PerkSign.GUN_ICON.x * 1.5
+	var pop := _get_sign_pop(slot)
+	var shine := clampf(1.0 - pop / 0.30, 0.0, 1.0) if pop >= 0.0 else 0.0
+	at = _px(at, 2.0)
+	draw_rect(Rect2(at + Vector2(4.0, 4.0), plate), Color(0.02, 0.02, 0.02, 0.40), true)
+	draw_rect(Rect2(at, plate), Color(0.055, 0.060, 0.064, 0.88).lerp(Color(0.90, 0.85, 0.71, 0.95), shine * 0.8), true)
+	draw_rect(Rect2(at, Vector2(plate.x, 2.0)), PerkSign.get_color(gun), true)
+	var icon := PerkSign.GUN_ICON * (2.0 if wide else 1.0)
+	var tone := Color(0.42, 0.40, 0.38) if dry else Color(0.74, 0.72, 0.68) if needs_reload else Color.WHITE
+	draw_texture_rect(PerkSign.get_gun_icon(gun), Rect2(at + Vector2(4.0, 5.0), icon), false, tone)
+
+	var word := "EMPTY" if dry else "RELOAD" if needs_reload else ""
+	var foot := at.y + plate.y - 10.0
+	var long := plate.x - 8.0
+	if word != "" and wide:
+		_draw_px_text(_font_display, Vector2(at.x + 4.0, foot + 7.0), word, HORIZONTAL_ALIGNMENT_CENTER, long, 11, MIN_RUST if dry else MIN_AMBER if fmod(_hud_clock, 0.5) < 0.32 else MIN_BONE)
+		return
+	if spare > 0:
+		var clips := mini(spare, 6)
+		long -= float(clips) * 6.0 + 2.0
+		for i in clips:
+			draw_rect(Rect2(at.x + plate.x - 4.0 - float(clips - i) * 6.0 + 2.0, foot, 4.0, 6.0), MIN_AMBER, true)
+	var parts := most if most <= 8 else 8
+	var step := floorf((long + 2.0) / float(parts))
+	for i in parts:
+		var full := float(ammo) / float(most) * float(parts) > float(i) + 0.01
+		draw_rect(Rect2(at.x + 4.0 + float(i) * step, foot, step - 2.0, 6.0), MIN_BONE if full else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.16), true)
+
+
+func _draw_next_signs(active: int, first: int, foot: Vector2) -> void:
+	var small := PerkSign.HUD_CELL
+	var icon := PerkSign.GUN_ICON
+	var edge := foot + Vector2(12.0 - 16.0 + (icon.x - small) * 0.5, -icon.y - 4.0 - small * 0.5)
+	for n in range(first, mini(_player.perks.size(), first + 4)):
+		var next: Dictionary = _player.perks[(active + n) % _player.perks.size()]
+		var at := edge + Vector2(16.0 + small * 0.5 + (float(n - first) + 1.0 - _sign_slide) * (icon.x + 8.0), 0.0)
+		var fresh := _get_sign_pop(next)
+		var under := _px(at + Vector2(-icon.x * 0.5, small * 0.5 + 4.0), 2.0)
+		draw_texture_rect(PerkSign.get_gun_icon(int(next["type"])), Rect2(under, icon), false, Color(0.84, 0.84, 0.84, 0.94) if int(next["ammo"]) > 0 or int(next.get("reloads_left", 0)) > 0 else Color(0.40, 0.38, 0.36, 0.9))
+		if n == 1 and first == 1 and int(next.get("batch", 0)) == 0:
+			_draw_px_text(_font_mono, Vector2(at.x - 30.0, at.y - small * 0.5 - 5.0), GameSettings.get_action_bind_label("perk_next"), HORIZONTAL_ALIGNMENT_CENTER, 60, 11, MIN_MUTED)
+		var side := small * (1.0 + (0.25 * (1.0 - fresh / 0.2) if fresh >= 0.0 and fresh < 0.2 else 0.0))
+		_draw_sign(_get_sign_id(next), at, side, PerkSign.POSES[_get_sign_id(next)], Color(0.82, 0.82, 0.82, 0.92))
+		_draw_uses(next, at + Vector2(small, small) * 0.5, 9)
+
+
+func _draw_uses(slot: Dictionary, corner: Vector2, font_size: int) -> void:
+	if int(slot["type"]) != PlayerController.PerkType.REPULSION_BLAST or bool(slot.get("rides_rocket", false)):
+		return
+	var words := "x%d" % int(slot.get("uses", PerkMoves.MINE_USES))
+	var box := Vector2(float(font_size) * 2.0 + 4.0, float(font_size) + 6.0)
+	var at := _px(corner - box + Vector2(6.0, 4.0), 2.0)
+	draw_rect(Rect2(at, box), Color(0.05, 0.05, 0.05, 0.96), true)
+	draw_string(_font_display, at + Vector2(0.0, float(font_size)), words, HORIZONTAL_ALIGNMENT_CENTER, box.x, font_size, MIN_BONE)
+
+
+func _draw_sign_rush(sz: Vector2, y: float, mid: float, half: float, t: float, sign_id: int) -> void:
+	if t > 0.24:
+		return
+	var f := clampf(t / 0.24, 0.0, 1.0)
+	var col := PerkSign.get_color(sign_id).lightened(0.15)
+	col.a = 0.85 * (1.0 - f * 0.5)
+	var far := lerpf(minf(sz.x * 0.5, 420.0), half, f * f)
+	for s: float in [-1.0, 1.0]:
+		var from := mid + s * half
+		var to := mid + s * far
+		draw_rect(Rect2(minf(from, to), roundf(y / 2.0) * 2.0 - 4.0, absf(to - from), 8.0), col, true)
+
+
+func _draw_sign_words(at: Vector2, sign_id: int, slot: Dictionary, t: float) -> void:
+	var fade := clampf(t / 0.08, 0.0, 1.0) * clampf((SIGN_TELL_SEC - t) / 0.3, 0.0, 1.0)
+	var title := "RIDE THE ROCKET" if sign_id == PerkSign.RIDE else PlayerController.get_perk_name(int(slot["type"]))
+	var hint := PerkSign.HINTS[sign_id]
+	var wide := maxf(_font_display.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x, _font_mono.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 28.0
+	var box := Rect2(_px(Vector2(at.x - wide * 0.5, at.y - 50.0), 2.0), Vector2(roundf(wide / 2.0) * 2.0, 50.0))
+	draw_rect(box, Color(0.05, 0.05, 0.055, 0.80 * fade), true)
+	var col := PerkSign.get_color(sign_id)
+	draw_rect(Rect2(box.position, Vector2(box.size.x, 4.0)), Color(col.r, col.g, col.b, fade), true)
+	_draw_px_text(_font_display, Vector2(box.position.x, box.position.y + 26.0), title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 24, Color(0.92, 0.88, 0.76, fade))
+	_draw_px_text(_font_mono, Vector2(box.position.x, box.position.y + 44.0), hint, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 16, Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, fade * 0.92))
 
 
 func _draw_perk_aids(center: Vector2) -> void:
@@ -1444,7 +1496,7 @@ func _draw_minimal_timer(sz: Vector2) -> void:
 func _draw_arena_tally(sz: Vector2) -> void:
 	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
 		var wa := n as WaveArena
-		if wa == null or not wa.is_running() or not wa.seals_arena or not wa.has_single_wave():
+		if wa == null or not wa.is_running() or not wa.seals_arena or not wa.has_single_wave() or wa.is_boss:
 			continue
 		var tally := wa.get_tally()
 		if tally.y <= 0:
@@ -1634,143 +1686,6 @@ func _draw_kinetic_callout(center: Vector2) -> void:
 	draw_string(_font, center + Vector2(-130, -56.0 - rise), txt, HORIZONTAL_ALIGNMENT_CENTER, 260, 15, col)
 
 
-func _draw_perk_inventory_left(sz: Vector2) -> void:
-	if _player.perks.is_empty():
-		return
-
-	var base_x := 20.0
-	var base_y := maxf(212.0, sz.y * 0.40)
-	var active_idx := clampi(_player.active_perk_index, 0, _player.perks.size() - 1)
-
-
-	var flying_slots: Dictionary = {}
-	for anim in _pickup_anims:
-		flying_slots[int(anim["slot"])] = true
-
-	var cur_y := base_y
-	for idx in range(_player.perks.size()):
-		var is_active := (idx == active_idx)
-		var slot: Dictionary = _player.perks[idx]
-		var p_type: int = int(slot["type"])
-		var ammo: int = int(slot["ammo"])
-		var max_ammo: int = int(slot["max_ammo"])
-		var reloads_left: int = int(slot.get("reloads_left", 0))
-		var max_reloads: int = int(slot.get("max_reloads", 0))
-		var gun_drawn: bool = bool(slot.get("gun_drawn", false))
-		var needs_reload := (ammo <= 0 and reloads_left > 0 and not PlayerController.get_gun_reload_steps(p_type).is_empty())
-		var is_dry := (ammo <= 0 and not needs_reload)
-
-		var card_h := 74.0 if is_active else 36.0
-		var card_w := 304.0 if is_active else 232.0
-		if flying_slots.has(idx):
-			cur_y += card_h + 8.0
-			continue
-
-		var p_name := _player.get_perk_label(p_type)
-		var g_name := PlayerController.get_gun_name(p_type)
-		var p_col := PlayerController.get_perk_color(p_type)
-
-		var rect := Rect2(base_x, cur_y, card_w, card_h)
-		var bg_col := Color(0.05, 0.06, 0.09, 0.86) if is_active else Color(0.05, 0.06, 0.08, 0.56)
-		draw_rect(rect, bg_col, true)
-		draw_rect(Rect2(base_x, cur_y, 4.5, card_h), p_col, true)
-
-		if is_active:
-			draw_rect(rect, p_col, false, 1.8)
-			var top_title := p_name + " / " + g_name
-			draw_string(_font, Vector2(base_x + 12.0, cur_y + 19.0), top_title, HORIZONTAL_ALIGNMENT_LEFT, 206, 13, p_col)
-			var ammo_txt := ""
-			var ammo_col := COL_TEXT
-			if not gun_drawn:
-				ammo_txt = "DRAW"
-				ammo_col = COL_OVERDRIVE
-			elif needs_reload:
-				ammo_txt = "RELOAD (%d)" % reloads_left
-				ammo_col = COL_OVERDRIVE
-			elif is_dry:
-				ammo_txt = "EMPTY"
-				ammo_col = Color(1.0, 0.34, 0.28)
-			elif max_reloads > 0:
-				ammo_txt = "%d/%d  [%dR]" % [ammo, max_ammo, reloads_left]
-			else:
-				ammo_txt = "%d/%d  1-SHOT" % [ammo, max_ammo]
-			draw_string(_font, Vector2(base_x + card_w - 94.0, cur_y + 19.0), ammo_txt, HORIZONTAL_ALIGNMENT_RIGHT, 84, 12, ammo_col)
-
-			var sub_txt := ""
-			if not gun_drawn:
-				sub_txt = "CLICK [LMB] TO DRAW " + g_name + "  |  [SHIFT] PERK"
-			elif needs_reload:
-				sub_txt = "CLICK [LMB] TO RELOAD  (" + PlayerController.get_gun_reload_hint(p_type) + ")"
-			elif is_dry:
-				sub_txt = "[Q] THROW EMPTY GUN  |  [SHIFT] USE PERK"
-			else:
-				sub_txt = PlayerController.get_gun_subtitle(p_type)
-			draw_string(_font, Vector2(base_x + 12.0, cur_y + 40.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, card_w - 20.0, 10, COL_OVERDRIVE if (not gun_drawn or needs_reload or is_dry) else COL_MUTED)
-
-			var bar_ratio := clampf(float(ammo) / maxf(float(max_ammo), 1.0), 0.0, 1.0)
-			draw_rect(Rect2(base_x + 12.0, cur_y + 55.0, card_w - 24.0, 6.0), Color(1, 1, 1, 0.14), true)
-			draw_rect(Rect2(base_x + 12.0, cur_y + 55.0, (card_w - 24.0) * bar_ratio, 6.0), p_col if gun_drawn else Color(p_col.r, p_col.g, p_col.b, 0.45), true)
-		else:
-			draw_rect(rect, Color(p_col.r, p_col.g, p_col.b, 0.35), false, 1.0)
-			var small_tag := "  [HOLSTER]" if not gun_drawn else ("  [RELOAD]" if needs_reload else ("  [EMPTY]" if is_dry else ("  [%d/%d|%dR]" % [ammo, max_ammo, reloads_left] if max_reloads > 0 else "  [1-SHOT]")))
-			var small_lbl := p_name + small_tag
-			draw_string(_font, Vector2(base_x + 12.0, cur_y + 23.0), small_lbl, HORIZONTAL_ALIGNMENT_LEFT, card_w - 18.0, 11, Color(p_col.r, p_col.g, p_col.b, 0.82))
-
-		cur_y += card_h + 8.0
-
-
-func _draw_perk_pickup_anims(sz: Vector2, center: Vector2) -> void:
-	if _pickup_anims.is_empty():
-		return
-
-	var hold_end := 0.68
-	var total_dur := 1.16
-	var base_y := maxf(212.0, sz.y * 0.42)
-
-	for anim in _pickup_anims:
-		var t: float = float(anim["t"])
-		var p_name: String = str(anim["name"])
-		var p_sub: String = str(anim["sub"])
-		var p_col: Color = anim["color"]
-		var slot: int = int(anim["slot"])
-
-		var start_size := Vector2(310.0, 76.0)
-		var end_size := Vector2(248.0, 56.0)
-		var start_pos := center + Vector2(-start_size.x * 0.5, -148.0)
-		var end_pos := Vector2(20.0, base_y + float(slot) * 44.0)
-
-		var pos := start_pos
-		var box_sz := start_size
-		var alpha := 1.0
-		var show_header := true
-
-		if t < hold_end:
-			var pop_t := clampf(t / 0.14, 0.0, 1.0)
-			var ease_pop := 1.0 - pow(1.0 - pop_t, 3.0)
-			box_sz = start_size * lerpf(0.84, 1.0, ease_pop)
-			pos = center + Vector2(-box_sz.x * 0.5, -148.0 - (1.0 - ease_pop) * 14.0)
-			alpha = ease_pop
-		else:
-			var move_t := clampf((t - hold_end) / (total_dur - hold_end), 0.0, 1.0)
-			var ease_m := move_t * move_t * (3.0 - 2.0 * move_t)
-			pos = start_pos.lerp(end_pos, ease_m)
-			box_sz = start_size.lerp(end_size, ease_m)
-			show_header = move_t < 0.35
-
-		var rect := Rect2(pos, box_sz)
-		draw_rect(rect, Color(0.04, 0.05, 0.08, 0.90 * alpha), true)
-		draw_rect(Rect2(pos.x, pos.y, 5.0, box_sz.y), Color(p_col.r, p_col.g, p_col.b, alpha), true)
-		draw_rect(rect, Color(p_col.r, p_col.g, p_col.b, alpha), false, 2.2)
-
-		if show_header:
-			draw_string(_font, Vector2(pos.x + 14.0, pos.y + 18.0), "PERK ACQUIRED", HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 24.0, 11, Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha * 0.85))
-			draw_string(_font, Vector2(pos.x + 14.0, pos.y + 42.0), p_name, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 24.0, 18, Color(p_col.r, p_col.g, p_col.b, alpha))
-			draw_string(_font, Vector2(pos.x + 14.0, pos.y + 62.0), p_sub, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 24.0, 12, Color(COL_MUTED.r, COL_MUTED.g, COL_MUTED.b, alpha))
-		else:
-			draw_string(_font, Vector2(pos.x + 14.0, pos.y + 24.0), p_name, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 24.0, 14, Color(p_col.r, p_col.g, p_col.b, alpha))
-			draw_string(_font, Vector2(pos.x + 14.0, pos.y + 44.0), p_sub, HORIZONTAL_ALIGNMENT_LEFT, box_sz.x - 24.0, 11, Color(COL_MUTED.r, COL_MUTED.g, COL_MUTED.b, alpha))
-
-
 func _draw_armed_bars(center: Vector2) -> void:
 	var y := center.y + 112.0
 	for item in _get_armed_perks():
@@ -1809,7 +1724,7 @@ func _draw_enemy_target_markers(sz: Vector2, center: Vector2) -> void:
 	var live_list: Array[KineticEnemy] = []
 	for n in get_tree().get_nodes_in_group(&"kinetic_enemies"):
 		var e := n as KineticEnemy
-		if e == null or not e.is_alive or not e.is_spawned:
+		if e == null or not e.is_alive or not e.is_spawned or not e.wants_marker():
 			continue
 		if cam_pos.distance_to(e.global_position) <= 165.0:
 			live_list.append(e)

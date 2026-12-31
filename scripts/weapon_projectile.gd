@@ -65,13 +65,13 @@ func setup(p_kind: ProjKind, start_pos: Vector3, start_vel: Vector3, p_owner: Pl
 
 	match kind:
 		ProjKind.ROCKET:
-			damage = 185.0
+			damage = 265.0
 			blast_radius = 11.5
-			life = 6.5
+			life = 3.2
 			assist_max_range = PlayerController.RIDE_REACH
 			add_to_group(&"grapple_anchors")
 		ProjKind.GRAV_ORB:
-			damage = 170.0
+			damage = 250.0
 			blast_radius = 12.5
 			life = 7.5
 			assist_cone_deg = 28.0
@@ -454,7 +454,7 @@ func _explode(pos: Vector3) -> void:
 			continue
 		var d := pos.distance_to(e.get_aim_target_pos())
 		if d <= blast_radius:
-			var falloff := lerpf(1.0, 0.45, clampf(d / blast_radius, 0.0, 1.0))
+			var falloff := lerpf(1.0, 0.60 if kind == ProjKind.ROCKET or kind == ProjKind.GRAV_ORB else 0.45, clampf(d / blast_radius, 0.0, 1.0))
 			var dir := (e.get_aim_target_pos() - pos).normalized()
 			var kb := 30.0 * falloff if kind == ProjKind.ROCKET else 12.0
 			var killed := e.take_damage(damage * falloff, pos, dir * kb * (2.3 if kind == ProjKind.ROCKET else 3.4) + Vector3(0.0, 7.0, 0.0))

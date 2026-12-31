@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/bunker_bone.gdshader" id="1"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1")
+shader_parameter/pale = Color(0.52, 0.50, 0.44, 1)
+shader_parameter/stain = Color(0.21, 0.19, 0.15, 1)
+shader_parameter/deep = Color(0.03, 0.028, 0.024, 1)
+shader_parameter/grain = 30.0
+shader_parameter/wear = 1.0
+shader_parameter/spread = 0.55

@@ -11,24 +11,22 @@ const DARK: Material = preload("res://materials/dark_concrete.tres")
 const HAZARD: Material = preload("res://materials/slide_hazard.tres")
 const CLOSE_SEC := 4.6
 const DELAY := 0.55
-const REACH := 3.6
 
 @export var opening: Vector2 = Vector2(9.0, 7.4)
 @export var thick: float = 1.5
-@export var button_at: Vector3 = Vector3(5.6, 1.45, -6.0)
+@export var button_at: Vector3 = Vector3(8.35, 1.7, -6.5)
+@export var sealed: bool = false
 
 var armed: bool = true
 
 var _leaves: Array[AnimatableBody3D] = []
-var _lamp: StandardMaterial3D
-var _knob: Node3D
+var _switch: BunkerSwitch
 var _t: float = -1.0
 var _player: PlayerController
 var _slammed: bool = false
 
 
 func _ready() -> void:
-	add_to_group(&"press_buttons")
 	for s: float in [-1.0, 1.0]:
 		var leaf := AnimatableBody3D.new()
 		leaf.sync_to_physics = false
@@ -53,8 +51,12 @@ func _ready() -> void:
 					_add(leaf, Vector3(0.2, 0.2, 0.12), Vector3((float(x) - 0.5) * (w - 0.8), (float(y) - 3.0) * opening.y * 0.145, z * (thick * 0.5 + 0.12)), STEEL)
 		for y in 3:
 			_add(leaf, Vector3(1.0, 0.42, 0.42), Vector3(-s * w * 0.5, (float(y) - 1.0) * opening.y * 0.30, 0.0), STEEL)
-	_pose(0.0)
+	_pose(1.0 if sealed else 0.0)
 	_build_button()
+	if sealed:
+		armed = false
+		_switch.hold_down()
+		set_physics_process(false)
 
 
 func _add(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:
@@ -69,33 +71,12 @@ func _add(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> MeshInst
 
 
 func _build_button() -> void:
-	var post := Node3D.new()
-	add_child(post)
-	post.position = Vector3(button_at.x, 0.0, button_at.z)
-	_add(post, Vector3(0.5, button_at.y - 0.2, 0.4), Vector3(0.0, (button_at.y - 0.2) * 0.5, 0.0), STEEL)
-	_add(post, Vector3(0.95, 0.16, 0.8), Vector3(0.0, button_at.y - 0.12, 0.0), HAZARD)
-	_add(post, Vector3(0.74, 0.22, 0.62), Vector3(0.0, button_at.y, 0.0), DARK)
-	_lamp = StandardMaterial3D.new()
-	_lamp.albedo_color = Color(0.86, 0.10, 0.07)
-	_lamp.emission_enabled = true
-	_lamp.emission = Color(0.95, 0.13, 0.08)
-	_knob = Node3D.new()
-	post.add_child(_knob)
-	var cap := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.20
-	cyl.bottom_radius = 0.22
-	cyl.height = 0.16
-	cap.mesh = cyl
-	cap.material_override = _lamp
-	cap.position = Vector3(0.0, button_at.y + 0.18, 0.0)
-	_knob.add_child(cap)
-	var glow := OmniLight3D.new()
-	glow.light_color = Color(1.0, 0.30, 0.18)
-	glow.light_energy = 0.9
-	glow.omni_range = 5.0
-	glow.position = Vector3(0.0, button_at.y + 0.7, 0.0)
-	_knob.add_child(glow)
+	_switch = BunkerSwitch.new()
+	_switch.locked = true
+	_switch.pushed.connect(press)
+	_switch.position = button_at
+	_switch.rotation.y = -PI * 0.5 * signf(button_at.x)
+	add_child(_switch)
 
 
 func _pose(k: float) -> void:
@@ -106,37 +87,15 @@ func _pose(k: float) -> void:
 
 
 func can_press() -> bool:
-	if not is_button_waiting():
-		return false
-	var at := to_local(_player.global_position)
-	return Vector2(at.x - button_at.x, at.z - button_at.z).length() < REACH
-
-
-func is_button_waiting() -> bool:
-	if not armed or _t >= 0.0 or _player == null or _player.is_dead:
-		return false
-	return to_local(_player.global_position).z < -thick - 0.6
-
-
-func get_button_pos() -> Vector3:
-	return to_global(button_at + Vector3(0.0, 0.22, 0.0))
+	return armed and _t < 0.0 and _player != null and not _player.is_dead
 
 
 func press() -> void:
 	if not can_press():
 		return
 	_t = 0.0
-	_lamp.emission_energy_multiplier = 0.15
-	_lamp.albedo_color = Color(0.30, 0.05, 0.04)
-	_knob.position.y = -0.09
-	KineticAudio.play_world_3d("mech_latch_01", to_global(button_at), 0.0, 0.8, 0.0, 12.0, 60.0, KineticAudio.BUS_WORLD)
+	_switch.hold_down()
 	pressed.emit()
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	var click := event as InputEventMouseButton
-	if event.is_action_pressed(&"interact") or click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
-		press()
 
 
 func get_closed() -> float:
@@ -148,7 +107,7 @@ func _physics_process(delta: float) -> void:
 		_player = get_tree().root.find_child("Player", true, false) as PlayerController
 		return
 	if _t < 0.0:
-		_lamp.emission_energy_multiplier = 1.4 + 0.9 * sin(Time.get_ticks_msec() * 0.0042)
+		_switch.locked = not can_press()
 		return
 	var before := _t
 	_t += delta

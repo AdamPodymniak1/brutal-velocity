@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/bunker_spray.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/tone = Color(0.46, 0.49, 0.42, 1)
+shader_parameter/speed = 5.0
+shader_parameter/thick = 0.56
+shader_parameter/disc = false

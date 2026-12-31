@@ -30,7 +30,13 @@ extends Area3D
 @export var replace_existing_perks: bool = false
 @export var draw_on_pickup: bool = false
 @export var rides_rocket: bool = false
+@export_range(0, 3) var mine_count: int = 0:
+	set(v):
+		mine_count = v
+		if is_inside_tree():
+			_rebuild_visuals()
 @export var only_if_missing: bool = false
+@export var opens_with_arena: String = ""
 @export var pickup_scale: float = 1.0:
 	set(v):
 		pickup_scale = maxf(0.4, v)
@@ -41,6 +47,7 @@ var _visual_root: Node3D
 var _gun_holder: Node3D
 var _ring_mesh: MeshInstance3D
 var _label_3d: Label3D
+var _board: MeshInstance3D
 var silent: bool = false:
 	set(v):
 		silent = v
@@ -54,6 +61,11 @@ var _spin_t: float = 0.0
 var _player_ref: Node3D
 var _granted_perk: Dictionary = {}
 var _stock_nodes: Array[Node3D] = []
+var _cross: Sprite3D
+var _band: MeshInstance3D
+var _band_mat: Material
+var _dead_mat: Material
+var _shut_arena: WaveArena
 
 
 func _ready() -> void:
@@ -109,9 +121,12 @@ func _rebuild_visuals() -> void:
 		remove_child(child)
 		child.queue_free()
 
-	var col := _get_perk_color(perk_type)
+	var sign_id := PerkSign.RIDE if rides_rocket else perk_type
+	var col := PerkSign.get_color(sign_id)
 	var gun_title := _get_gun_name(perk_type)
 	var perk_title := ("ROCKET LAUNCHER" if silent else "PULL TO ROCKET") if rides_rocket else _get_perk_name(perk_type)
+	if perk_type == PlayerController.PerkType.REPULSION_BLAST and mine_count > 0:
+		perk_title += " x%d" % mine_count
 
 	_visual_root = Node3D.new()
 	_visual_root.name = "VisualRoot"
@@ -119,6 +134,8 @@ func _rebuild_visuals() -> void:
 
 	var base_mat := _crate_material()
 	var band_mat := _paint_material(col)
+	_band_mat = band_mat
+	_dead_mat = _paint_material(Color(0.17, 0.16, 0.15))
 
 	var pedestal := MeshInstance3D.new()
 	pedestal.name = "CrateBox"
@@ -137,6 +154,7 @@ func _rebuild_visuals() -> void:
 	color_collar.material_override = band_mat
 	color_collar.position = Vector3(0.0, 0.17 * pickup_scale, 0.0)
 	_visual_root.add_child(color_collar)
+	_band = color_collar
 
 	_gun_holder = Node3D.new()
 	_gun_holder.position = Vector3(0.0, 1.28 * pickup_scale, 0.0)
@@ -157,7 +175,9 @@ func _rebuild_visuals() -> void:
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sp.visibility_range_end = 245.0
 		var max_dim := maxf(float(pick_tex.get_width()), float(pick_tex.get_height()))
-		sp.pixel_size = (1.65 * pickup_scale) / maxf(max_dim, 16.0)
+		sp.pixel_size = ((1.65 if draw_on_pickup else 0.95) * pickup_scale) / maxf(max_dim, 16.0)
+		if not draw_on_pickup:
+			sp.position.y = -0.52 * pickup_scale
 		_gun_holder.add_child(sp)
 	else:
 		var fallback := MeshInstance3D.new()
@@ -166,6 +186,23 @@ func _rebuild_visuals() -> void:
 		fallback.mesh = prism
 		fallback.material_override = band_mat
 		_gun_holder.add_child(fallback)
+
+	_board = PerkSign.make_board(sign_id, (0.70 if draw_on_pickup else 1.45) * pickup_scale, true)
+	_board.position = Vector3(0.0, (2.42 if draw_on_pickup else 1.95) * pickup_scale, 0.0)
+	_visual_root.add_child(_board)
+
+	_cross = Sprite3D.new()
+	_cross.texture = Sprite25DAtlas.load_tex("res://assets/sprites/pickups/empty_cross.png")
+	_cross.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_cross.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_cross.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	_cross.shaded = true
+	_cross.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cross.visibility_range_end = 245.0
+	_cross.pixel_size = 1.35 * pickup_scale / 76.0
+	_cross.position = Vector3(0.0, 1.06 * pickup_scale, 0.0)
+	_cross.visible = false
+	_visual_root.add_child(_cross)
 
 	_ring_mesh = MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -179,8 +216,8 @@ func _rebuild_visuals() -> void:
 	_visual_root.add_child(_ring_mesh)
 
 	_label_3d = Label3D.new()
-	_label_3d.text = gun_title + "\n[SHIFT] " + perk_title
-	_label_3d.position = Vector3(0.0, 2.72 * pickup_scale, 0.0)
+	_label_3d.text = gun_title if draw_on_pickup else perk_title
+	_label_3d.position = Vector3(0.0, (3.02 if draw_on_pickup else 2.98) * pickup_scale, 0.0)
 	_label_3d.font = WallSign.FONT
 	_label_3d.font_size = 40
 	_label_3d.pixel_size = 0.0078
@@ -190,8 +227,13 @@ func _rebuild_visuals() -> void:
 	_label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_visual_root.add_child(_label_3d)
 
+	_stock_nodes.clear()
 	if grab_width > 0.1:
-		_build_gate(col, band_mat, perk_title)
+		for n: Node3D in _visual_root.get_children():
+			n.visible = false
+		_build_gate(col, sign_id, perk_title)
+	else:
+		_stock_nodes.append_array([_gun_holder, _label_3d, _board])
 
 	_col_shape = CollisionShape3D.new()
 	if grab_width > 0.1:
@@ -211,10 +253,6 @@ func _rebuild_visuals() -> void:
 		_col_shape.position = Vector3(0.0, 1.35 * pickup_scale, 0.0)
 	add_child(_col_shape)
 
-	_stock_nodes.clear()
-	for n in _visual_root.get_children():
-		if n == _gun_holder or n == _label_3d:
-			_stock_nodes.append(n)
 	_show_stock(1.0)
 
 
@@ -244,10 +282,11 @@ static func _crate_material() -> StandardMaterial3D:
 	return m
 
 
-func _build_gate(col: Color, paint: Material, perk_title: String) -> void:
+func _build_gate(col: Color, sign_id: int, perk_title: String) -> void:
 	var steel := load("res://materials/rust_steel.tres") as Material
 	var gate_h := grab_height if grab_height > 0.1 else 9.0
 	var half := grab_width * 0.43
+	var panel := clampf(grab_width * 0.19, 1.1, 1.9)
 	for sx: float in [-half, half]:
 		for sz: float in [-0.32, 0.32]:
 			_add_part(Vector3(0.14, gate_h, 0.14), Vector3(sx, gate_h * 0.5, sz), steel)
@@ -255,15 +294,27 @@ func _build_gate(col: Color, paint: Material, perk_title: String) -> void:
 		for i in range(rungs):
 			_add_part(Vector3(0.09, 0.09, 0.70), Vector3(sx, (float(i) + 0.5) * gate_h / float(rungs), 0.0), steel)
 		for i in range(maxi(1, int(gate_h / 5.0))):
-			_add_part(Vector3(0.95, 1.5, 0.08), Vector3(sx, 2.4 + float(i) * 5.0, 0.40), paint)
+			_add_board(sign_id, panel, Vector3(sx - signf(sx) * 0.22, 2.4 + float(i) * 5.0, 0.44))
 	_add_part(Vector3(half * 2.0 + 0.5, 0.16, 0.16), Vector3(0.0, gate_h, -0.32), steel)
 	_add_part(Vector3(half * 2.0 + 0.5, 0.16, 0.16), Vector3(0.0, gate_h, 0.32), steel)
 	var board_w := clampf(half * 1.3, 3.2, 9.0)
-	var board_h := clampf(board_w * 0.20, 0.8, 1.5)
-	var plate := WallSign.make_plate(Vector2(board_w, board_h), col.darkened(0.35), WallSign.CREAM, global_position.z)
+	var board_h := clampf(board_w * 0.22, 0.9, 1.6)
+	var tone := Color(0.13, 0.12, 0.12) if sign_id == PerkSign.RIDE else col.darkened(0.30)
+	var ink := Color(0.09, 0.08, 0.07) if sign_id == 4 or sign_id == 7 else WallSign.CREAM
+	if sign_id == 4 or sign_id == 7:
+		tone = col.darkened(0.06)
+	var plate := WallSign.make_plate(Vector2(board_w, board_h), tone, ink, global_position.z)
 	plate.position = Vector3(0.0, gate_h + board_h * 0.5 + 0.08, 0.32)
 	_visual_root.add_child(plate)
-	_visual_root.add_child(WallSign.make_text(perk_title, Vector2(board_w - 0.6, board_h - 0.44), plate.position + Vector3(0.0, 0.0, 0.07), WallSign.CREAM))
+	_add_board(sign_id, board_h, plate.position + Vector3((board_h - board_w) * 0.5, 0.0, 0.10))
+	_visual_root.add_child(WallSign.make_text(perk_title, Vector2(board_w - board_h - 0.5, board_h - 0.44), plate.position + Vector3(board_h * 0.5, 0.0, 0.07), ink))
+
+
+func _add_board(sign_id: int, side: float, pos: Vector3) -> void:
+	var board := PerkSign.make_board(sign_id, side)
+	board.position = pos
+	_visual_root.add_child(board)
+	_stock_nodes.append(board)
 
 
 func _hang_gate() -> void:
@@ -275,11 +326,6 @@ func _hang_gate() -> void:
 	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0.0, -4.5, 0.0), 1)
 	if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
 		return
-	for n in _visual_root.get_children():
-		if n.name.begins_with("Crate"):
-			(n as Node3D).visible = false
-	if _ring_mesh != null:
-		_ring_mesh.visible = false
 	var cable := StandardMaterial3D.new()
 	cable.albedo_color = Color(0.13, 0.12, 0.12)
 	cable.roughness = 0.9
@@ -287,7 +333,6 @@ func _hang_gate() -> void:
 	var half := grab_width * 0.43
 	for sx: float in [-half, half]:
 		_add_part(Vector3(0.09, 46.0, 0.09), Vector3(sx, gate_h + 23.0, 0.0), cable)
-	_add_part(Vector3(0.05, gate_h - 1.6, 0.05), Vector3(0.0, gate_h * 0.5 + 0.8, 0.0), cable)
 
 
 func _add_part(size: Vector3, pos: Vector3, mat: Material) -> void:
@@ -306,12 +351,16 @@ func _process(delta: float) -> void:
 	_spin_t += delta
 	if _gun_holder != null:
 		_gun_holder.position.y = (1.28 + sin(_spin_t * 2.6) * 0.14) * pickup_scale
+	if _board != null and not draw_on_pickup:
+		_board.position.y = (1.95 + sin(_spin_t * 2.6) * 0.10) * pickup_scale
 	if _ring_mesh != null:
 		_ring_mesh.rotation.y = -_spin_t * 1.15
 
 	if Engine.is_editor_hint():
 		return
 
+	if opens_with_arena != "" and _is_shut():
+		return
 	if not _available and not _locked_out and respawn_time > 0.0 and not _is_granted_perk_held():
 		if _respawn_timer > 0.0:
 			_respawn_timer -= delta
@@ -331,8 +380,20 @@ func _process(delta: float) -> void:
 			_show_stock(1.0 - _respawn_timer / respawn_time)
 
 
+func _is_shut() -> bool:
+	if _shut_arena == null:
+		for n in get_tree().get_nodes_in_group(&"wave_arenas"):
+			if n is WaveArena and n.arena_id == opens_with_arena:
+				_shut_arena = n
+	var shut := is_instance_valid(_shut_arena) and not _shut_arena.is_completed()
+	if visible == shut:
+		visible = not shut
+		set_deferred(&"monitoring", not shut and _available)
+	return shut
+
+
 func _on_body_entered(body: Node3D) -> void:
-	if not _available or _locked_out:
+	if not _available or _locked_out or opens_with_arena != "" and _is_shut():
 		return
 	var player := body as PlayerController
 	if player == null or player.is_dead:
@@ -340,14 +401,17 @@ func _on_body_entered(body: Node3D) -> void:
 	if only_if_missing and player.perks.any(func(held: Dictionary) -> bool: return int(held["type"]) == perk_type):
 		return
 	_player_ref = player
+	var extra := {}
+	if rides_rocket:
+		extra["rides_rocket"] = true
+	if mine_count > 0:
+		extra["uses"] = mine_count
 	if draw_on_pickup:
 		_granted_perk = player.collect_arena_weapon(perk_type)
 	elif not follows_previous and (replace_existing_perks or grab_width > 0.1):
-		_granted_perk = player.collect_perk(perk_type, PlayerController.PickupPlace.SECTION_START)
+		_granted_perk = player.collect_perk(perk_type, PlayerController.PickupPlace.SECTION_START, extra)
 	else:
-		_granted_perk = player.collect_perk(perk_type, PlayerController.PickupPlace.SECTION_NEXT)
-	if rides_rocket:
-		_granted_perk["rides_rocket"] = true
+		_granted_perk = player.collect_perk(perk_type, PlayerController.PickupPlace.SECTION_NEXT, extra)
 	if respawn_time <= 0.0:
 		queue_free()
 		return
@@ -363,6 +427,10 @@ func _show_stock(progress: float) -> void:
 	_visual_root.visible = true
 	for n: Node3D in _stock_nodes:
 		n.visible = _available
+	_cross.visible = not _available and grab_width <= 0.1
+	_band.material_override = _band_mat if _available else _dead_mat
+	if _ring_mesh != null:
+		_ring_mesh.material_override = _band_mat if _available else _dead_mat
 	if _ring_mesh != null:
 		_ring_mesh.scale = Vector3.ONE * (1.0 if _available else lerpf(0.25, 1.0, clampf(progress, 0.0, 1.0)))
 
@@ -381,15 +449,15 @@ static func _get_gun_name(t: int) -> String:
 		2:
 			return "KINETIC SHOTGUN"
 		3:
-			return "GRAPPLE ROCKET"
+			return "RETURN SAW"
 		4:
-			return "TOW CABLE"
+			return "HARPOON"
 		5:
 			return "GRAV-ORB LAUNCHER"
 		6:
-			return "RICOCHET NEEDLER"
+			return "NAIL GUN"
 		7:
-			return "RETURN SAW"
+			return "ROCKET LAUNCHER"
 		8:
 			return "RAILGUN SNIPER"
 		_:
@@ -418,27 +486,3 @@ static func _get_perk_name(t: int) -> String:
 			return "CONCRETE CONJURE"
 		_:
 			return "PERK"
-
-
-static func _get_perk_color(t: int) -> Color:
-	match t:
-		0:
-			return Color(0.36, 0.52, 0.52)
-		1:
-			return Color(0.50, 0.44, 0.56)
-		2:
-			return Color(0.68, 0.38, 0.22)
-		3:
-			return Color(0.62, 0.24, 0.20)
-		4:
-			return Color(0.74, 0.58, 0.24)
-		5:
-			return Color(0.60, 0.37, 0.40)
-		6:
-			return Color(0.36, 0.52, 0.38)
-		7:
-			return Color(0.76, 0.73, 0.64)
-		8:
-			return Color(0.36, 0.48, 0.60)
-		_:
-			return Color(0.76, 0.78, 0.78)

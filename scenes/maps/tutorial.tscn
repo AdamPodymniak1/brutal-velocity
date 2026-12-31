@@ -10949,14 +10949,6 @@ _data = {
 }
 point_count = 5
 
-[sub_resource type="Curve3D" id="Curve3D_a3dso"]
-bake_interval = 0.45
-_data = {
-"points": PackedVector3Array(0, 0, 0, -1.4699999, 0.18899992, -6.2999997, 0, 0, 0, 3.36, 0.02100008, 13.86, -3.36, -0.02100008, -13.86, -7, 0.8999996, -30, 2.31, 0.8400004, 14.7, -2.31, -0.8400004, -14.7, -16, -0.10000038, -66, -0.63, 1.386, 13.44, 0.63, -1.386, -13.44, -18, -3.1000023, -100, -3.36, 1.4699999, 11.759999, 3.36, -1.4699999, -11.759999, -13, -6.700001, -130, -4.41, 1.0920001, 9.66, 4.41, -1.0920001, -9.66, -2, -10.100002, -156, -2.1, 0.37799984, 4.2, 0, 0, 0, 8, -11.900002, -176),
-"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0, 0)
-}
-point_count = 7
-
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ved30"]
 albedo_color = Color(0.3, 0.31, 0.3, 1)
 roughness = 0.8
@@ -19353,7 +19345,7 @@ trigger_size = Vector3(40, 8, 5)
 wave_delay = 1.4
 wave_weapon_types = PackedInt32Array(-1, 0, 0)
 wave_hint_titles = PackedStringArray("KICK")
-wave_hint_bodies = PackedStringArray("RUN AT THE ROBOT AND PRESS [{KICK}] TO SEND IT THROUGH THE DOOR.\nTHE CRASH DOES THE DAMAGE. MORE SPEED, MORE DAMAGE.")
+wave_hint_bodies = PackedStringArray("RUN AT THE ROBOT AND KICK IT WITH [{KICK}].")
 wave_hint_actions = PackedStringArray("melee_kick")
 use_pickup_pedestal = true
 pickup_pedestal_offset = Vector3(0, 0, -6.3999996)
@@ -41562,14 +41554,6 @@ metadata/lamp_part = true
 [node name="Lift_SideRail" type="Path3D" parent="BrutalistWorld/CustomLevel" unique_id=718327622]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, -30.3, -940)
 curve = SubResource("Curve3D_wu5qp")
-script = ExtResource("2_onb6j")
-rail_radius = 0.24
-grab_radius = 2.1
-rail_color = Color(0.62, 0.63, 0.62, 1)
-
-[node name="Shootout_SideRail" type="Path3D" parent="BrutalistWorld/CustomLevel" unique_id=1699473224]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, -30.3, -1140)
-curve = SubResource("Curve3D_a3dso")
 script = ExtResource("2_onb6j")
 rail_radius = 0.24
 grab_radius = 2.1

@@ -11,6 +11,7 @@ var _output: RichTextLabel
 var _cmd_input: LineEdit
 var _chip_flow: HFlowContainer
 var _chip_scroll: ScrollContainer
+var _chip_note: Label
 var _history: Array[String] = []
 var _history_idx: int = -1
 var _map_mode: String = "all"
@@ -29,7 +30,7 @@ const LEVEL_2_LOCATIONS: Array[Dictionary] = [
 	{"id": "l1_hall", "label": "Level 1: 1. The Day Room", "pos": Vector3(0.0, 0.05, 3830.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l1_wing", "label": "Level 1: 2. The Long Roof", "pos": Vector3(0.0, 0.05, 3790.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l1_ward", "label": "Level 1: 3. Hanging Ward (CP1)", "pos": Vector3(3.0, -18.95, 3622.0), "yaw": 0.0, "course": false, "cid": 0},
-	{"id": "l1_yard", "label": "Level 1: 4. Mine Practice (CP2)", "pos": Vector3(0.0, -39.95, 3406.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l1_yard", "label": "Level 1: 4. The Workshop, Mine Practice (CP2)", "pos": Vector3(0.0, -39.95, 3406.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l1_blast", "label": "Level 1: 5. Jump Mines (CP3)", "pos": Vector3(0.0, -33.75, 3370.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l1_rocket", "label": "Level 1: 6. Rocket Ride (CP5)", "pos": Vector3(0.0, -47.75, 3046.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l1_baths", "label": "Level 1: Arena 1: The Baths (CP6)", "pos": Vector3(0.0, -51.75, 2762.0), "yaw": 0.0, "course": false, "cid": 0},
@@ -85,6 +86,74 @@ const LEVEL_3_LOCATIONS: Array[Dictionary] = [
 	{"id": "l2_end", "label": "Level 2: The Lift Up (CP8)", "pos": Vector3(0.0, -441.95, -2073.6), "yaw": 0.0, "course": false, "cid": 0},
 ]
 
+const LEVEL_7_LOCATIONS: Array[Dictionary] = [
+	{"id": "l6_lift", "label": "Level 6: 1. The Vault", "pos": Vector3(0.0, 0.05, 2998.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_ward", "label": "Level 6: 2. The Ward (CP1)", "pos": Vector3(4.0, -1.55, 2836.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_shaft", "label": "Level 6: 3. The Shaft (CP2)", "pos": Vector3(4.0, -1.55, 2742.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_presses", "label": "Level 6: 4. The Presses (CP3)", "pos": Vector3(247.6, -43.55, 2330.9), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l6_quarters", "label": "Level 6: 5. The Quarters (CP4)", "pos": Vector3(-26.3, -116.75, 1929.1), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_water", "label": "Level 6: 6. The Waterworks (CP5)", "pos": Vector3(-26.3, -116.75, 1815.7), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_drains", "label": "Level 6: 7. The Drains (CP6)", "pos": Vector3(232.5, -191.75, 1177.6), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_pumps", "label": "Level 6: 8. The Pumps (CP7)", "pos": Vector3(433.3, -206.95, 612.3), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_pipe", "label": "Level 6: 9. The Crawl", "pos": Vector3(433.3, -206.95, 515.3), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_chapel", "label": "Level 6: 10. The Chapel (CP8)", "pos": Vector3(433.3, -208.35, 413.3), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_deep", "label": "Level 6: 11. The Deep Shaft (CP9)", "pos": Vector3(433.3, -208.35, 298.9), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_slope", "label": "Level 6: 12. The Presses Again (CP10)", "pos": Vector3(748.3, -203.45, -112.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_tower", "label": "Level 6: 13. The Tower (CP11)", "pos": Vector3(492.1, -224.45, -588.3), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l6_dark", "label": "Level 6: 14. The Last Shaft (CP12)", "pos": Vector3(803.4, -245.55, -922.3), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l6_engine", "label": "Level 6: 15. The Engine Room (CP13)", "pos": Vector3(645.7, -354.75, -1545.3), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l6_down", "label": "Level 6: 16. The Way Down (CP14)", "pos": Vector3(645.7, -354.75, -1653.5), "yaw": 0.0, "course": false, "cid": 0},
+]
+const LEVEL_9_LOCATIONS: Array[Dictionary] = [
+	{"id": "l8_lift", "label": "Level 8: 1. The Lift", "pos": Vector3(0.0, 0.05, 2998.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l8_hall", "label": "Level 8: 2. The Hall of Hands", "pos": Vector3(0.0, 0.05, 2960.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l8_run", "label": "Level 8: 3. The First Run (CP1)", "pos": Vector3(0.0, 0.05, 2883.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l8_lanes", "label": "Level 8: 4. The Falling Lanes", "pos": Vector3(6.8, -8.95, 2700.2), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_wall", "label": "Level 8: 5. The Broken Wall", "pos": Vector3(244.8, -8.95, 2700.2), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_pistons", "label": "Level 8: 6. The Pistons", "pos": Vector3(322.6, -8.95, 2693.4), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l8_ceiling", "label": "Level 8: 7. The Ceiling", "pos": Vector3(344.6, -4.95, 2568.2), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_crates", "label": "Level 8: 8. The Crate Line (CP2)", "pos": Vector3(458.6, -20.95, 2568.2), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_belts", "label": "Level 8: 9. The Belts", "pos": Vector3(497.6, -25.11, 2365.2), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_walls", "label": "Level 8: 10. The Wrecking Run", "pos": Vector3(669.0, -25.11, 2358.4), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l8_shafts", "label": "Level 8: 11. The Turning Shafts", "pos": Vector3(685.0, -33.11, 2251.4), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_presses", "label": "Level 8: 12. The Presses (CP3)", "pos": Vector3(912.0, -31.61, 2251.4), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_glide", "label": "Level 8: 13. The Two Dives", "pos": Vector3(951.0, -48.61, 2023.2), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_pools", "label": "Level 8: 14. The Live Pools", "pos": Vector3(1232.7, -112.61, 1991.2), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l8_gate", "label": "Level 8: 15. The Timed Gate", "pos": Vector3(1239.5, -112.61, 1811.4), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_clock", "label": "Level 8: 16. The Clock (CP4)", "pos": Vector3(1328.5, -112.61, 1811.4), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_rocket", "label": "Level 8: 17. The Rocket Shaft", "pos": Vector3(1358.3, -107.61, 1568.7), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_leap", "label": "Level 8: 18. The Leap (CP5)", "pos": Vector3(1653.3, -109.61, 1568.7), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_sprint", "label": "Level 8: 19. The Last Sprint", "pos": Vector3(1698.3, -123.61, 1207.5), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l8_end", "label": "Level 8: 20. The Last Gate", "pos": Vector3(1893.3, -137.61, 1207.5), "yaw": -90.0, "course": false, "cid": 0},
+]
+const LEVEL_8_LOCATIONS: Array[Dictionary] = [
+	{"id": "l7_lift", "label": "Level 7: 1. The Lift", "pos": Vector3(0.0, 0.05, 2998.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_vents", "label": "Level 7: 2. The Vents (CP1)", "pos": Vector3(0.0, 0.05, 2960.0), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_junction", "label": "Level 7: 3. The Junction (CP2)", "pos": Vector3(214.5, -12.95, 2757.6), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_power", "label": "Level 7: 4. The Power Pools (CP3)", "pos": Vector3(231.5, -17.95, 2675.1), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l7_channel", "label": "Level 7: 5. The Channels (CP4)", "pos": Vector3(571.5, -44.95, 2630.1), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_lock", "label": "Level 7: 6. The Flooding Tunnels (CP5)", "pos": Vector3(542.5, -74.95, 2329.4), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_cistern", "label": "Level 7: 7. The Cistern (CP6)", "pos": Vector3(473.0, -64.15, 2329.4), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_font", "label": "Level 7: 8. The Baptistery (CP7)", "pos": Vector3(32.6, -44.85, 2329.4), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_boards", "label": "Level 7: 9. The Boarded Shaft (CP8)", "pos": Vector3(-40.8, -26.25, 2298.1), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_windows", "label": "Level 7: 10. The Windows (CP9)", "pos": Vector3(-278.8, -40.25, 2278.1), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_dive", "label": "Level 7: 11. The Dive (CP10)", "pos": Vector3(-298.8, -94.25, 1944.1), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_belts", "label": "Level 7: 12. The Belts (CP11)", "pos": Vector3(-504.5, -151.25, 1906.1), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_presses", "label": "Level 7: 13. The Presses (CP12)", "pos": Vector3(-341.5, -154.25, 1763.1), "yaw": -90.0, "course": false, "cid": 0},
+	{"id": "l7_hall", "label": "Level 7: 14. Corridor 9 (CP13)", "pos": Vector3(-190.5, -160.25, 1745.1), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_bells", "label": "Level 7: 15. The Bell Tower (CP14)", "pos": Vector3(-190.5, -160.25, 1637.5), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_rocket", "label": "Level 7: 16. The Rocket Shaft (CP15)", "pos": Vector3(-190.5, -141.05, 1566.1), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_climb", "label": "Level 7: 17. The Rocket Climb (CP16)", "pos": Vector3(-211.5, -172.05, 1105.1), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_hoist", "label": "Level 7: 18. The Hoist (CP17)", "pos": Vector3(-655.2, -108.05, 1065.1), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_gate", "label": "Level 7: 19. The Timed Gate (CP18)", "pos": Vector3(-917.2, -101.15, 755.7), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_glide", "label": "Level 7: 20. The Long Drop (CP19)", "pos": Vector3(-1023.2, -105.15, 736.7), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_crypt", "label": "Level 7: 21. The Crypt (CP20)", "pos": Vector3(-1350.8, -178.15, 579.0), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_bones", "label": "Level 7: 22. The Catacombs (CP21)", "pos": Vector3(-1433.2, -185.35, 579.0), "yaw": 90.0, "course": false, "cid": 0},
+	{"id": "l7_hands", "label": "Level 7: 23. The Hands (CP22)", "pos": Vector3(-1642.2, -205.95, 562.4), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_empty", "label": "Level 7: 24. The Empty Hall (CP23)", "pos": Vector3(-1642.2, -214.85, -15.4), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_boss", "label": "Level 7: 25. The Knot (CP24)", "pos": Vector3(-1642.2, -217.85, -74.4), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l7_end", "label": "Level 7: 26. The Last Lift (CP25)", "pos": Vector3(-1642.2, -217.85, -154.6), "yaw": 0.0, "course": false, "cid": 0},
+]
 const LEVEL_6_LOCATIONS: Array[Dictionary] = [
 	{"id": "l5_lift", "label": "Level 5: 1. The Lift", "pos": Vector3(0.0, 0.05, 2698.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l5_hook", "label": "Level 5: 2. The Hook (CP1)", "pos": Vector3(0.0, 0.05, 2576.0), "yaw": 0.0, "course": false, "cid": 0},
@@ -135,11 +204,11 @@ const PERK_ENTRIES: Array[Dictionary] = [
 	{"id": "pull_grapple", "type": 0, "label": "Pull Grapple / Vortex SMG", "desc": "[SHIFT] Zip-Pull | [LMB] 36-rd Auto SMG (3 reloads, ↑↓↑)"},
 	{"id": "glide", "type": 1, "label": "Glide / Redline Revolver", "desc": "[SHIFT] Hold to Glide, Look Down for Speed, Look Up for Height  |  [LMB] Redline Revolver"},
 	{"id": "great_stomp", "type": 2, "label": "Great Stomp / Kinetic Shotgun", "desc": "[SHIFT] Launch Up, Dive in the Air, Let Go Low to Swoop | [LMB] 2-rd Pump Shotgun (3 reloads, ↓↑)"},
-	{"id": "jump_mine", "type": 3, "label": "Jump Mine / Grapple Rocket", "desc": "[SHIFT] Throw a Mine (3x), Fly Through It for Speed and Height, Works in Mid-Air | [LMB] Rocket, [RMB] to Hook and Ride It (185 AoE)"},
-	{"id": "wrecking_ball", "type": 4, "label": "Wrecking Ball / Tow Cable", "desc": "[SHIFT] Smash Cracked Walls, Each Adds Time | [LMB] Harpoon, Drag, Hurl (1 reload, ↓→↑)"},
-	{"id": "blink_orb", "type": 5, "label": "Blink Orb / Grav-Orb Launcher", "desc": "[SHIFT] Hold: Send an Orb, Let Go: Be Where It Is, Goes Through Grilles | [LMB] 1-Shot Gathering Vortex Orb (170 AoE)"},
-	{"id": "rewind", "type": 6, "label": "Rewind / Ricochet Needler", "desc": "[SHIFT] Hold: Rewind Yourself and Your Health, Let Go: Move Again | [LMB] 6-rd Homing Needler (2 reloads, ←→)"},
-	{"id": "encore", "type": 7, "label": "Encore / Return Saw", "desc": "[SHIFT] Press Twice on the Beat, Every Gun You Hold Gets Its Own Trick | [LMB] Blade That Flies Back (5 throws)"},
+	{"id": "jump_mine", "type": 3, "label": "Jump Mine / Return Saw", "desc": "[SHIFT] Throw a Mine (3x), Fly Through It for Speed and Height, Works in Mid-Air | [LMB] Blade That Flies Back (5 throws)"},
+	{"id": "wrecking_ball", "type": 4, "label": "Wrecking Ball / Harpoon", "desc": "[SHIFT] Ram Walls and Robots, Each Wall Adds Time | [LMB] Harpoon, Drag, Hurl (1 reload, ↓→↑)"},
+	{"id": "blink_orb", "type": 5, "label": "Blink Orb / Grav-Orb Launcher", "desc": "[SHIFT] Hold: Send an Orb, Let Go: Be Where It Is, Goes Through Grilles | [LMB] 1-Shot Gathering Vortex Orb (250 AoE)"},
+	{"id": "rewind", "type": 6, "label": "Rewind / Nail Gun", "desc": "[SHIFT] Hold: Rewind Yourself and Your Health, Let Go: Move Again | [LMB] 6 Homing Nails (2 reloads, ←→)"},
+	{"id": "encore", "type": 7, "label": "Encore / Rocket Launcher", "desc": "[SHIFT] Press Twice on the Beat, Every Gun You Hold Gets Its Own Trick | [LMB] 1 Rocket (265 AoE)"},
 	{"id": "concrete_conjure", "type": 8, "label": "Conjure / Railgun Sniper", "desc": "[SHIFT] Switch Ground and Wall, [LMB] Place It | [LMB] 200 DMG Piercing Rail (3 reloads, ↓←↑)"},
 ]
 
@@ -158,6 +227,9 @@ const ENEMY_ENTRIES: Array[Dictionary] = [
 	{"id": "mite", "type": 6, "label": "Sputnik (Chaser)", "color": Color(0.74, 0.72, 0.66)},
 	{"id": "orb", "type": 7, "label": "Drone", "color": Color(0.56, 0.60, 0.40)},
 	{"id": "skull", "type": 8, "label": "Loudspeaker", "color": Color(0.60, 0.58, 0.54)},
+	{"id": "icon", "type": 9, "label": "Icon (Moves When Unseen)", "color": Color(0.78, 0.60, 0.30)},
+	{"id": "censer", "type": 10, "label": "Censer (Burning Incense)", "color": Color(0.82, 0.48, 0.24)},
+	{"id": "seraph", "type": 11, "label": "Seraph (Low And High Beams)", "color": Color(0.80, 0.70, 0.48)},
 ]
 
 
@@ -180,24 +252,21 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	_panel = PanelContainer.new()
-	_panel.anchor_left = 0.06
-	_panel.anchor_right = 0.94
+	_panel.anchor_left = 0.04
+	_panel.anchor_right = 0.96
 	_panel.anchor_top = 0.03
-	_panel.anchor_bottom = 0.62
+	_panel.anchor_bottom = 0.80
 	_panel.offset_left = 0.0
 	_panel.offset_right = 0.0
 	_panel.offset_top = 0.0
 	_panel.offset_bottom = 0.0
 
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.06, 0.09, 0.93)
-	style.border_color = Color(0.20, 0.85, 1.0, 0.90)
+	style.bg_color = Color(0.09, 0.08, 0.07, 0.95)
+	style.border_color = Color(0.72, 0.68, 0.58, 0.80)
 	style.set_border_width_all(2)
 	style.set_content_margin_all(12)
-	style.corner_radius_top_left = 4
-	style.corner_radius_top_right = 4
-	style.corner_radius_bottom_left = 4
-	style.corner_radius_bottom_right = 4
+	style.anti_aliasing = false
 	_panel.add_theme_stylebox_override(&"panel", style)
 	add_child(_panel)
 
@@ -205,15 +274,17 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override(&"separation", 8)
 	_panel.add_child(vbox)
 
-	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override(&"separation", 8)
-	vbox.add_child(top_bar)
-
 	var title := Label.new()
 	title.text = "DEV CONSOLE  [` / ~ / ESC to close]"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override(&"font_color", Color(0.24, 0.88, 1.0))
-	top_bar.add_child(title)
+	title.clip_text = true
+	title.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
+	title.add_theme_color_override(&"font_color", RationCard.PAPER)
+	vbox.add_child(title)
+
+	var top_bar := HFlowContainer.new()
+	top_bar.add_theme_constant_override(&"h_separation", 8)
+	top_bar.add_theme_constant_override(&"v_separation", 6)
+	vbox.add_child(top_bar)
 
 	for btn_def in [
 		["TP List", "tp"],
@@ -231,6 +302,7 @@ func _build_ui() -> void:
 		var qb := Button.new()
 		qb.text = btn_def[0]
 		var cmd_str: String = btn_def[1]
+		RationCard.style_ticket(qb, 11)
 		qb.pressed.connect(_on_quick_command.bind(cmd_str))
 		top_bar.add_child(qb)
 
@@ -239,11 +311,21 @@ func _build_ui() -> void:
 	_output.scroll_following = true
 	_output.selection_enabled = true
 	_output.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_output.custom_minimum_size = Vector2(0.0, 140.0)
+	_output.size_flags_stretch_ratio = 1.0
+	_output.custom_minimum_size = Vector2(0.0, 90.0)
 	vbox.add_child(_output)
 
+	_chip_note = Label.new()
+	_chip_note.clip_text = true
+	_chip_note.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
+	_chip_note.add_theme_color_override(&"font_color", RationCard.PAPER)
+	_chip_note.add_theme_font_size_override(&"font_size", 12)
+	vbox.add_child(_chip_note)
+
 	_chip_scroll = ScrollContainer.new()
-	_chip_scroll.custom_minimum_size = Vector2(0.0, 118.0)
+	_chip_scroll.custom_minimum_size = Vector2(0.0, 90.0)
+	_chip_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chip_scroll.size_flags_stretch_ratio = 1.5
 	_chip_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(_chip_scroll)
 
@@ -272,6 +354,7 @@ func _build_ui() -> void:
 
 	var run_btn := Button.new()
 	run_btn.text = "RUN"
+	RationCard.style_ticket(run_btn, 14, RationCard.GREEN)
 	run_btn.pressed.connect(func() -> void: _on_command_submitted(_cmd_input.text))
 	input_row.add_child(run_btn)
 
@@ -374,12 +457,18 @@ func _get_available_locations() -> Array[Dictionary]:
 			places = LEVEL_3_LOCATIONS
 		elif director.get_level_id() == "level6":
 			places = LEVEL_6_LOCATIONS
+		elif director.get_level_id() == "level7":
+			places = LEVEL_7_LOCATIONS
+		elif director.get_level_id() == "level8":
+			places = LEVEL_8_LOCATIONS
+		elif director.get_level_id() == "level9":
+			places = LEVEL_9_LOCATIONS
 		elif director is LevelWipDirector:
 			places = WIP_LOCATIONS
 		for tloc in places:
-			if is_speedrun and tloc["id"] == "l5_hook":
+			if is_speedrun and tloc["id"] in ["l5_hook", "l8_hall"]:
 				continue
-			if is_speedrun and tloc["id"] in ["l1_hall", "l2_lift", "wip_start", "l5_lift"]:
+			if is_speedrun and tloc["id"] in ["l1_hall", "l2_lift", "wip_start", "l5_lift", "l6_lift", "l7_lift", "l8_lift"]:
 				var room := tloc.duplicate()
 				room["label"] = String(tloc["label"]).get_slice(":", 0) + ": 1. Speedrun Start"
 				room["pos"] = director._get_speedrun_spawn()
@@ -439,7 +528,7 @@ func _try_autocomplete() -> void:
 				return
 	elif raw.begins_with("clear_times "):
 		var q := raw.substr(12).strip_edges()
-		for opt: String in ["tutorial", "level1", "level2", "wip1", "wip2", "all"]:
+		for opt: String in ["tutorial", "level1", "level2", "wip1", "wip2", "level5", "level6", "level7", "level8", "all"]:
 			if q.is_empty() or opt.begins_with(q):
 				_cmd_input.text = "clear_times " + opt
 				_cmd_input.caret_column = _cmd_input.text.length()
@@ -457,7 +546,10 @@ func _try_autocomplete() -> void:
 
 func _refresh_chips(text: String) -> void:
 	for child in _chip_flow.get_children():
+		_chip_flow.remove_child(child)
 		child.queue_free()
+	_chip_scroll.scroll_vertical = 0
+	_chip_note.text = ""
 
 	var lower := text.strip_edges().to_lower()
 	if lower.begins_with("spawn"):
@@ -518,6 +610,7 @@ func _refresh_chips(text: String) -> void:
 		filter_tp = lower
 
 	var avail_locs := _get_available_locations()
+	_chip_note.text = "TELEPORT TO"
 	for i in range(avail_locs.size()):
 		var loc := avail_locs[i]
 		var lid: String = str(loc["id"])
@@ -532,13 +625,21 @@ func _refresh_chips(text: String) -> void:
 					col = Color(0.86, 0.42, 1.0)
 				else:
 					col = Color(1.0, 0.80, 0.30)
-			_add_chip("%d. %s" % [i + 1, lid], "tp " + lid, col)
+			_add_chip(_get_place_name(i, lbl), "tp " + lid, col)
+
+
+func _get_place_name(i: int, label: String) -> String:
+	var place := label.get_slice(": ", label.get_slice_count(": ") - 1).get_slice(" (CP", 0)
+	var dot := place.find(". ")
+	if dot > 0 and place.left(dot).is_valid_int():
+		place = place.substr(dot + 2)
+	return "%d. %s" % [i + 1, place]
 
 
 func _add_chip(caption: String, cmd: String, accent: Color) -> void:
 	var btn := Button.new()
 	btn.text = caption
-	btn.add_theme_color_override(&"font_color", accent)
+	RationCard.style_ticket(btn, 11, _get_ink(accent))
 	btn.pressed.connect(func() -> void:
 		_execute_command(cmd)
 		if cmd.begins_with("tp ") or cmd.begins_with("spawn "):
@@ -547,6 +648,17 @@ func _add_chip(caption: String, cmd: String, accent: Color) -> void:
 			_cmd_input.grab_focus()
 	)
 	_chip_flow.add_child(btn)
+
+
+func _get_ink(accent: Color) -> Color:
+	var best := RationCard.INK
+	var gap := 9.0
+	for ink: Color in [RationCard.RED, RationCard.GREEN, RationCard.BLUE, RationCard.OCHRE]:
+		var off := absf(wrapf(ink.h - accent.h, -0.5, 0.5))
+		if off < gap:
+			gap = off
+			best = ink
+	return best if accent.s > 0.15 else RationCard.INK
 
 
 func _on_command_submitted(raw_text: String) -> void:
@@ -585,7 +697,7 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
 			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
 			_log_line("  [color=#ffd152]ui <minimal|classic|toggle>[/color] — switch between brutalist minimal HUD and classic HUD")
-			_log_line("  [color=#ffd152]clear_times [tutorial|level1|level2|wip1|wip2|level5|all][/color] — clear saved best course times and ghost players")
+			_log_line("  [color=#ffd152]clear_times [tutorial|level1|level2|wip1|wip2|level5|level6|level7|level8|all][/color] — clear saved best course times and ghost players")
 			_log_line("  [color=#ffd152]clear_perks[/color] — clear held perks   |   [color=#ffd152]clear[/color] — clear console log")
 		"clear":
 			_output.clear()
@@ -629,11 +741,17 @@ func _handle_clear_times(arg: String) -> void:
 		arg = "level5"
 	elif arg == "level5":
 		arg = "level6"
+	elif arg == "level6":
+		arg = "level7"
+	elif arg == "level7":
+		arg = "level8"
+	elif arg == "level8":
+		arg = "level9"
 	if arg.is_empty():
 		_log_line("[color=#3cd8ff]Best Course Times & Ghosts:[/color]")
 		for map_id: String in GameSettings.STORY_LEVELS:
 			_log_line("  %s speedrun: [color=#ffd152]%s[/color]" % [String(GameSettings.get_map_info(map_id)["name"]).capitalize(), GameSettings.format_time(GameSettings.get_best_time(GameSettings.get_speedrun_record_id(map_id)))])
-		_log_line("  Use [color=#ffd152]clear_times tutorial|level1|level2|wip1|wip2|level5|all[/color] or click a button below.")
+		_log_line("  Use [color=#ffd152]clear_times tutorial|level1|level2|wip1|wip2|level5|level6|level7|level8|all[/color] or click a button below.")
 		_refresh_chips("clear_times")
 		return
 	if arg == "all":
@@ -768,12 +886,12 @@ func _handle_tp(arg: String) -> void:
 	var is_course: bool = bool(matched["course"])
 	var cid: int = int(matched.get("cid", 1))
 	var lid_hit: String = str(matched["id"])
-	if lid_hit.begins_with("tut_") or lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_"):
+	if lid_hit.begins_with("tut_") or lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_") or lid_hit.begins_with("l6_") or lid_hit.begins_with("l7_") or lid_hit.begins_with("l8_"):
 		for td in get_tree().get_nodes_in_group(&"tutorial_director"):
 			if td.has_method(&"cancel_intro_for_teleport"):
 				td.call(&"cancel_intro_for_teleport")
 	_player.teleport_to_location(pos, yaw, lbl.to_upper(), is_course, cid)
-	if lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_"):
+	if lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_") or lid_hit.begins_with("l6_") or lid_hit.begins_with("l7_") or lid_hit.begins_with("l8_"):
 		_player.tutorial_completed_lock = false
 		_player.course_active = true
 	if lid_hit == "tut_end":

@@ -3,6 +3,7 @@ class_name WaveArena
 extends Area3D
 
 
+const LEVER_SEC := 1.4
 const PERK_PICKUP_SCRIPT: Script = preload("res://scripts/perk_pickup.gd")
 const PEDESTAL_RESTOCK_SEC := 1.2
 const HUNT_COUNT := 4
@@ -38,6 +39,18 @@ const HUNT_STEP := 0.5
 @export var catch_up_delay: float = 1.0
 @export var catch_up_spots: PackedVector3Array = PackedVector3Array()
 @export var hunt_spots: PackedVector3Array = PackedVector3Array()
+@export var den_from: PackedVector3Array = PackedVector3Array()
+@export var den_to: PackedVector3Array = PackedVector3Array()
+@export var ways: PackedVector3Array = PackedVector3Array()
+@export var way_links: PackedInt32Array = PackedInt32Array()
+@export var door_at: PackedVector3Array = PackedVector3Array()
+@export var door_rooms: PackedInt32Array = PackedInt32Array()
+@export var door_kind: PackedInt32Array = PackedInt32Array()
+@export var door_axis: PackedInt32Array = PackedInt32Array()
+@export var door_node: PackedInt32Array = PackedInt32Array()
+@export var hunters: int = 2
+@export var is_boss: bool = false
+@export var advance_on: PackedStringArray = PackedStringArray()
 
 var _active: bool = false
 var _completed: bool = false
@@ -60,6 +73,8 @@ var _pedestal_cd: float = 0.0
 var _hunt_wait: float = 0.0
 var _hunt_last: int = -1
 var _lone: Dictionary = {}
+var _pack: PackHunt = null
+var _levers: Array[BunkerSwitch] = []
 
 
 func _ready() -> void:
@@ -69,6 +84,7 @@ func _ready() -> void:
 	if not Engine.is_editor_hint():
 		add_to_group(&"arena_triggers")
 		add_to_group(&"wave_arenas")
+		_map_ways()
 		if not body_entered.is_connected(_on_body_entered):
 			body_entered.connect(_on_body_entered)
 		_build_arsenal()
@@ -170,6 +186,38 @@ func _update_run(delta: float) -> void:
 			e.stow()
 
 
+func _map_ways() -> void:
+	if ways.is_empty():
+		return
+	var net := AStar3D.new()
+	for i in ways.size():
+		net.add_point(i, to_global(ways[i]))
+	for i in range(0, way_links.size() - 1, 2):
+		net.connect_points(way_links[i], way_links[i + 1])
+	AlteredMind.nets[arena_id] = net
+
+
+func get_pack() -> Array[KineticEnemy]:
+	var out: Array[KineticEnemy] = []
+	var wave := _wave_indices[_current_wave_pos] if _current_wave_pos >= 0 and _current_wave_pos < _wave_indices.size() else -1
+	for e in _foes:
+		if is_instance_valid(e) and e.is_alive and e.is_spawned and e.wave_index == wave:
+			out.append(e)
+	return out
+
+
+func get_wave_size() -> int:
+	var wave := _wave_indices[_current_wave_pos] if _current_wave_pos >= 0 and _current_wave_pos < _wave_indices.size() else -1
+	return _foes.filter(func(e: KineticEnemy) -> bool: return is_instance_valid(e) and e.wave_index == wave).size()
+
+
+func _update_pack(delta: float) -> void:
+	if _pack == null:
+		_pack = PackHunt.new()
+		_pack.setup(self, _player, AlteredMind.nets.get(arena_id) as AStar3D)
+	_pack.tick(delta)
+
+
 func _update_hunt(delta: float) -> void:
 	_hunt_wait -= delta
 	if _hunt_wait > 0.0 or _current_wave_pos < 0 or _current_wave_pos >= _wave_indices.size():
@@ -180,26 +228,39 @@ func _update_hunt(delta: float) -> void:
 		_lone.clear()
 		return
 	var eye := _player.global_position + Vector3(0.0, 1.5, 0.0)
+	var up := _foes.any(func(f: KineticEnemy) -> bool: return is_instance_valid(f) and f.is_alive and f.is_spawned and not f.is_asleep())
 	for e in _foes:
-		if not is_instance_valid(e) or not e.is_alive or not e.is_spawned or e.wave_index != _wave_indices[_current_wave_pos]:
+		if not is_instance_valid(e) or not e.is_alive or not e.is_spawned or e.holds_ground() or e.wave_index != _wave_indices[_current_wave_pos]:
 			continue
 		var spot := e.get_aim_target_pos()
 		var q := PhysicsRayQueryParameters3D.create(eye, spot, 1)
 		var near := eye.distance_to(spot) < 48.0 and get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 		var id := e.get_instance_id()
+		if e.is_asleep() and up:
+			_lone[id] = -HUNT_SEC
+			continue
 		_lone[id] = 0.0 if near else float(_lone.get(id, 0.0)) + HUNT_STEP
-		if float(_lone[id]) < (HUNT_SEC if left > 2 else HUNT_SEC * 0.5):
+		if float(_lone[id]) < (HUNT_SEC if left > 2 else HUNT_SEC * 0.5) * (2.4 if _pack != null and e.is_walker() else 1.0):
 			continue
 		var goal := _get_hunt_spot()
 		if goal < 0:
 			continue
-		_lone[id] = 0.0
+		_lone[id] = 0.0 if _pack == null else -HUNT_SEC * 2.5
 		var lift := e._home_pos.y
-		var to := to_global(hunt_spots[goal]) + Vector3(0.0, 1.0 if e._stands_on_ground() else 4.0, 0.0)
+		var to := to_global(hunt_spots[goal]) + Vector3(0.0, 1.0 if e._stands_on_ground() else _get_perch(e, to_global(hunt_spots[goal])), 0.0)
 		if e._move_speed <= 0.0 and absf(lift - to.y) < 2.0 and e._home_pos.distance_to(to) < 12.0:
 			continue
 		e.relocate(to, 0.2)
 		return
+
+
+func _get_perch(e: KineticEnemy, at: Vector3) -> float:
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 0.8, 0.0), at + Vector3(0.0, 5.0 + e._sprite_height_m, 0.0), 1)
+	q.collide_with_areas = false
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return 4.0
+	return clampf((hit["position"] as Vector3).y - at.y - e._sprite_height_m - 0.5, 0.4, 4.0)
 
 
 func _get_hunt_spot() -> int:
@@ -212,6 +273,8 @@ func _get_hunt_spot() -> int:
 		if gap < 15.0 or gap > 58.0 or i == _hunt_last:
 			continue
 		var s := absf(gap - 26.0) + absf(way.y) * 1.6 - way.normalized().dot(look) * 12.0
+		if _pack != null:
+			s = absf(_pack.get_walk(to_global(hunt_spots[i])) - 24.0) + absf(way.y) * 1.6
 		if s < score:
 			score = s
 			best = i
@@ -258,6 +321,8 @@ func reset_trigger() -> void:
 	_completed = false
 	_wave_indices.clear()
 	_foes.clear()
+	if _pack != null:
+		_pack.forget()
 	_caught_up = false
 	_catch_up_t = 0.0
 	_pedestal_type = -1
@@ -410,12 +475,14 @@ func _spawn_wave_at(pos_idx: int) -> void:
 	if pos_idx < 0 or pos_idx >= _wave_indices.size():
 		return
 	_current_wave_pos = pos_idx
+	if _pack != null:
+		_pack.forget()
 	var w_val := _wave_indices[pos_idx]
 	if not run_mode:
 		get_tree().call_group(&"kinetic_enemies", &"activate_arena_wave", arena_id, w_val)
 	_equip_wave_weapon(pos_idx)
 	var total_w := _wave_indices.size()
-	if seals_arena and _player != null and is_instance_valid(_player):
+	if seals_arena and not is_boss and _player != null and is_instance_valid(_player):
 		var label_txt := ("%s - WAVE %d/%d" % [arena_title, pos_idx + 1, total_w]) if total_w > 1 else (arena_title + (" - CLEAR IT ON THE RUN" if run_mode else " - ONE WAVE"))
 		_player.kinetic_event.emit(label_txt, 0.0, 0.85, global_position)
 	_try_fire_wave_hint(pos_idx)
@@ -456,6 +523,13 @@ func _on_body_entered(body: Node3D) -> void:
 	_spawn_wave_at(0)
 
 
+func _is_lever_on() -> bool:
+	if _levers.is_empty():
+		for channel in advance_on:
+			_levers.append(BunkerSwitch.find(get_tree(), channel)[0])
+	return _levers[mini(_current_wave_pos, _levers.size() - 1)].is_on()
+
+
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint() or not _active or _completed:
 		return
@@ -480,6 +554,8 @@ func _process(delta: float) -> void:
 					_equip_wave_weapon(_current_wave_pos)
 			else:
 				_rearm_timer = 0.0
+	if not den_from.is_empty() and _player != null and is_instance_valid(_player) and not _player.is_dead:
+		_update_pack(delta)
 	if not hunt_spots.is_empty() and _player != null and is_instance_valid(_player) and not _player.is_dead:
 		_update_hunt(delta)
 	_check_accum += delta
@@ -489,14 +565,17 @@ func _process(delta: float) -> void:
 	if _current_wave_pos < 0 or _current_wave_pos >= _wave_indices.size():
 		return
 	var cur_w := _wave_indices[_current_wave_pos]
-	if _count_alive_in_wave(cur_w) > 0:
+	if not advance_on.is_empty():
+		if not _is_lever_on():
+			return
+	elif _count_alive_in_wave(cur_w) > 0:
 		return
 	_pop_arena_mites()
 	if _current_wave_pos + 1 < _wave_indices.size():
 		_waiting_next_wave = true
-		_between_wave_timer = maxf(wave_delay, 0.35)
+		_between_wave_timer = maxf(wave_delay, 0.35) if advance_on.is_empty() else LEVER_SEC
 		KineticAudio.play_world_3d("enemy_charge", global_position + Vector3(0.0, 2.5, 0.0), -2.5, 0.72, 0.05, 32.0, 180.0, KineticAudio.BUS_WORLD)
-		if _player != null and is_instance_valid(_player):
+		if advance_on.is_empty() and _player != null and is_instance_valid(_player):
 			_player.kinetic_event.emit("WAVE %d CLEARED - NEXT WAVE INCOMING" % (_current_wave_pos + 1), 0.0, 0.65, _player.global_position)
 	else:
 		_completed = true

@@ -117,7 +117,7 @@ func _setup_tutorial_enhancements() -> void:
 func _begin_sequence() -> void:
 	if _player == null:
 		return
-	if _arrival == null or _player.quick_test_active or skip_intro_for_quick_test or GameSettings.is_story_speedrun(get_level_id()):
+	if not _has_opening() or _player.quick_test_active or skip_intro_for_quick_test or GameSettings.is_story_speedrun(get_level_id()):
 		super._begin_sequence()
 		return
 	for n in get_tree().get_nodes_in_group(&"speedrun_only"):
@@ -145,10 +145,22 @@ func _begin_sequence() -> void:
 	_player.velocity = Vector3.ZERO
 	_player.rotation.y = 0.0
 	_player._pitch = 0.0
-	_arrival.bring(_player, RIDE_HEIGHT, RIDE_SEC)
+	_start_opening()
 	if _worm != null:
 		_worm.driven = true
 		_worm.snap_to(_worm.head_s - 120.0)
+
+
+func _has_opening() -> bool:
+	return _arrival != null
+
+
+func _start_opening() -> void:
+	_arrival.bring(_player, RIDE_HEIGHT, RIDE_SEC)
+
+
+func _is_opening_over() -> bool:
+	return _arrival.is_down()
 
 
 func _begin_speedrun() -> void:
@@ -189,7 +201,7 @@ func _update_intro(real_dt: float) -> void:
 	if _intro_phase == 1 and t >= RIDE_SEC - 1.4:
 		_intro_phase = 2
 		_call_out(-9.0, 0.62)
-	if not _arrival.is_down():
+	if not _is_opening_over():
 		return
 	_landed = true
 	_intro_active = false

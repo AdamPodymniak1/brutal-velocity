@@ -46,6 +46,7 @@ func _ready() -> void:
 	if _shutter_node != null:
 		_shutter_node.position.y = shutter_open_y
 	if not Engine.is_editor_hint():
+		add_to_group(&"checkpoint_gates")
 		if is_start_gate:
 			add_to_group(&"start_gates")
 		if not body_entered.is_connected(_on_body_entered):

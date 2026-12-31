@@ -27,6 +27,9 @@ uniform float abyss_deep = 105.0;
 uniform float beacon : hint_range(0.0, 1.0) = 0.0;
 uniform float drift : hint_range(0.0, 1.0) = 0.0;
 uniform float stream = 0.0;
+uniform float pitch : hint_range(0.0, 1.0) = 0.0;
+uniform float pitch_top = 0.0;
+uniform float pitch_bottom = -16.0;
 
 float bayer4(vec2 p) {
 	ivec2 ip = ivec2(mod(p, 4.0));
@@ -94,6 +97,7 @@ void fragment() {
 			fog_mix = min(fog_mix, 1.0 - clamp(seen * top_fade, 0.0, 0.9));
 		}
 		col = mix(col, env_fog, fog_mix);
+		col *= mix(1.0, smoothstep(pitch_bottom, pitch_top, INV_VIEW_MATRIX[3].y + ray_dir_world.y * radial_dist), pitch);
 	}
 
 	col = (col - 0.5) * 1.03 + 0.5;

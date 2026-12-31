@@ -54,7 +54,7 @@ func _build_world_visual() -> void:
 	_add_box(Vector3(2.2, 0.08, 0.10), Vector3(0.0, 0.34, 0.42), steel)
 	_add_box(Vector3(2.2, 0.08, 0.10), Vector3(0.0, 0.34, -0.42), steel)
 	_thing = Sprite3D.new()
-	_thing.texture = load(ART + "rest.png")
+	_thing.texture = load(_get_art() + "rest.png")
 	_thing.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	_thing.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_thing.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
@@ -72,6 +72,10 @@ func _build_world_visual() -> void:
 	shape.position.y = trigger_size.y * 0.5
 	add_child(shape)
 	_animate_world(0.0)
+
+
+func _get_art() -> String:
+	return ART
 
 
 func _add_box(size: Vector3, pos: Vector3, mat: Material) -> void:
@@ -115,7 +119,7 @@ func _on_body_entered(body: Node3D) -> void:
 	_layer.layer = 6
 	add_child(_layer)
 	_held = Sprite2D.new()
-	_held.texture = load(ART + "held.png")
+	_held.texture = load(_get_art() + "held.png")
 	_held.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_layer.add_child(_held)
 	_sfx("gear_equip_01", 0.0, 0.95)

@@ -127,6 +127,9 @@ func _physics_process(delta: float) -> void:
 	if _rate > 0.0:
 		var next := minf(1.0, _k + _rate * delta)
 		if _is_player_under(next):
+			_rest_t += delta
+			if reopen_after_sec > 0.0 and _rest_t > 1.0:
+				_rate = -0.8
 			return
 		_k = next
 		_pose()

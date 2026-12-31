@@ -1,0 +1,86 @@
+shader_type spatial;
+render_mode cull_back, diffuse_lambert;
+
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 tint : source_color = vec3(0.6, 0.58, 0.52);
+uniform vec3 rust_tone : source_color = vec3(0.32, 0.17, 0.09);
+uniform float tex_scale = 0.14;
+uniform float gain = 1.6;
+uniform float colour : hint_range(0.0, 1.0) = 0.25;
+uniform float normal_strength = 1.0;
+uniform float leak : hint_range(0.0, 1.0) = 0.6;
+uniform float rust : hint_range(0.0, 1.0) = 0.2;
+uniform float seam = 0.0;
+uniform float rough = 0.9;
+uniform float metal : hint_range(0.0, 1.0) = 0.0;
+uniform bool moves_with_object = false;
+
+varying vec3 at;
+varying vec3 out_way;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void vertex() {
+	at = moves_with_object ? VERTEX + vec3(7.3, 3.1, 5.7) : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	out_way = moves_with_object ? NORMAL : normalize(MODEL_NORMAL_MATRIX * NORMAL);
+}
+
+void fragment() {
+	vec3 n = normalize(out_way);
+	vec3 a = abs(n);
+	vec3 side;
+	vec3 up;
+	vec2 p;
+	bool flat_part = a.y > 0.72;
+	if (flat_part) {
+		side = vec3(1.0, 0.0, 0.0);
+		up = vec3(0.0, 0.0, 1.0);
+		p = at.xz;
+	} else if (a.x > a.z) {
+		side = vec3(0.0, 0.0, 1.0);
+		up = vec3(0.0, -1.0, 0.0);
+		p = vec2(at.z, -at.y);
+	} else {
+		side = vec3(1.0, 0.0, 0.0);
+		up = vec3(0.0, -1.0, 0.0);
+		p = vec2(at.x, -at.y);
+	}
+	vec3 c = texture(tex_albedo, p * tex_scale).rgb;
+	float grey = dot(c, vec3(0.30, 0.59, 0.11));
+	c = mix(vec3(grey), c, colour) * tint * gain;
+	float big = noise(p * 0.13 + 3.7);
+	float mid = noise(p * 0.9);
+	c *= 0.62 + 0.55 * big + 0.16 * (mid - 0.5);
+	float run = flat_part ? noise(p * 0.45) : noise(vec2(p.x * 1.9, p.y * 0.10)) * (0.6 + 0.4 * noise(vec2(p.x * 7.0, p.y * 0.4)));
+	float wet = leak * smoothstep(0.50, 0.80, run);
+	c *= 1.0 - 0.58 * wet;
+	float bleed = flat_part ? noise(p * 0.7 + 9.0) * mid * 1.5 : noise(vec2(p.x * 1.1 + 17.0, p.y * 0.17)) * (0.55 + 0.6 * mid);
+	float ox = rust * smoothstep(0.50, 0.82, bleed);
+	c = mix(c, rust_tone * (0.5 + grey), ox);
+	float line = 0.0;
+	if (seam > 0.0) {
+		vec2 g = abs(fract(p / seam) - 0.5) * seam;
+		line = 1.0 - smoothstep(0.015, 0.05, seam * 0.5 - max(g.x, g.y));
+		c *= 1.0 - 0.5 * line;
+	}
+	vec3 t = texture(tex_normal, p * tex_scale).xyz * 2.0 - 1.0;
+	vec3 bent = normalize(n * max(t.z, 0.2) + side * t.x * normal_strength + up * t.y * normal_strength);
+	if (moves_with_object) {
+		bent = normalize(MODEL_NORMAL_MATRIX * bent);
+	}
+	NORMAL = normalize((VIEW_MATRIX * vec4(bent, 0.0)).xyz);
+	ALBEDO = c;
+	ROUGHNESS = clamp(rough - 0.42 * wet, 0.2, 1.0);
+	METALLIC = metal * (1.0 - ox);
+	SPECULAR = 0.35 + 0.25 * wet;
+}

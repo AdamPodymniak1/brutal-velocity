@@ -1,0 +1,20 @@
+[gd_resource type="ShaderMaterial" load_steps=4 format=3]
+
+[ext_resource type="Shader" path="res://shaders/bunker_wall.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/brick_moss_001_diff.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://assets/textures/megastructure/brick_moss_001_nor.jpg" id="3"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/tex_albedo = ExtResource("2")
+shader_parameter/tex_normal = ExtResource("3")
+shader_parameter/tint = Color(0.52, 0.56, 0.44, 1)
+shader_parameter/tex_scale = 0.16
+shader_parameter/gain = 6.2
+shader_parameter/colour = 0.45
+shader_parameter/leak = 0.8
+shader_parameter/rust = 0.2
+shader_parameter/seam = 0.0
+shader_parameter/rough = 0.8
+shader_parameter/metal = 0.0
+shader_parameter/normal_strength = 0.6

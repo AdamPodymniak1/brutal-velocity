@@ -12,6 +12,9 @@ const GLASS_TEX: Texture2D = preload("res://assets/textures/interior/dirty_glass
 const PAINTS: Array[Color] = [Color(0.40, 0.22, 0.15), Color(0.27, 0.36, 0.30), Color(0.30, 0.38, 0.44), Color(0.52, 0.47, 0.36)]
 const CHUNK_LIFE := 4.0
 const STUB_REACH := 1.05
+const SLAT_HP := 110.0
+const SLAT_FALL := 24.0
+const SLAT_LIFE := 6.0
 
 @export var wall_size: Vector3 = Vector3(12.0, 9.0, 1.2):
 	set(v):
@@ -25,9 +28,17 @@ const STUB_REACH := 1.05
 		if is_inside_tree():
 			_rebuild()
 @export var fragile: bool = false
+@export var loose: bool = false:
+	set(v):
+		loose = v
+		if is_inside_tree():
+			_rebuild()
 
 static var _hole_mat: StandardMaterial3D
 static var _crack_mat: StandardMaterial3D
+static var _dust_mat: StandardMaterial3D
+static var _dust_ramp: Gradient
+static var _dust_grow: Curve
 
 var _solid: bool = true
 var _health: float = 1.0
@@ -54,6 +65,9 @@ var _chunk_t: float = 0.0
 var _flash: OmniLight3D
 var _rebuild_t: float = 0.0
 var _armed: float = 0.0
+var _slats: Array[CollisionShape3D] = []
+var _slat_hp: PackedFloat32Array = PackedFloat32Array()
+var _bits: Array[Dictionary] = []
 var _player: PlayerController
 
 
@@ -83,6 +97,189 @@ func _rebuild() -> void:
 	bs.size = wall_size
 	_col.shape = bs
 	add_child(_col)
+	_nail_slats()
+
+
+func _get_rows() -> int:
+	return maxi(2, roundi(wall_size.y / 0.62))
+
+
+func _nail_slats() -> void:
+	for s in _slats:
+		if is_instance_valid(s):
+			s.queue_free()
+	_slats.clear()
+	_slat_hp.clear()
+	if not loose:
+		return
+	_col.disabled = true
+	var rows := _get_rows()
+	var high := wall_size.y / rows
+	for j in rows:
+		var one := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(wall_size.x, high, wall_size.z)
+		one.shape = box
+		one.position.y = -wall_size.y * 0.5 + (j + 0.5) * high
+		add_child(one)
+		_slats.append(one)
+		_slat_hp.append(SLAT_HP)
+	_build_look()
+
+
+func _get_slat_box(row: int) -> AABB:
+	var high := wall_size.y / _slat_hp.size()
+	return AABB(Vector3(-wall_size.x * 0.5, -wall_size.y * 0.5 + row * high, -wall_size.z * 0.5), Vector3(wall_size.x, high, wall_size.z))
+
+
+func _pick_row(y: float) -> int:
+	var best := -1
+	var near := INF
+	for j in _slat_hp.size():
+		if _slat_hp[j] <= 0.0:
+			continue
+		var gap := absf(_get_slat_box(j).get_center().y - y)
+		if gap < near - 0.01:
+			near = gap
+			best = j
+	return best
+
+
+func get_kick_point(eye: Vector3, fwd: Vector3) -> Vector3:
+	if not loose:
+		return get_nearest_point(eye + fwd * 2.0)
+	var from := to_local(eye)
+	var way := global_basis.inverse() * fwd
+	var along := way.z if _runs_along_x() else way.x
+	var gap := from.z if _runs_along_x() else from.x
+	var far := clampf(-gap / along, 0.0, 4.0) if absf(along) > 0.05 else 2.0
+	var at := from + way * far - Vector3(0.0, 0.55, 0.0)
+	return to_global(at.clamp(-wall_size * 0.5, wall_size * 0.5))
+
+
+func get_low_gap() -> float:
+	if not _solid:
+		return wall_size.y
+	if not loose:
+		return 0.0
+	for j in _slat_hp.size():
+		if _slat_hp[j] > 0.0:
+			return wall_size.y / _slat_hp.size() * j
+	return wall_size.y
+
+
+func _hit_slats(amount: float, at: Vector3, dir: Vector3) -> bool:
+	var local := to_local(at).clamp(-wall_size * 0.5, wall_size * 0.5)
+	var broke := false
+	var left := amount
+	var row := _pick_row(local.y)
+	while row >= 0 and left > 0.0:
+		var had := _slat_hp[row]
+		_slat_hp[row] = maxf(0.0, had - left)
+		left -= had
+		if _slat_hp[row] > 0.0:
+			_gone[row] = int(_gone.get(row, 0)) + 1
+			if not broke:
+				_marks.append(_to_look(local))
+			break
+		broke = true
+		_snap_slat(row, local, dir)
+		row = _pick_row(_get_slat_box(row).position.y - 0.3)
+	_jolt = 1.0
+	_jolt_dir = (global_basis.inverse() * dir).normalized()
+	_spawn_chips(local, _jolt_dir)
+	KineticAudio.play_any_3d("wood_break" if broke else "wood_hit", 4 if broke else 3, at, 5.0 if broke else 0.0, 0.9 if broke else 1.15)
+	if broke:
+		KineticAudio.play_any_3d("wood_fall", 2, at + Vector3.DOWN, -1.0, 1.1, 0.34)
+	if _pick_row(0.0) < 0:
+		_solid = false
+		_rebuild_t = rebuild_after_sec
+	_build_look()
+	return broke
+
+
+func _snap_slat(row: int, local: Vector3, dir: Vector3) -> void:
+	_slats[row].disabled = true
+	_marks = _marks.filter(func(m: Vector3) -> bool: return not _get_slat_box(row).grow(0.01).has_point(Vector3(0.0, m.y, 0.0)))
+	var along_x := _runs_along_x()
+	var wide := (wall_size.x if along_x else wall_size.z) - 0.5
+	var high := wall_size.y / _slat_hp.size()
+	var turn := Basis.IDENTITY if along_x else Basis(Vector3.UP, PI * 0.5)
+	var cut := clampf(_to_look(local).x, -wide * 0.3, wide * 0.3)
+	var floor_y := _find_floor(Vector3(0.0, _get_slat_box(row).get_center().y, 0.0) + (global_basis.inverse() * dir).normalized() * 1.6)
+	for s: float in [-1.0, 1.0]:
+		var a := minf(cut, s * wide * 0.5)
+		var b := maxf(cut, s * wide * 0.5)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(b - a - 0.04, high * 0.86, 0.12)
+		var mi := MeshInstance3D.new()
+		mi.mesh = bm
+		mi.material_override = _wood
+		mi.top_level = true
+		add_child(mi)
+		mi.global_transform = Transform3D(global_basis * turn, to_global(turn * Vector3((a + b) * 0.5, _get_slat_box(row).get_center().y, 0.0)))
+		_bits.append({
+			"node": mi,
+			"vel": dir * randf_range(4.0, 8.5) + Vector3(0.0, randf_range(0.5, 3.0), 0.0) + global_basis * turn * Vector3(s * 1.4, 0.0, 0.0),
+			"spin": Vector3(randf_range(-5.0, 5.0), randf_range(-3.0, 3.0), randf_range(-6.0, 6.0)),
+			"floor": floor_y + 0.08,
+			"t": 0.0,
+		})
+
+
+func _drop_bits(delta: float) -> void:
+	var i := _bits.size() - 1
+	while i >= 0:
+		var q := _bits[i]
+		var node := q["node"] as MeshInstance3D
+		q["t"] = float(q["t"]) + delta
+		var t: float = q["t"]
+		if t >= SLAT_LIFE:
+			node.queue_free()
+			_bits.remove_at(i)
+			i -= 1
+			continue
+		var vel: Vector3 = q["vel"]
+		var low: float = q["floor"]
+		if node.global_position.y > low or vel.y > 0.0:
+			vel.y -= SLAT_FALL * delta
+			node.global_position += vel * delta
+			node.global_basis = Basis.from_euler((q["spin"] as Vector3) * delta) * node.global_basis
+			if node.global_position.y <= low:
+				node.global_position.y = low
+				if vel.y < -4.0:
+					vel = Vector3(vel.x * 0.45, -vel.y * 0.22, vel.z * 0.45)
+				else:
+					vel = Vector3.ZERO
+			q["vel"] = vel
+		else:
+			var thin := node.global_basis.z.normalized()
+			var flat := Vector3.UP if thin.y >= 0.0 else Vector3.DOWN
+			if thin.dot(flat) < 0.999 and thin.cross(flat).length_squared() > 0.0001:
+				node.global_basis = Basis(thin.cross(flat).normalized(), thin.angle_to(flat) * clampf(delta * 14.0, 0.0, 1.0)) * node.global_basis
+		if t > SLAT_LIFE - 0.6:
+			node.scale = Vector3.ONE * maxf(0.01, (SLAT_LIFE - t) / 0.6)
+		i -= 1
+
+
+func _clear_bits() -> void:
+	for q in _bits:
+		if is_instance_valid(q["node"]):
+			(q["node"] as Node).queue_free()
+	_bits.clear()
+
+
+func rehearse() -> void:
+	var hit := Vector3(0.0, 0.0, 0.1)
+	_spawn_chunks(hit, Vector3.FORWARD, 20.0)
+	_spawn_dust(hit, Vector3.FORWARD)
+	_spawn_flash(hit)
+	_flash.light_energy = 0.01
+	_spawn_chips(hit, Vector3.FORWARD)
+	if loose:
+		_snap_slat(0, hit, Vector3.FORWARD)
+	_marks.append(Vector3(0.1, 0.1, 0.0))
+	_build_look()
 
 
 func _is_wooden() -> bool:
@@ -125,7 +322,7 @@ func _make_materials() -> void:
 	_glass.roughness = 0.28
 	_glass.emission_enabled = true
 	_glass.emission = Color(0.92, 0.80, 0.58)
-	_glass.emission_energy_multiplier = _get_glow()
+	_glass.emission_energy_multiplier = 0.0 if KineticEnemy.gloom else _get_glow()
 
 
 func _put(at: Vector3, size: Vector3, mat: Material) -> void:
@@ -253,12 +450,20 @@ func is_crossed(from: Vector3, to: Vector3) -> bool:
 	var box := AABB(-wall_size * 0.5, wall_size).grow(0.12)
 	var a := to_local(from)
 	var b := to_local(to)
+	if loose:
+		for j in _slat_hp.size():
+			var one := _get_slat_box(j).grow(0.05)
+			if _slat_hp[j] > 0.0 and (one.has_point(b) or one.intersects_segment(a, b) != null):
+				return true
+		return false
 	return box.has_point(b) or box.intersects_segment(a, b) != null
 
 
 func take_hit(amount: float, at: Vector3, dir: Vector3) -> bool:
 	if not _solid or amount <= 0.0:
 		return false
+	if loose:
+		return _hit_slats(amount, at, dir)
 	_health -= amount
 	if _health <= 0.0:
 		shatter(at - dir * 1.5, dir, clampf(14.0 + amount * 0.10, 16.0, 34.0))
@@ -278,6 +483,20 @@ func take_hit(amount: float, at: Vector3, dir: Vector3) -> bool:
 		else:
 			KineticAudio.play_any_3d("glass_break" if _get_wear() > 0.25 else "glass_hit", 6 if _get_wear() > 0.25 else 2, at, 0.0, 1.2)
 	return false
+
+
+func pound(at: Vector3, dir: Vector3) -> void:
+	if not _solid:
+		return
+	KineticAudio.play_any_3d("door_pound", 2, at, 4.0, 0.95)
+	if loose:
+		_hit_slats(SLAT_HP * 2.0, at, dir)
+		return
+	var local := to_local(at).clamp(-wall_size * 0.5, wall_size * 0.5)
+	_wear_at(_to_look(local))
+	_jolt = 1.6
+	_jolt_dir = (global_basis.inverse() * dir).normalized()
+	_spawn_chips(local, _jolt_dir)
 
 
 func _wear_at(p: Vector3) -> void:
@@ -333,6 +552,7 @@ func _spawn_chips(at: Vector3, dir: Vector3) -> void:
 	chips.scale_amount_min = 0.5
 	chips.scale_amount_max = 1.4
 	chips.position = at
+	chips.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(chips)
 	chips.emitting = true
 	chips.finished.connect(chips.queue_free)
@@ -395,7 +615,32 @@ func _build_window(w: float, h: float, step: float, bar: Material, thick: float)
 				_put(at, Vector3(cw * 0.95, rh * 0.95, 0.04), _glass)
 
 
+func _build_loose(w: float, h: float) -> void:
+	var rows := _slat_hp.size()
+	var rh := h / rows
+	for s: float in [-1.0, 1.0]:
+		_put(Vector3(s * (w * 0.5 - 0.13), 0.0, -0.14), Vector3(0.26, h, 0.20), _wood)
+	for j in rows:
+		var y := -h * 0.5 + (j + 0.5) * rh
+		if _slat_hp[j] <= 0.0:
+			for s: float in [-1.0, 1.0]:
+				var stub := 0.26 + 0.09 * float((j * 3 + int(s) + 1) % 3)
+				_put(Vector3(s * (w * 0.5 - stub * 0.5), y, 0.02), Vector3(stub, rh * 0.80, 0.12), _wood)
+			continue
+		var hits := int(_gone.get(j, 0))
+		var pivot := Vector3(-w * 0.45, y, 0.0)
+		_tilt = Transform3D(Basis(Vector3.BACK, 0.012 * float((j * 5) % 3 - 1) - 0.03 * float(mini(hits, 3))), pivot) * Transform3D(Basis.IDENTITY, -pivot)
+		_put(Vector3(0.0, y, 0.02 + 0.03 * float(j % 2)), Vector3(w - 0.04, rh * 0.92, 0.13), _wood)
+		for s: float in [-1.0, 1.0]:
+			_put(Vector3(s * (w * 0.5 - 0.13), y, 0.12), Vector3(0.09, 0.09, 0.05), STEEL)
+		_tilt = Transform3D.IDENTITY
+
+
 func _build_boards(w: float, h: float) -> void:
+	if loose:
+		if not _slat_hp.is_empty():
+			_build_loose(w, h)
+		return
 	var posts := maxi(2, roundi(w / 2.6) + 1)
 	for i in posts:
 		_put(Vector3(-w * 0.5 + 0.16 + i * (w - 0.32) / (posts - 1), 0.0, -0.14), Vector3(0.28, h, 0.22), _wood)
@@ -436,6 +681,10 @@ func is_solid() -> bool:
 
 
 func get_nearest_point(at: Vector3) -> Vector3:
+	if loose and _solid:
+		var local := to_local(at)
+		var box := _get_slat_box(maxi(_pick_row(local.y), 0))
+		return to_global(local.clamp(box.position, box.end))
 	return to_global(to_local(at).clamp(-wall_size * 0.5, wall_size * 0.5))
 
 
@@ -448,12 +697,19 @@ func is_swept(from: Vector3, to: Vector3) -> bool:
 
 func shatter(from: Vector3, dir: Vector3, spd: float = 24.0) -> Vector3:
 	_solid = false
-	_mesh.visible = false
+	_mesh.visible = loose
 	_col.disabled = true
 	_rebuild_t = rebuild_after_sec
 	var hit := to_local(from + dir * 1.5).clamp(-wall_size * 0.5, wall_size * 0.5)
 	var local_dir := (global_basis.inverse() * dir).normalized()
-	_spawn_chunks(hit, local_dir, spd)
+	if loose:
+		for j in _slat_hp.size():
+			if _slat_hp[j] > 0.0:
+				_slat_hp[j] = 0.0
+				_snap_slat(j, hit, dir)
+		_build_look()
+	else:
+		_spawn_chunks(hit, local_dir, spd)
 	_spawn_dust(hit, local_dir)
 	_spawn_flash(hit)
 	var at := to_global(hit)
@@ -462,7 +718,7 @@ func shatter(from: Vector3, dir: Vector3, spd: float = 24.0) -> Vector3:
 		KineticAudio.play_break_wood(at, big, _get_look() == Look.DOOR)
 	else:
 		KineticAudio.play_break_glass(at, big)
-	if not fragile:
+	if not fragile and not loose:
 		KineticAudio.play_break_stone(at)
 	return at
 
@@ -480,43 +736,19 @@ func _spawn_flash(hit: Vector3) -> void:
 
 
 func _spawn_dust(hit: Vector3, dir: Vector3) -> void:
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
-	grad.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.width = 32
-	tex.height = 32
-	tex.fill = GradientTexture2D.FILL_RADIAL
-	tex.fill_from = Vector2(0.5, 0.5)
-	tex.fill_to = Vector2(1.0, 0.5)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_texture = tex
-	mat.albedo_color = Color(0.74, 0.72, 0.67, 0.34)
-	mat.proximity_fade_enabled = true
-	mat.proximity_fade_distance = 1.2
-	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
-	mat.distance_fade_min_distance = 1.0
-	mat.distance_fade_max_distance = 5.0
+	var lit := KineticEnemy.gloom
+	if _dust_mat == null or (_dust_mat.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL) != lit:
+		_make_dust(lit)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(3.4, 3.4)
-	quad.material = mat
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
-	ramp.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
-	var grow := Curve.new()
-	grow.add_point(Vector2(0.0, 0.35))
-	grow.add_point(Vector2(1.0, 1.0))
+	quad.material = _dust_mat
 	var puff := CPUParticles3D.new()
 	puff.mesh = quad
 	puff.amount = 30
 	puff.lifetime = 2.1
 	puff.one_shot = true
 	puff.explosiveness = 0.96
+	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	puff.emission_box_extents = Vector3(wall_size.x * 0.36, wall_size.y * 0.36, wall_size.z * 0.4)
 	puff.direction = dir
@@ -528,12 +760,44 @@ func _spawn_dust(hit: Vector3, dir: Vector3) -> void:
 	puff.gravity = global_basis.inverse() * Vector3(0.0, -0.8, 0.0)
 	puff.scale_amount_min = 0.7
 	puff.scale_amount_max = 1.7
-	puff.scale_amount_curve = grow
-	puff.color_ramp = ramp
+	puff.scale_amount_curve = _dust_grow
+	puff.color_ramp = _dust_ramp
 	puff.position = hit * 0.25
 	add_child(puff)
 	puff.emitting = true
 	puff.finished.connect(puff.queue_free)
+
+
+static func _make_dust(lit: bool) -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
+	grad.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 32
+	tex.height = 32
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL if lit else BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = tex
+	mat.albedo_color = Color(0.74, 0.72, 0.67, 0.34)
+	mat.proximity_fade_enabled = true
+	mat.proximity_fade_distance = 1.2
+	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	mat.distance_fade_min_distance = 1.0
+	mat.distance_fade_max_distance = 5.0
+	_dust_mat = mat
+	_dust_ramp = Gradient.new()
+	_dust_ramp.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
+	_dust_ramp.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	_dust_grow = Curve.new()
+	_dust_grow.add_point(Vector2(0.0, 0.35))
+	_dust_grow.add_point(Vector2(1.0, 1.0))
 
 
 func reset_set_piece() -> void:
@@ -544,9 +808,13 @@ func reset_set_piece() -> void:
 	if not _gone.is_empty() or not _marks.is_empty():
 		_gone.clear()
 		_marks.clear()
-		_build_look()
+		if not loose:
+			_build_look()
 	_mesh.visible = true
-	_col.disabled = false
+	_col.disabled = loose
+	if loose:
+		_clear_bits()
+		_nail_slats()
 	_rebuild_t = 0.0
 	_drop_chunks()
 
@@ -660,6 +928,8 @@ func _process(delta: float) -> void:
 		return
 	if not _chunks.is_empty():
 		_advance_chunks(delta)
+	if not _bits.is_empty():
+		_drop_bits(delta)
 	if _jolt > 0.0:
 		_jolt = maxf(0.0, _jolt - 5.0 * delta)
 		_mesh.position = _jolt_dir * sin(_jolt * 19.0) * _jolt * 0.10
@@ -670,7 +940,7 @@ func _process(delta: float) -> void:
 		var want := 1.0 if _player.wrecking_timer > 0.0 or _player.is_towing() else 0.0
 		if not is_equal_approx(want, _armed):
 			_armed = move_toward(_armed, want, 6.0 * delta)
-			_glass.emission_energy_multiplier = _get_glow()
+			_glass.emission_energy_multiplier = 0.0 if KineticEnemy.gloom else _get_glow()
 	elif rebuild_after_sec > 0.0:
 		_rebuild_t -= delta
 		var clear := _player.global_position.distance_to(global_position) > maxf(wall_size.x, wall_size.y) * 0.5 + 5.0

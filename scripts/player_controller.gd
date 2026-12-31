@@ -49,6 +49,18 @@ const GUN_TAIL := 56.0
 const LEG_TAIL := 40.0
 const CAPE_TAIL := 30.0
 const KILL_HEAL := 22.0
+const REGEN_WAIT := 3.0
+const REGEN_WAIT_FIGHT := 1.6
+const REGEN_CALM := Vector2(28.0, 70.0)
+const REGEN_FIGHT := Vector2(0.0, 13.0)
+const REGEN_SPEEDS := Vector2(4.0, 25.0)
+const CROUCH_ENTER := 7.2
+const CROUCH_LEAVE := 9.0
+const CROUCH_PACE := 7.4
+const CROUCH_ACCEL := 38.0
+const WRECK_SPEED := 16.0
+const WRECK_ARENA_SPEED := 8.0
+const WRECK_ARENA_PACE := 5.5
 
 enum PickupPlace {
 	QUEUE,
@@ -68,6 +80,7 @@ enum MoveState {
 	RAIL_GRIND,
 	GRAPPLE_TETHER,
 	GRAPPLE_PULL,
+	CROUCH,
 }
 
 enum GrappleMode {
@@ -278,6 +291,7 @@ var cassette_open: bool = false
 var intro_locked: bool = false
 var intro_rail_audio_mix: float = 1.0
 var tutorial_slowmo_active: bool = false
+var taking_arena_gun: bool = false
 var tutorial_completed_lock: bool = false
 var cutscene_hold_player: bool = false
 var god_mode: bool = false
@@ -289,7 +303,7 @@ const RAIL_END_MARGIN := 1.6
 const WRECKING_WALL_SEC := 0.6
 const PULL_SPEED := 34.0
 const GRAPPLE_BOUNCE_REFILL := 0.32
-const RIDE_START := 26.0
+const RIDE_START := 34.0
 const FLOW_REEL := 1.7
 const TOW_COST := 0.35
 const TOW_PACE := 20.0
@@ -297,8 +311,10 @@ const RIDE_REACH := 5.0
 const RIDE_LAUNCH := 17.0
 const RIDE_SETTLE := 0.2
 const ROUND_WALL := 0.25
-const RIDE_TOP := 30.0
-const RIDE_SLOWEST := 24.0
+const RIDE_TOP := 42.0
+const RIDE_CRUISE := 35.0
+const RIDE_FADE := 2.4
+const RIDE_SLOWEST := 30.0
 const RIDE_CLEAN := 3.0
 const RIDE_SCRUB := 3.6
 const RESTART_HOLD_SEC := 0.75
@@ -308,9 +324,12 @@ const FLOW_BLEED := 2.6
 const FLOW_WINDOW := 0.065
 const FLOW_FLOOR := 18.0
 const FLOW_GAIN := Vector2(2.4, 1.1)
-const RIDE_TURN := 2.5
-const RIDE_LIFE := 36.0
+const RIDE_TURN := 3.5
+const RIDE_FUEL := 4.0
+const RIDE_LOW_FUEL := 1.3
 const ROCKET_AFTER_RIDE_SEC := 0.5
+const LOOSE_ROCKET_SPEED := 85.0
+const LOOSE_ROCKET_REACH := 90.0
 var fall_limit_y: float = -185.0
 var restart_hold: float = 0.0
 var world_lean: float = 0.0
@@ -368,12 +387,14 @@ var _tow_time_left: float = 0.0
 var _tow_line: MeshInstance3D = null
 var _saw_blade: WeaponProjectile = null
 var _ridden_rocket: WeaponProjectile = null
+var _fuel_warned: bool = false
 var _ride_speed: float = 0.0
 var flow_run: bool = false
 var _flow_t: float = 0.0
 var _flow_chain: int = 0
 var _ride_gap: Vector3 = Vector3.ZERO
 var _ride_time: float = 0.0
+var _ride_spent: bool = false
 var _ride_cooldown: float = 0.0
 var _cylinder_phase: float = 0.0
 var _weapon_25d_glow: Sprite2D
@@ -451,6 +472,7 @@ var _air_time: float = 0.0
 var _chain_reset_timer: float = 0.0
 
 var _is_sliding: bool = false
+var _is_crouching: bool = false
 var _slide_boost_cd: float = 0.0
 var _slide_dir: Vector3 = Vector3.FORWARD
 
@@ -472,6 +494,9 @@ var _vault_timer: float = 0.0
 var _vault_start: Vector3 = Vector3.ZERO
 var _vault_target: Vector3 = Vector3.ZERO
 var _vault_carry_vel: Vector3 = Vector3.ZERO
+var _vault_low: bool = false
+var _wedge_t: float = 0.0
+var _wedge_at: Vector3 = Vector3.ZERO
 
 var _active_rail: GrindRail = null
 var _rail_offset: float = 0.0
@@ -547,6 +572,7 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.35
 	up_direction = Vector3.UP
+	platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 	_current_eye_height = stand_eye_height
 	_current_col_height = stand_collider_height
 	active_respawn = global_transform
@@ -725,11 +751,11 @@ func _setup_weapon_rig() -> void:
 		PerkType.PULL_GRAPPLE: "res://assets/sprites/pickups/0_smg.png",
 		PerkType.GLIDE: "res://assets/sprites/pickups/1_revolver.png",
 		PerkType.GREAT_STOMP: "res://assets/sprites/pickups/2_shotgun.png",
-		PerkType.REPULSION_BLAST: "res://assets/sprites/pickups/3_rocket.png",
+		PerkType.REPULSION_BLAST: "res://assets/sprites/pickups/7_saw.png",
 		PerkType.WRECKING_BALL: "res://assets/sprites/pickups/4_towcable.png",
 		PerkType.BLINK_ORB: "res://assets/sprites/pickups/5_gravorb.png",
 		PerkType.SPATIAL_ECHO: "res://assets/sprites/pickups/6_needler.png",
-		PerkType.ENCORE: "res://assets/sprites/pickups/7_saw.png",
+		PerkType.ENCORE: "res://assets/sprites/pickups/3_rocket.png",
 		PerkType.CONCRETE_CONJURE: "res://assets/sprites/pickups/8_railgun.png",
 	}
 	_weapon_model_scales = {
@@ -854,6 +880,7 @@ func _setup_grapple_visuals() -> void:
 	cyl.radial_segments = 8
 	_grapple_beam.mesh = cyl
 	_grapple_beam.material_override = _grapple_mat
+	_grapple_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_grapple_root.add_child(_grapple_beam)
 
 	_grapple_anchor = MeshInstance3D.new()
@@ -861,6 +888,7 @@ func _setup_grapple_visuals() -> void:
 	box.size = Vector3(0.28, 0.28, 0.28)
 	_grapple_anchor.mesh = box
 	_grapple_anchor.material_override = _grapple_mat
+	_grapple_anchor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_grapple_root.add_child(_grapple_anchor)
 
 
@@ -895,6 +923,7 @@ func _spawn_shell_casing(col: Color) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = cm
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.top_level = true
 	parent_node.add_child(mi)
 	var start_p := _muzzle_pos() + camera.global_basis.x * 0.14 - camera.global_basis.z * -0.18
@@ -1366,8 +1395,8 @@ func _physics_process(delta: float) -> void:
 	var in_combat_now := _is_in_active_combat()
 	if _hp_regen_delay > 0.0:
 		_hp_regen_delay = maxf(0.0, _hp_regen_delay - delta)
-	elif player_hp < player_max_hp and not in_combat_now:
-		player_hp = minf(player_max_hp, player_hp + 24.0 * delta)
+	elif player_hp < player_max_hp and not is_dead:
+		player_hp = minf(player_max_hp, player_hp + _get_regen(in_combat_now) * delta)
 	if in_combat_now:
 		_combat_hud_timer = maxf(_combat_hud_timer, 3.0)
 	elif _combat_hud_timer > 0.0:
@@ -1629,6 +1658,7 @@ func _physics_process(delta: float) -> void:
 		die_from_fall()
 
 	_update_flow(move_dt)
+	_free_if_wedged(delta)
 	_update_collider_height(delta)
 	_update_state_enum()
 	_update_telemetry_and_visuals(delta)
@@ -1829,7 +1859,7 @@ func _update_arena_pace(delta: float) -> void:
 
 
 func get_run_speed() -> float:
-	return lerpf(base_run_speed, ARENA_RUN_SPEED, _arena_pace)
+	return lerpf(base_run_speed, ARENA_RUN_SPEED, _arena_pace) + (WRECK_ARENA_PACE * _arena_pace if wrecking_timer > 0.0 else 0.0)
 
 
 func _get_arena_hop_gain(speed: float) -> float:
@@ -1842,7 +1872,7 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 	var speed := hvel.length()
 
 	if not _is_sliding:
-		if slide_held and (speed >= slide_min_speed or _get_slope_downhill_factor(wish_dir) > 0.18):
+		if slide_held and (speed >= slide_min_speed or _get_slope_downhill_factor(wish_dir) > 0.18 or _is_crawl_ahead(wish_dir)):
 			_start_slide(wish_dir, false, 0.0)
 			return
 	else:
@@ -1902,6 +1932,9 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 func _start_slide(wish_dir: Vector3, from_landing: bool, impact_speed: float) -> void:
 	_is_sliding = true
 	_chain_reset_timer = 0.0
+	_is_crouching = not from_landing and _surf_vel(velocity).length() < CROUCH_ENTER and _get_slope_downhill_factor(wish_dir) <= 0.18
+	if _is_crouching:
+		return
 	var cur_surf := _surf_vel(velocity)
 	var pre_surf := _surf_vel(_pre_land_horiz_vel)
 	var hvel := pre_surf if (from_landing and pre_surf.length() > cur_surf.length()) else cur_surf
@@ -1962,23 +1995,37 @@ func _start_slide(wish_dir: Vector3, from_landing: bool, impact_speed: float) ->
 	_peak_fall_speed = 0.0
 
 
+func _is_crawl_ahead(wish_dir: Vector3) -> bool:
+	if wish_dir.length_squared() < 0.01:
+		return false
+	var way := wish_dir.normalized()
+	var space := get_world_3d().direct_space_state
+	var chest := global_position + Vector3(0.0, 1.5, 0.0)
+	var knee := global_position + Vector3(0.0, 0.5, 0.0)
+	var wall := PhysicsRayQueryParameters3D.create(chest, chest + way * 1.5, 1)
+	var hole := PhysicsRayQueryParameters3D.create(knee, knee + way * 2.2, 1)
+	return not space.intersect_ray(wall).is_empty() and space.intersect_ray(hole).is_empty()
+
+
 func _process_slide_physics(delta: float, wish_dir: Vector3, input_vec: Vector2) -> void:
 	var hvel := _surf_vel(velocity)
 	var speed := hvel.length()
 	if speed > 0.5:
 		_slide_dir = hvel.normalized()
+	elif wish_dir.length_squared() > 0.01:
+		_slide_dir = wish_dir.normalized()
 
 	var pressing_back := input_vec.y > 0.35
-	var slow_crouch_mode := speed < 6.4
+	_is_crouching = speed < (CROUCH_LEAVE if _is_crouching else CROUCH_ENTER) and _get_slope_downhill_factor(wish_dir if speed < 1.0 else _slide_dir) <= 0.12
+	if _is_crouching:
+		_set_surf_vel(hvel.move_toward(wish_dir * CROUCH_PACE, CROUCH_ACCEL * delta))
+		return
 
 	if wish_dir.length_squared() > 0.01:
 		var slide_align := _slide_dir.dot(wish_dir)
-		if not slow_crouch_mode and (slide_align < -0.25 or (pressing_back and slide_align < 0.0)):
+		if slide_align < -0.25 or (pressing_back and slide_align < 0.0):
 			var opp := clampf((-slide_align - 0.15) / 0.85, 0.40, 1.0)
 			speed = maxf(0.0, speed - (back_brake_ground + speed * 1.4) * opp * delta)
-		elif slow_crouch_mode:
-			_slide_dir = _slide_dir.slerp(wish_dir, clampf(10.5 * delta, 0.0, 1.0)).normalized()
-			speed = maxf(speed, 5.6)
 		else:
 			var perp := wish_dir - _slide_dir * slide_align
 			_slide_dir = (_slide_dir + perp * slide_steer_rate * delta).normalized()
@@ -2005,12 +2052,8 @@ func _process_slide_physics(delta: float, wish_dir: Vector3, input_vec: Vector2)
 			else:
 				speed = maxf(0.0, speed - slide_flat_friction * delta)
 	else:
-		if not (slow_crouch_mode and wish_dir.length_squared() > 0.01):
-			var flat_drag := slide_flat_friction * (1.75 if wish_dir.length_squared() < 0.01 else 1.0)
-			speed = maxf(0.0, speed - flat_drag * delta)
-
-	if _is_ceiling_blocked() and wish_dir.length_squared() > 0.01:
-		speed = maxf(speed, 5.6)
+		var flat_drag := slide_flat_friction * (1.75 if wish_dir.length_squared() < 0.01 else 1.0)
+		speed = maxf(0.0, speed - flat_drag * delta)
 
 	_set_surf_vel(_slide_dir * speed)
 
@@ -2642,8 +2685,8 @@ func _try_start_vault(wish_dir: Vector3) -> void:
 			var top_n := ray_mantle_down.get_collision_normal()
 			var lift := top_pt.y - global_position.y
 			if top_n.y > 0.72 and lift > 0.25 and lift < 2.15 and not _is_ledge_buried(top_pt) and _is_climb_open(top_pt):
-				_begin_vault_to(top_pt, look_fwd)
-				return
+				if _begin_vault_to(top_pt, look_fwd):
+					return
 
 	var space := get_world_3d().direct_space_state
 	var probe_dir := wish_dir if wish_dir.length_squared() > 0.01 else look_fwd
@@ -2670,11 +2713,46 @@ func _try_start_vault(wish_dir: Vector3) -> void:
 	var top_norm: Vector3 = top_hit["normal"]
 	var lift_h := top_p.y - global_position.y
 	if top_norm.y > 0.72 and lift_h > 0.25 and lift_h < 2.25 and not _is_ledge_buried(top_p) and _is_climb_open(top_p):
-		var q_head := PhysicsRayQueryParameters3D.create(top_p + Vector3(0.0, 0.25, 0.0), top_p + Vector3(0.0, 1.85, 0.0), 1)
-		q_head.collide_with_areas = false
-		q_head.collide_with_bodies = true
-		if space.intersect_ray(q_head).is_empty():
-			_begin_vault_to(top_p, probe_dir)
+		_begin_vault_to(top_p, probe_dir)
+
+
+func _get_low_seat(top_pt: Vector3, fwd_dir: Vector3) -> Vector3:
+	var cap := CapsuleShape3D.new()
+	cap.radius = (collider.shape as CapsuleShape3D).radius
+	cap.height = slide_collider_height
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = 1
+	q.exclude = [get_rid()]
+	var fwd := fwd_dir.normalized()
+	var side := fwd.cross(Vector3.UP)
+	for deep: float in [0.0, 0.3, 0.6]:
+		for off: float in [0.0, 0.2, -0.2, 0.4, -0.4, 0.65, -0.65, 0.9, -0.9]:
+			var seat := top_pt + side * off + fwd * deep + Vector3(0.0, 0.1, 0.0)
+			q.transform = Transform3D(Basis.IDENTITY, seat + Vector3(0.0, slide_collider_height * 0.5, 0.0))
+			if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+				return seat
+	return Vector3.INF
+
+
+func _tuck() -> void:
+	_is_sliding = true
+	_current_col_height = slide_collider_height
+	var cap := collider.shape as CapsuleShape3D
+	cap.height = _current_col_height
+	collider.position.y = _current_col_height * 0.5
+
+
+func _free_if_wedged(delta: float) -> void:
+	var still := global_position.distance_squared_to(_wedge_at) < 0.0001
+	_wedge_at = global_position
+	if not still or _is_sliding or _is_vaulting or is_dead or _active_rail != null or _get_input_vector().length_squared() < 0.01:
+		_wedge_t = 0.0
+		return
+	_wedge_t += delta
+	if _wedge_t > 0.12 and _is_ceiling_blocked():
+		_wedge_t = 0.0
+		_tuck()
 
 
 func _is_ledge_buried(top_pt: Vector3) -> bool:
@@ -2715,7 +2793,16 @@ func _is_line_open(from: Vector3, to: Vector3) -> bool:
 	return true
 
 
-func _begin_vault_to(top_pt: Vector3, fwd_dir: Vector3) -> void:
+func _begin_vault_to(top_pt: Vector3, fwd_dir: Vector3) -> bool:
+	var target := Vector3(top_pt.x, top_pt.y + 0.14, top_pt.z)
+	var head := PhysicsRayQueryParameters3D.create(top_pt + Vector3(0.0, 0.25, 0.0), top_pt + Vector3(0.0, 1.95, 0.0), 1)
+	head.collide_with_areas = false
+	var low := not get_world_3d().direct_space_state.intersect_ray(head).is_empty()
+	if low:
+		target = _get_low_seat(top_pt, fwd_dir)
+		if target == Vector3.INF:
+			return false
+	_vault_low = low
 	_is_vaulting = true
 	_is_sliding = false
 	_is_slamming = false
@@ -2725,11 +2812,14 @@ func _begin_vault_to(top_pt: Vector3, fwd_dir: Vector3) -> void:
 	_recharge_air_jump()
 	_vault_timer = 0.0
 	_vault_start = global_position
-	_vault_target = Vector3(top_pt.x, top_pt.y + 0.14, top_pt.z)
+	_vault_target = target
 	var hvel := Vector3(velocity.x, 0.0, velocity.z)
 	var carry_speed := maxf(hvel.length() * 0.94, 9.2)
 	_vault_carry_vel = fwd_dir.normalized() * carry_speed
+	if low:
+		_tuck()
 	_trigger_kinetic_feedback("LEDGE SAVE", 0.0, 0.34)
+	return true
 
 
 func _try_falling_rail_magnet() -> void:
@@ -2764,7 +2854,10 @@ func _process_vault(delta: float) -> void:
 
 	if t >= 1.0:
 		_is_vaulting = false
-		velocity = _vault_carry_vel + Vector3(0.0, 1.2, 0.0)
+		if _vault_low:
+			_tuck()
+		else:
+			velocity = _vault_carry_vel + Vector3(0.0, 1.2, 0.0)
 
 
 func set_intro_rail_speed(spd: float) -> void:
@@ -3017,7 +3110,7 @@ func _find_aim_assist_anchor(range_override: float = -1.0) -> Node3D:
 
 func _update_grapple_targeting_and_input() -> void:
 	var raw_anchor := _find_aim_assist_anchor()
-	var assist_anchor: Node3D = raw_anchor if grapple_unlocked and not is_holding_rocket_ride() else null
+	var assist_anchor: Node3D = raw_anchor if grapple_unlocked and not _is_hook_put_away() else null
 
 	if _locked_anchor != assist_anchor:
 		if _locked_anchor != null and is_instance_valid(_locked_anchor) and _locked_anchor.has_method(&"set_targeted"):
@@ -3080,7 +3173,7 @@ func _update_grapple_targeting_and_input() -> void:
 				if _weapon_fire_cd <= 0.0:
 					_try_fire_active_weapon()
 
-	if _mouse_capture_cooldown <= 0.0 and Input.is_action_just_pressed("grapple_tether") and not is_holding_rocket_ride():
+	if _mouse_capture_cooldown <= 0.0 and Input.is_action_just_pressed("grapple_tether") and not _is_hook_put_away():
 		if not grapple_unlocked:
 			kinetic_event.emit("NO GRAPPLE IN THIS LEVEL" if GameSettings.owns_upgrade(GameSettings.UPGRADE_GRAPPLE) else "GRAPPLE LOCKED", 0.0, 0.25, global_position)
 		elif grapple_stamina_depleted or grapple_stamina < 0.06:
@@ -3352,7 +3445,8 @@ func ride_slipstream(gain: float, floor_speed: float, soft_cap: float, chain: in
 	wall_stamina = minf(1.0, wall_stamina + 0.5)
 	wall_stamina_depleted = false
 	if is_instance_valid(_ridden_rocket):
-		_ridden_rocket.life = RIDE_LIFE
+		_ridden_rocket.life = RIDE_FUEL
+		_fuel_warned = false
 		_ride_speed = minf(_ride_speed + gain, RIDE_TOP)
 		_shake_trauma = minf(1.0, _shake_trauma + 0.08)
 		_trigger_kinetic_feedback("ROCKET REFUELLED x%d" % chain, gain, 0.6)
@@ -3766,7 +3860,7 @@ static func get_perk_name(perk_type: int) -> String:
 
 
 func get_perk_label(perk_type: int) -> String:
-	if perk_type == PerkType.REPULSION_BLAST and is_holding_rocket_ride():
+	if perk_type == PerkType.ENCORE and is_holding_rocket_ride():
 		return "PULL TO ROCKET"
 	if perk_type == PerkType.REPULSION_BLAST:
 		for held in perks:
@@ -3784,15 +3878,15 @@ static func get_perk_subtitle(perk_type: int) -> String:
 		PerkType.GREAT_STOMP:
 			return "[SHIFT] Launch, Dive, Swoop  |  [LMB] Kinetic Shotgun (2x4)"
 		PerkType.REPULSION_BLAST:
-			return "[SHIFT] Throw a Mine, Fly Through It (3x)  |  [LMB] Grapple Rocket (1x)"
+			return "[SHIFT] Throw a Mine, Fly Through It (3x)  |  [LMB] Return Saw (5x)"
 		PerkType.WRECKING_BALL:
-			return "[SHIFT] Smash Cracked Walls  |  [LMB] Tow Cable (2x2)"
+			return "[SHIFT] Smash Through Walls and Robots  |  [LMB] Harpoon (2x2)"
 		PerkType.BLINK_ORB:
 			return "[SHIFT] Hold: Send Orb, Let Go: Be There  |  [LMB] Grav-Orb (1x)"
 		PerkType.SPATIAL_ECHO:
-			return "[SHIFT] Hold to Rewind Yourself  |  [LMB] Needler (6x3)"
+			return "[SHIFT] Hold to Rewind Yourself  |  [LMB] Nail Gun (6x3)"
 		PerkType.ENCORE:
-			return "[SHIFT] Twice on the Beat: Guns Change  |  [LMB] Return Saw (5x)"
+			return "[SHIFT] Twice on the Beat: Guns Change  |  [LMB] Rocket (1x)"
 		PerkType.CONCRETE_CONJURE:
 			return "[SHIFT] Ground or Wall, [LMB] Places It  |  [LMB] Railgun (1x4)"
 		_:
@@ -3808,15 +3902,15 @@ static func get_gun_name(perk_type: int) -> String:
 		PerkType.GREAT_STOMP:
 			return "KINETIC SHOTGUN"
 		PerkType.REPULSION_BLAST:
-			return "GRAPPLE ROCKET"
+			return "RETURN SAW"
 		PerkType.WRECKING_BALL:
-			return "TOW CABLE"
+			return "HARPOON"
 		PerkType.BLINK_ORB:
 			return "GRAV-ORB LAUNCHER"
 		PerkType.SPATIAL_ECHO:
-			return "RICOCHET NEEDLER"
+			return "NAIL GUN"
 		PerkType.ENCORE:
-			return "RETURN SAW"
+			return "ROCKET LAUNCHER"
 		PerkType.CONCRETE_CONJURE:
 			return "RAILGUN SNIPER"
 		_:
@@ -3843,7 +3937,7 @@ static func get_gun_max_ammo(perk_type: int) -> int:
 			return 2
 		PerkType.SPATIAL_ECHO:
 			return 6
-		PerkType.ENCORE:
+		PerkType.REPULSION_BLAST:
 			return 5
 		_:
 			return 1
@@ -3924,15 +4018,15 @@ static func get_gun_subtitle(perk_type: int) -> String:
 		PerkType.GREAT_STOMP:
 			return "[LMB] 2-Shot Pump Buckshot + Kick  |  Reload: ↓↑"
 		PerkType.REPULSION_BLAST:
-			return "[LMB] Rocket  |  [RMB] Up Close to Ride It"
+			return "[LMB] Blade That Flies Back to You"
 		PerkType.WRECKING_BALL:
 			return "[LMB] Harpoon and Drag  |  [LMB] Again to Hurl  |  Reload: ↓→↑"
 		PerkType.BLINK_ORB:
-			return "[LMB] Vortex Orb That Gathers Enemies (170 AoE)"
+			return "[LMB] Vortex Orb That Gathers Enemies (250 AoE)"
 		PerkType.SPATIAL_ECHO:
-			return "Hold [LMB] 6-rd Homing Needler  |  Reload: ←→"
+			return "Hold [LMB] 6 Homing Nails  |  Reload: ←→"
 		PerkType.ENCORE:
-			return "[LMB] Blade That Flies Back to You"
+			return "[LMB] Rocket With a Big Blast"
 		PerkType.CONCRETE_CONJURE:
 			return "[LMB] 200 DMG Piercing Railgun  |  Reload: ↓←↑"
 		_:
@@ -3940,33 +4034,13 @@ static func get_gun_subtitle(perk_type: int) -> String:
 
 
 static func get_perk_color(perk_type: int) -> Color:
-	match perk_type:
-		PerkType.PULL_GRAPPLE:
-			return Color(0.36, 0.52, 0.52)
-		PerkType.GLIDE:
-			return Color(0.50, 0.44, 0.56)
-		PerkType.GREAT_STOMP:
-			return Color(0.68, 0.38, 0.22)
-		PerkType.REPULSION_BLAST:
-			return Color(0.62, 0.24, 0.20)
-		PerkType.WRECKING_BALL:
-			return Color(0.74, 0.58, 0.24)
-		PerkType.BLINK_ORB:
-			return Color(0.60, 0.37, 0.40)
-		PerkType.SPATIAL_ECHO:
-			return Color(0.36, 0.52, 0.38)
-		PerkType.ENCORE:
-			return Color(0.76, 0.73, 0.64)
-		PerkType.CONCRETE_CONJURE:
-			return Color(0.36, 0.48, 0.60)
-		_:
-			return Color(0.76, 0.78, 0.78)
+	return PerkSign.get_color(perk_type)
 
 
-func collect_perk(perk_type: int, place: int = PickupPlace.QUEUE) -> Dictionary:
+func collect_perk(perk_type: int, place: int = PickupPlace.QUEUE, extra: Dictionary = {}) -> Dictionary:
 	var clamped_t := clampi(perk_type, 0, 8)
-	if place != PickupPlace.QUEUE and clamped_t == PerkType.REPULSION_BLAST:
-		_drop_spare_rockets()
+	if place != PickupPlace.QUEUE and (clamped_t == PerkType.REPULSION_BLAST or clamped_t == PerkType.ENCORE):
+		_drop_spares(clamped_t)
 	var max_a := get_gun_max_ammo(clamped_t)
 	var max_r := get_gun_max_reloads(clamped_t)
 	if place == PickupPlace.SECTION_START:
@@ -3981,6 +4055,7 @@ func collect_perk(perk_type: int, place: int = PickupPlace.QUEUE) -> Dictionary:
 		"gun_drawn": false,
 		"batch": 0 if place == PickupPlace.QUEUE else _pad_batch,
 	}
+	slot.merge(extra, true)
 	if _boost_pending > 0.0:
 		slot["boost"] = true
 		slot["boost_left"] = _boost_pending
@@ -4011,9 +4086,9 @@ func collect_perk(perk_type: int, place: int = PickupPlace.QUEUE) -> Dictionary:
 	return slot
 
 
-func _drop_spare_rockets() -> void:
+func _drop_spares(perk_type: int) -> void:
 	for i in range(perks.size() - 1, -1, -1):
-		if int(perks[i]["type"]) == PerkType.REPULSION_BLAST and int(perks[i].get("batch", 0)) > 0:
+		if int(perks[i]["type"]) == perk_type and int(perks[i].get("batch", 0)) > 0:
 			perks.remove_at(i)
 			if active_perk_index > i:
 				active_perk_index -= 1
@@ -4036,7 +4111,7 @@ func collect_arena_weapon(perk_type: int) -> Dictionary:
 			continue
 		if perk_type == PerkType.WRECKING_BALL and _towed_enemy != null:
 			continue
-		if perk_type == PerkType.ENCORE and is_instance_valid(_saw_blade):
+		if perk_type == PerkType.REPULSION_BLAST and is_instance_valid(_saw_blade):
 			continue
 		held["ammo"] = get_gun_max_ammo(perk_type)
 		held["reloads_left"] = get_gun_max_reloads(perk_type)
@@ -4046,7 +4121,9 @@ func collect_arena_weapon(perk_type: int) -> Dictionary:
 		kinetic_event.emit(get_gun_name(perk_type) + " REFILLED", 0.0, 0.40, global_position)
 		return held
 	var was_empty := perks.is_empty()
+	taking_arena_gun = true
 	var slot := collect_perk(perk_type, PickupPlace.QUEUE)
+	taking_arena_gun = false
 	if was_empty:
 		_draw_active_weapon(slot)
 	else:
@@ -4121,7 +4198,7 @@ func _consume_active_perk() -> int:
 	var was_armed := is_gun_in_hand()
 	if p_type == PerkType.WRECKING_BALL and _towed_enemy != null:
 		_drop_towed_enemy()
-	elif p_type == PerkType.ENCORE:
+	elif p_type == PerkType.REPULSION_BLAST:
 		_saw_blade = null
 	perks.remove_at(active_perk_index)
 	if perks.is_empty():
@@ -4143,11 +4220,11 @@ func _try_use_active_perk(has_anchor: bool, anchor_pos: Vector3) -> void:
 	var p_type: int = int(slot["type"])
 	if moves.is_busy():
 		return
-	if p_type == PerkType.ENCORE:
-		moves.press_encore(slot)
-		return
 	if is_rocket_ride_slot(slot):
 		_pull_to_rocket()
+		return
+	if p_type == PerkType.ENCORE:
+		moves.press_encore(slot)
 		return
 	if p_type == PerkType.REPULSION_BLAST:
 		if not moves.throw_mine(slot):
@@ -4229,6 +4306,22 @@ func is_rocket_ride_slot(slot: Dictionary) -> bool:
 	return bool(slot.get("rides_rocket", false))
 
 
+func is_perk_in_reach(slot: Dictionary) -> bool:
+	if is_rocket_ride_slot(slot):
+		var rocket := _find_own_rocket()
+		return rocket != null and _gap_to_rocket(rocket) <= RIDE_REACH
+	match int(slot["type"]):
+		PerkType.PULL_GRAPPLE:
+			return grapple_using_assist or bool(_find_pull_grapple_point(false, Vector3.ZERO)["hit"])
+		PerkType.GLIDE:
+			return not is_on_floor()
+	return true
+
+
+func is_rocket_fired() -> bool:
+	return _find_own_rocket() != null
+
+
 func is_holding_rocket_ride() -> bool:
 	return not perks.is_empty() and is_rocket_ride_slot(perks[clampi(active_perk_index, 0, perks.size() - 1)])
 
@@ -4255,16 +4348,40 @@ func _pull_to_rocket() -> void:
 	_mount_rocket(rocket)
 
 
+func _send_rocket_on(rocket: WeaponProjectile) -> void:
+	if not is_instance_valid(rocket) or rocket.is_queued_for_deletion():
+		return
+	var way := rocket.velocity.normalized()
+	var gap := INF
+	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
+		var w := n as BreakableWall
+		if w != null and not w is FleshWall and w.is_solid() and w.is_swept(rocket.global_position, rocket.global_position + way * LOOSE_ROCKET_REACH):
+			gap = minf(gap, rocket.global_position.distance_to(w.global_position))
+	if gap < INF:
+		rocket.velocity = way * maxf(rocket.velocity.length(), LOOSE_ROCKET_SPEED * movement_time_scale)
+		rocket.life = gap / rocket.velocity.length() + 0.4
+
+
+func _drop_ride_gun() -> bool:
+	for held in perks:
+		if is_rocket_ride_slot(held):
+			drop_perk_slot(held)
+			return true
+	return false
+
+
+func _is_hook_put_away() -> bool:
+	return is_holding_rocket_ride() or (_ridden_rocket != null and _ride_spent)
+
+
 func _leave_rocket_for_good() -> void:
 	var flat := _surf_vel(velocity)
+	var rocket := _ridden_rocket
 	_dismount_rocket()
+	_send_rocket_on(rocket)
 	velocity = flat + Vector3(0.0, 6.5, 0.0)
 	_recent_horiz_vel = flat
 	_recent_horiz_timer = 0.22
-	for held in perks:
-		if int(held["type"]) == PerkType.REPULSION_BLAST:
-			drop_perk_slot(held)
-			break
 	_trigger_kinetic_feedback("OFF THE ROCKET", 0.0, 0.6)
 
 
@@ -4359,9 +4476,9 @@ func _get_world_parent() -> Node:
 
 
 func _activate_wrecking_ball_perk() -> void:
-	wrecking_duration = 4.0
+	wrecking_duration = lerpf(4.0, 6.0, _arena_pace)
 	wrecking_timer = wrecking_duration
-	_wrecking_min_speed = 16.0
+	_wrecking_min_speed = lerpf(WRECK_SPEED, WRECK_ARENA_SPEED, _arena_pace)
 	_wrecking_hits.clear()
 	_trigger_kinetic_feedback("WRECKING BALL", 0.0, 0.95)
 	KineticAudio.play_world_3d("metal_slam_01", global_position, 0.0, 0.72, 0.04, 22.0, 140.0, KineticAudio.BUS_WORLD)
@@ -4402,7 +4519,10 @@ func _update_wrecking(delta: float) -> void:
 		if Geometry3D.get_closest_point_to_segment(pt, mid, reach).distance_to(pt) > 2.7:
 			continue
 		_wrecking_hits[e.get_instance_id()] = 0.7
-		var killed := e.take_damage(50.0 + spd * 5.5, pt, dir * (spd + 16.0) + Vector3(0.0, 6.0, 0.0))
+		var push := dir * (spd + 16.0) + Vector3(0.0, 6.0, 0.0)
+		var killed := e.take_damage(95.0 + spd * 6.0, pt, push)
+		if not killed:
+			e.shove(push, 46.0, true)
 		notify_enemy_hit(killed, e.is_minor_enemy())
 		_spawn_rubble(pt, dir, spd, 5)
 		_wreck_impact(pt, dir)
@@ -4466,6 +4586,11 @@ func hurt_wall(w: BreakableWall, amount: float, at: Vector3, dir: Vector3) -> bo
 	if w == null or not w.is_solid():
 		return false
 	hitmarker_timer = maxf(hitmarker_timer, 0.08)
+	if w.loose:
+		if not w.take_hit(maxf(amount, 24.0), at, dir):
+			return false
+		_shake_trauma = clampf(_shake_trauma + 0.12 * clampf(1.0 - global_position.distance_to(at) / 20.0, 0.0, 1.0), 0.0, 1.0)
+		return true
 	if not w.take_hit(maxf(amount, maxf(24.0, w._get_toughness() * 0.06)), at, dir):
 		return false
 	var near := clampf(1.0 - global_position.distance_to(at) / 40.0, 0.0, 1.0)
@@ -4553,7 +4678,7 @@ func _kick_fragile(origin: Vector3, fwd: Vector3) -> bool:
 		if w.fragile:
 			_smash_fragile(w, origin, fwd, 30.0)
 			return true
-		if hurt_wall(w, 90.0 + _kick_launch_speed * 7.0, w.get_nearest_point(origin + fwd * 2.0), fwd):
+		if hurt_wall(w, 90.0 + _kick_launch_speed * 7.0, w.get_kick_point(origin, fwd), fwd):
 			return true
 	return false
 
@@ -4790,6 +4915,12 @@ func _is_in_active_combat() -> bool:
 	return false
 
 
+func _get_regen(fighting: bool) -> float:
+	var pace := smoothstep(REGEN_SPEEDS.x, REGEN_SPEEDS.y, velocity.length())
+	var span := REGEN_FIGHT if fighting else REGEN_CALM
+	return lerpf(span.x, span.y, pace)
+
+
 func heal_player(amount: float, label: String = "") -> void:
 	if amount <= 0.0 or player_hp >= player_max_hp:
 		return
@@ -4962,7 +5093,7 @@ func take_damage(amount: float, from_pos: Vector3, knockback_force: float = 0.0,
 	_damage_invuln_timer = 0.38
 	player_hp -= amount
 	damage_flash = clampf(maxf(damage_flash, 0.55 + amount / 45.0), 0.55, 1.0)
-	_hp_regen_delay = 5.0
+	_hp_regen_delay = REGEN_WAIT_FIGHT if _is_in_active_combat() else REGEN_WAIT
 	_combat_hud_timer = 6.5
 	last_hit_source = src
 	last_hit_amount = amount
@@ -5251,7 +5382,7 @@ func _draw_active_weapon(slot: Dictionary) -> void:
 		PerkType.GREAT_STOMP:
 			weapon_sfx_requested.emit("cock_down", 2.5, 0.72, 0.28)
 		PerkType.REPULSION_BLAST:
-			weapon_sfx_requested.emit("cock_down", 2.4, 0.62, 0.35)
+			weapon_sfx_requested.emit("cock_up", 2.0, 1.42, 0.20)
 		PerkType.WRECKING_BALL:
 			weapon_sfx_requested.emit("cock_down", 1.8, 0.92, 0.28)
 		PerkType.BLINK_ORB:
@@ -5259,7 +5390,7 @@ func _draw_active_weapon(slot: Dictionary) -> void:
 		PerkType.SPATIAL_ECHO:
 			weapon_sfx_requested.emit("weapon_switch", 1.2, 1.48, 0.14)
 		PerkType.ENCORE:
-			weapon_sfx_requested.emit("cock_up", 2.0, 1.42, 0.20)
+			weapon_sfx_requested.emit("cock_down", 2.4, 0.62, 0.35)
 		PerkType.CONCRETE_CONJURE:
 			weapon_sfx_requested.emit("cock_down", 2.2, 0.82, 0.25)
 		_:
@@ -5281,7 +5412,7 @@ func _try_fire_active_weapon() -> void:
 	if p_type == PerkType.WRECKING_BALL and _towed_enemy != null:
 		_hurl_towed_enemy()
 		return
-	if p_type == PerkType.ENCORE and is_instance_valid(_saw_blade):
+	if p_type == PerkType.REPULSION_BLAST and is_instance_valid(_saw_blade):
 		return
 
 	var rem_ammo: int = int(slot["ammo"])
@@ -5310,7 +5441,7 @@ func _try_fire_active_weapon() -> void:
 		PerkType.GREAT_STOMP:
 			_fire_kinetic_shotgun()
 		PerkType.REPULSION_BLAST:
-			_fire_grapple_rocket()
+			_fire_return_saw()
 		PerkType.WRECKING_BALL:
 			_fire_tow_cable()
 		PerkType.BLINK_ORB:
@@ -5318,7 +5449,7 @@ func _try_fire_active_weapon() -> void:
 		PerkType.SPATIAL_ECHO:
 			_fire_ricochet_needler()
 		PerkType.ENCORE:
-			_fire_return_saw()
+			_fire_grapple_rocket()
 		PerkType.CONCRETE_CONJURE:
 			_fire_railgun_sniper()
 
@@ -5530,7 +5661,7 @@ func _fire_grapple_rocket() -> void:
 	_shake_trauma = clampf(_shake_trauma + 0.36, 0.0, 1.0)
 	_trigger_weapon_punch(0.19, 0.24, Color(0.88, 0.84, 0.72), 1.6)
 	weapon_sfx_requested.emit("rocket_launch", 2.8, 0.85, 0.90)
-	kinetic_event.emit("ROCKET AWAY" if quiet_hints else "ROCKET AWAY - HOLD [%s] TO RIDE IT" % GameSettings.get_action_bind_label("activate_perk"), 0.0, 0.72, global_position)
+	kinetic_event.emit("ROCKET AWAY" if quiet_hints or not is_holding_rocket_ride() else "ROCKET AWAY - HOLD [%s] TO RIDE IT" % GameSettings.get_action_bind_label("activate_perk"), 0.0, 0.72, global_position)
 
 
 func _fire_grav_orb_launcher() -> void:
@@ -5864,8 +5995,10 @@ func _mount_rocket(r: WeaponProjectile) -> void:
 	_ride_time = 0.0
 	_ride_gap = global_position - r.global_position - Vector3(0.0, 0.42, 0.0)
 	_ride_speed = clampf(maxf(r.velocity.length() / movement_time_scale, _surf_vel(velocity).length()), RIDE_START, RIDE_TOP)
-	r.life = RIDE_LIFE
+	r.life = RIDE_FUEL
 	r.is_ridden = true
+	_fuel_warned = false
+	_ride_spent = _drop_ride_gun()
 	bounce_chain += 1
 	max_bounce_chain = maxi(max_bounce_chain, bounce_chain)
 	course_max_chain = maxi(course_max_chain, bounce_chain)
@@ -5882,6 +6015,10 @@ func _dismount_rocket() -> void:
 	floor_snap_length = 0.0
 
 
+func get_ride_fuel() -> float:
+	return clampf(_ridden_rocket.life / RIDE_FUEL, 0.0, 1.0) if is_instance_valid(_ridden_rocket) else 0.0
+
+
 func _process_rocket_ride(delta: float) -> void:
 	if not is_instance_valid(_ridden_rocket) or _ridden_rocket.is_queued_for_deletion():
 		_dismount_rocket()
@@ -5895,8 +6032,11 @@ func _process_rocket_ride(delta: float) -> void:
 		cur = cur.slerp(want, clampf(RIDE_TURN * delta / ang, 0.0, 1.0)).normalized()
 	if flow_run:
 		_ride_speed = clampf(_ride_speed + RIDE_CLEAN * delta - RIDE_SCRUB * minf(ang, RIDE_TURN * delta), RIDE_SLOWEST, RIDE_TOP)
-	elif _ride_speed < RIDE_TOP:
-		_ride_speed = move_toward(_ride_speed, RIDE_TOP, 14.0 * delta)
+	else:
+		_ride_speed = move_toward(_ride_speed, RIDE_CRUISE, (14.0 if _ride_speed < RIDE_CRUISE else RIDE_FADE) * delta)
+	if r.life < RIDE_LOW_FUEL and not _fuel_warned:
+		_fuel_warned = true
+		weapon_sfx_requested.emit("cock_up", 0.0, 0.7, 0.0)
 	if _jump_buffer_timer > 0.0:
 		_jump_buffer_timer = 0.0
 		velocity = cur * _ride_speed
@@ -6162,7 +6302,18 @@ func _trigger_world_impact(strength: float, world_pos: Vector3) -> void:
 	_spawn_parkour_particles(world_pos + Vector3(0.0, 0.18, 0.0), Vector3.UP, strength)
 
 
+func _must_stay_crouched() -> bool:
+	if _is_sliding or _current_col_height > stand_collider_height - 0.05:
+		return false
+	return _active_rail == null and not _is_vaulting and not is_dead and _is_ceiling_blocked()
+
+
 func _update_collider_height(delta: float) -> void:
+	if _must_stay_crouched():
+		_is_sliding = true
+		_is_crouching = _surf_vel(velocity).length() < CROUCH_LEAVE
+	if not _is_sliding:
+		_is_crouching = false
 	var target_h := slide_collider_height if _is_sliding else stand_collider_height
 	_current_col_height = lerpf(_current_col_height, target_h, clampf(16.0 * delta, 0.0, 1.0))
 	var cap := collider.shape as CapsuleShape3D
@@ -6182,6 +6333,8 @@ func _update_state_enum() -> void:
 		state = MoveState.VAULTING
 	elif _is_wallrunning:
 		state = MoveState.WALL_RUN
+	elif _is_crouching:
+		state = MoveState.CROUCH
 	elif _is_sliding:
 		state = MoveState.SLIDING
 	elif not is_on_floor():
@@ -6243,7 +6396,7 @@ func _update_telemetry_and_visuals(delta: float) -> void:
 	var target_flow := smoothstep(flow_threshold * 0.82, overdrive_threshold * 0.9, effective_vis_speed)
 	flow_factor = lerpf(flow_factor, target_flow, clampf(8.0 * delta, 0.0, 1.0))
 
-	var grounded_slide := (_is_sliding and is_on_floor())
+	var grounded_slide := (_is_sliding and not _is_crouching and is_on_floor())
 	if grounded_slide:
 		slide_factor = lerpf(slide_factor, 1.0, clampf(16.0 * delta, 0.0, 1.0))
 	else:
@@ -6511,7 +6664,7 @@ func _update_legs(delta: float) -> void:
 		return
 	var vp_sz := get_viewport().get_visible_rect().size
 	var px := maxf(2.0, roundf(vp_sz.y / 305.0))
-	_slide_leg_in = move_toward(_slide_leg_in, 1.0 if _is_sliding and is_on_floor() and not is_dead else 0.0, delta * 8.5)
+	_slide_leg_in = move_toward(_slide_leg_in, 1.0 if _is_sliding and not _is_crouching and is_on_floor() and not is_dead else 0.0, delta * 8.5)
 	if _kick_anim_t > 0.0 and not is_dead:
 		var k := 1.0 - _kick_anim_t / 0.28
 		var frame := 0 if k < 0.16 else (1 if k < 0.32 else (2 if k < 0.68 else 3))
@@ -6589,7 +6742,7 @@ func _update_weapon_rig(delta: float) -> void:
 	var is_revolver := target_type == PerkType.GLIDE and not spin.is_empty()
 	if is_revolver:
 		base_tex = spin[int(_cylinder_phase * spin.size()) % spin.size()] as Texture2D
-	var is_empty_handed := (target_type == PerkType.WRECKING_BALL and _towed_enemy != null) or (target_type == PerkType.ENCORE and is_instance_valid(_saw_blade))
+	var is_empty_handed := (target_type == PerkType.WRECKING_BALL and _towed_enemy != null) or (target_type == PerkType.REPULSION_BLAST and is_instance_valid(_saw_blade))
 	if is_empty_handed and tex_set.get("away", null) != null:
 		base_tex = tex_set["away"] as Texture2D
 	if reload_active:
@@ -6631,7 +6784,7 @@ func _update_weapon_rig(delta: float) -> void:
 	var throw_y := -sin(throw_t * PI) * 180.0
 	var throw_rot := sin(throw_t * PI) * 0.48
 
-	var slide_tilt := deg_to_rad(-11.0) if _is_sliding else 0.0
+	var slide_tilt := deg_to_rad(-11.0) if _is_sliding and not _is_crouching else 0.0
 	var wind_vib := smoothstep(0.45, 1.15, speed_norm) * 3.6
 	var vib_x := sin(_bob_phase * 5.0 + float(Time.get_ticks_msec()) * 0.055) * wind_vib
 	var vib_y := cos(_bob_phase * 4.0 + float(Time.get_ticks_msec()) * 0.048) * wind_vib
@@ -6687,8 +6840,8 @@ func _update_camera_rig(delta: float) -> void:
 
 	var bob_y := 0.0
 	var bob_roll := 0.0
-	if is_on_floor() and not _is_sliding and _active_rail == null and grapple_mode == GrappleMode.NONE and horiz_speed > 0.8:
-		var freq := lerpf(9.2, 16.8, clampf(horiz_speed / 15.0, 0.0, 1.0))
+	if is_on_floor() and (not _is_sliding or _is_crouching) and _active_rail == null and grapple_mode == GrappleMode.NONE and horiz_speed > 0.8:
+		var freq := lerpf(9.2, 16.8, clampf(horiz_speed / 15.0, 0.0, 1.0)) * (0.8 if _is_crouching else 1.0)
 		_bob_phase += delta * freq
 		var glide := 1.0 - 0.58 * smoothstep(13.0, 28.0, horiz_speed)
 		var bob_amp := lerpf(0.072, 0.025, flow_factor) * clampf(horiz_speed / 4.5, 0.0, 1.0) * glide
@@ -6711,7 +6864,7 @@ func _update_camera_rig(delta: float) -> void:
 		target_roll = _rail_bank_roll * 1.18 + rail_lean * deg_to_rad(8.0)
 	elif _is_wallrunning:
 		target_roll = -float(_wall_side_int) * deg_to_rad(15.5)
-	elif _is_sliding:
+	elif _is_sliding and not _is_crouching:
 		target_roll += deg_to_rad(5.2) * (1.0 if local_vel.x >= 0.0 else -1.0)
 
 	_cam_roll = lerpf(_cam_roll, target_roll + world_lean, clampf(12.5 * delta, 0.0, 1.0))
@@ -6741,7 +6894,7 @@ func _update_camera_rig(delta: float) -> void:
 
 	var speed_fov_t := smoothstep(4.0, 19.0, _cam_speed_smooth) * 0.72 + smoothstep(17.0, 38.0, _cam_speed_smooth) * 0.28
 	var target_fov := lerpf(base_fov, max_fov, speed_fov_t) + _fov_impulse * 0.90
-	if _is_sliding:
+	if _is_sliding and not _is_crouching:
 		target_fov += 7.5
 	elif _active_rail != null:
 		target_fov += 5.5

@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/bunker_stream.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/deep = Color(0.24, 0.25, 0.19, 1)
+shader_parameter/foam = Color(0.62, 0.65, 0.55, 1)
+shader_parameter/front = 0.0
+shader_parameter/tide = -1000.0

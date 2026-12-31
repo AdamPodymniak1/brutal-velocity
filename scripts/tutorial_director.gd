@@ -16,27 +16,60 @@ const MAT_RUST_STEEL: Material = preload("res://materials/rust_steel.tres")
 
 const GHOST_SCRIPT: Script = preload("res://scripts/ghost_player.gd")
 
-const MUSIC_TIP_MS := 14000
+const SKIP_TEXT := "CLICK TO SKIP"
+const SKIP_GUARD_MS := 300
+const PROMPT_WAIT_SCALE := 0.015
 const SPEEDRUN_ROOM_ORIGIN := Vector3(0.0, 10.0, -50.0)
 const SPEEDRUN_SPAWN := Vector3(0.0, 10.0, -156.0)
 
 const PERK_PROMPT_DEFS: Dictionary = {
 	0: {
 		"title": "PULL GRAPPLE",
-		"body": "AIM AT THE ANCHOR AND HOLD [{PERK}] TO FLY THERE.",
+		"body": "HOLD [{PERK}] ON AN ANCHOR TO FLY TO IT.",
 		"key": "activate_perk",
 	},
 	2: {
 		"title": "GREAT STOMP",
-		"body": "PRESS [{PERK}] TO LAUNCH UP. IN THE AIR IT DIVES: LET GO JUST ABOVE THE GROUND TO SWOOP.",
+		"body": "[{PERK}] LAUNCHES YOU UP, AND IN THE AIR IT DIVES.",
 		"key": "activate_perk",
 	},
 	8: {
 		"title": "CONCRETE CONJURE",
-		"body": "JUMP, PRESS [{PERK}] AND AIM. [{PERK}] AGAIN SWITCHES GROUND AND WALL.\n[{FIRE}] PLACES THE BLOCK.",
+		"body": "AIM WITH [{PERK}] AND PLACE THE BLOCK WITH [{FIRE}].",
 		"key": "activate_perk",
 	},
 }
+
+const GUN_PROMPTS: Dictionary = {
+	3: {
+		"title": "RETURN SAW",
+		"body": "FIRE WITH [{FIRE}] AND THE BLADE FLIES BACK TO YOU.",
+	},
+	4: {
+		"title": "HARPOON",
+		"body": "HOOK A ROBOT WITH [{FIRE}], THEN HURL IT WITH [{FIRE}].",
+	},
+	6: {
+		"title": "NAIL GUN",
+		"body": "HOLD [{FIRE}] AND THE NAILS TURN TOWARD ROBOTS.",
+	},
+}
+const PROMPT_ACTIONS: Dictionary = {
+	"{SLIDE}": "slide",
+	"{JUMP}": "jump",
+	"{GRAPPLE}": "grapple_tether",
+	"{PERK}": "activate_perk",
+	"{FIRE}": "use_perk",
+	"{SWITCH}": "perk_next",
+	"{THROW}": "throw_weapon",
+	"{STRAFE_R}": "move_right",
+	"{STRAFE_L}": "move_left",
+	"{KICK}": "melee_kick",
+	"{RESTART}": "restart",
+	"{CASSETTE}": "open_cassette",
+}
+const STRIKE_CUT := 10.0
+const END_STRIKE_CUT := 7.0
 
 const COL_BONE := Color(0.92, 0.91, 0.87, 1.0)
 const COL_CRIMSON := Color(0.86, 0.24, 0.20, 1.0)
@@ -71,13 +104,8 @@ var _intro_sub: Label
 var _prompt_root: Control
 var _prompt_panel: PanelContainer
 var _prompt_title: Label
-var _prompt_key_badge: Label
+var _prompt_skip_tag: Label
 var _prompt_body: Label
-var _prompt_bar_fill: ColorRect
-var _prompt_time_lbl: Label
-var _prompt_hint_lbl: Label
-var _prompt_click_corner: PanelContainer
-var _prompt_click_lbl: Label
 
 var _perk_prompts_shown: Dictionary = {}
 var _reload_prompt_shown: bool = false
@@ -117,9 +145,8 @@ var _prompt_active: bool = false
 var _prompt_toast_only: bool = false
 var _music_tip: bool = false
 var _prompt_start_ms: int = 0
-var _prompt_dur_ms: int = 11000
 var _prompt_slowmo_scale: float = 0.12
-var _prompt_dismiss_action: String = ""
+var _gun_prompts_shown: Dictionary = {}
 var _prompt_fade_t: float = 0.0
 var _prompt_restoring: bool = false
 
@@ -533,14 +560,15 @@ func _build_prompt_ui() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	margin.offset_top = -238.0
-	margin.offset_bottom = -38.0
+	margin.offset_top = -358.0
+	margin.offset_bottom = -158.0
 	margin.add_theme_constant_override(&"margin_left", 40)
 	margin.add_theme_constant_override(&"margin_right", 40)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt_root.add_child(margin)
 
 	var center := CenterContainer.new()
+	center.size_flags_vertical = Control.SIZE_SHRINK_END
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(center)
 
@@ -568,12 +596,10 @@ func _build_prompt_ui() -> void:
 	_prompt_title.add_theme_color_override(&"font_color", COL_AMBER)
 	hdr.add_child(_prompt_title)
 
-	_prompt_key_badge = Label.new()
-	_prompt_key_badge.text = "[SPACE]"
-	_prompt_key_badge.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	_prompt_key_badge.add_theme_font_size_override(&"font_size", 15)
-	_prompt_key_badge.add_theme_color_override(&"font_color", COL_BONE)
-	hdr.add_child(_prompt_key_badge)
+	_prompt_skip_tag = Label.new()
+	_prompt_skip_tag.text = SKIP_TEXT
+	RationCard.style_tag(_prompt_skip_tag, 18)
+	hdr.add_child(_prompt_skip_tag)
 
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0.0, 2.0)
@@ -587,56 +613,6 @@ func _build_prompt_ui() -> void:
 	_prompt_body.add_theme_font_size_override(&"font_size", 16)
 	_prompt_body.add_theme_color_override(&"font_color", COL_BONE)
 	vb.add_child(_prompt_body)
-
-	var bar_bg := ColorRect.new()
-	bar_bg.custom_minimum_size = Vector2(0.0, 6.0)
-	bar_bg.color = Color(0.18, 0.14, 0.15, 0.92)
-	vb.add_child(bar_bg)
-
-	_prompt_bar_fill = ColorRect.new()
-	_prompt_bar_fill.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	_prompt_bar_fill.anchor_right = 1.0
-	_prompt_bar_fill.color = COL_AMBER
-	bar_bg.add_child(_prompt_bar_fill)
-
-	var foot := HBoxContainer.new()
-	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(foot)
-
-	_prompt_time_lbl = Label.new()
-	_prompt_time_lbl.text = "SLOW-MO 5.0S"
-	_prompt_time_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_prompt_time_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(false))
-	_prompt_time_lbl.add_theme_font_size_override(&"font_size", 10)
-	_prompt_time_lbl.add_theme_color_override(&"font_color", COL_CRIMSON)
-	foot.add_child(_prompt_time_lbl)
-
-	_prompt_hint_lbl = Label.new()
-	_prompt_hint_lbl.text = ""
-	_prompt_hint_lbl.visible = false
-	foot.add_child(_prompt_hint_lbl)
-
-	_prompt_click_corner = PanelContainer.new()
-	_prompt_click_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prompt_click_corner.anchor_left = 0.0
-	_prompt_click_corner.anchor_right = 0.0
-	_prompt_click_corner.anchor_top = 0.0
-	_prompt_click_corner.anchor_bottom = 0.0
-	_prompt_click_corner.offset_left = 24.0
-	_prompt_click_corner.offset_right = 232.0
-	_prompt_click_corner.offset_top = 20.0
-	_prompt_click_corner.offset_bottom = 60.0
-	_prompt_click_corner.add_theme_stylebox_override(&"panel", GameSettings.make_pixel_panel_style(Color(0.06, 0.05, 0.055, 0.94), COL_AMBER, 10))
-	_prompt_root.add_child(_prompt_click_corner)
-
-	_prompt_click_lbl = Label.new()
-	_prompt_click_lbl.text = "CLICK TO SKIP"
-	_prompt_click_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prompt_click_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_prompt_click_lbl.add_theme_font_override(&"font", GameSettings.get_pixel_font(true))
-	_prompt_click_lbl.add_theme_font_size_override(&"font_size", 15)
-	_prompt_click_lbl.add_theme_color_override(&"font_color", COL_AMBER)
-	_prompt_click_corner.add_child(_prompt_click_lbl)
 
 
 func _build_finish_ui() -> void:
@@ -791,15 +767,9 @@ func _show_music_tip() -> void:
 	_prompt_restoring = false
 	_prompt_fade_t = 0.0
 	_prompt_start_ms = Time.get_ticks_msec()
-	_prompt_dur_ms = MUSIC_TIP_MS
 	_prompt_slowmo_scale = 1.0
-	_prompt_dismiss_action = "open_cassette"
 	_prompt_title.text = "PLAY SOME MUSIC"
-	_prompt_body.text = _resolve_keybinds("SPEEDRUN MODE HAS A CASSETTE PLAYER. PRESS [{CASSETTE}] AND PICK A TAPE.")
-	_prompt_key_badge.text = _format_key_badge("open_cassette")
-	_prompt_key_badge.visible = true
-	_prompt_time_lbl.text = ""
-	_prompt_bar_fill.anchor_right = 1.0
+	_prompt_body.text = _resolve_keybinds("PRESS [{CASSETTE}] TO PICK A TAPE.")
 	_prompt_root.visible = true
 	_prompt_root.modulate.a = 1.0
 	GameSettings.play_ui_click(0.76)
@@ -921,45 +891,22 @@ func _play_bahm(path: String, vol_db: float) -> void:
 		_bahm_player.play()
 
 
-func _format_key_badge(action_spec: String) -> String:
-	var s := action_spec.strip_edges()
-	if s.is_empty():
-		return ""
-	if s.begins_with("RAW:"):
-		return "[%s]" % s.substr(4).strip_edges()
-	if s.contains("+"):
-		var parts := s.split("+")
-		var out_p: PackedStringArray = PackedStringArray()
-		for pt in parts:
-			var tr := pt.strip_edges()
-			if tr.begins_with("RAW:"):
-				out_p.append(tr.substr(4).strip_edges())
-			else:
-				out_p.append(GameSettings.get_action_bind_label(tr))
-		return "[%s]" % " + ".join(out_p)
-	return "[%s]" % GameSettings.get_action_bind_label(s)
-
-
 func _resolve_keybinds(text: String) -> String:
 	var out := text
-	var map := {
-		"{SLIDE}": GameSettings.get_action_bind_label("slide"),
-		"{JUMP}": GameSettings.get_action_bind_label("jump"),
-		"{GRAPPLE}": GameSettings.get_action_bind_label("grapple_tether"),
-		"{PERK}": GameSettings.get_action_bind_label("activate_perk"),
-		"{FIRE}": GameSettings.get_action_bind_label("use_perk"),
-		"{SWITCH}": GameSettings.get_action_bind_label("perk_next"),
-		"{THROW}": GameSettings.get_action_bind_label("throw_weapon"),
-		"{STRAFE_R}": GameSettings.get_action_bind_label("move_right"),
-		"{STRAFE_L}": GameSettings.get_action_bind_label("move_left"),
-		"{KICK}": GameSettings.get_action_bind_label("melee_kick"),
-		"{RESTART}": GameSettings.get_action_bind_label("restart"),
-		"{CASSETTE}": GameSettings.get_action_bind_label("open_cassette"),
-	}
-	for tok in map.keys():
+	for tok: String in PROMPT_ACTIONS:
 		if out.contains(tok):
-			out = out.replace(tok, String(map[tok]))
+			out = out.replace(tok, GameSettings.get_action_bind_label(PROMPT_ACTIONS[tok]))
 	return out
+
+
+func _teach_gun(slot_index: int) -> void:
+	if slot_index < 0 or slot_index >= _player.perks.size():
+		return
+	var kind := int(_player.perks[slot_index]["type"])
+	if not GUN_PROMPTS.has(kind) or _gun_prompts_shown.has(kind):
+		return
+	_gun_prompts_shown[kind] = true
+	show_slowmo_prompt("gun_%d" % kind, String(GUN_PROMPTS[kind]["title"]), String(GUN_PROMPTS[kind]["body"]), "use_perk")
 
 
 func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _perk_color: Color, slot_index: int) -> void:
@@ -967,10 +914,11 @@ func _on_perk_collected(perk_type: int, _perk_name: String, _perk_sub: String, _
 		return
 	if _is_in_sealed_arena():
 		_ration_collected_gun(slot_index)
+		_teach_gun(slot_index)
 		return
 	if not _draw_prompt_shown and _is_near_open_shootout():
 		_draw_prompt_shown = true
-		show_slowmo_prompt("tut_draw", "DRAW YOUR GUN", "CLICK [{FIRE}] TO DRAW, THEN HOLD IT TO FIRE.\nEVERY GUN IS ALSO A PERK. [{PERK}] SPENDS BOTH.", "use_perk")
+		show_slowmo_prompt("tut_draw", "DRAW YOUR GUN", "SHOOT WITH [{FIRE}], OR SPEND THE GUN AS A PERK WITH [{PERK}].", "use_perk")
 		return
 	if _perk_prompts_shown.has(perk_type):
 		return
@@ -1039,7 +987,7 @@ func _check_empty_prompt() -> void:
 	if int(slot["ammo"]) > 0 or int(slot["reloads_left"]) > 0:
 		return
 	_empty_prompt_shown = true
-	show_slowmo_prompt("tut_empty", "OUT OF AMMO", "PRESS [{THROW}] TO THROW THE GUN AT AN ENEMY.\nA NEW ONE WAITS UNDER THE LIGHT BEAM.", "throw_weapon")
+	show_slowmo_prompt("tut_empty", "OUT OF AMMO", "THROW THE EMPTY GUN WITH [{THROW}].", "throw_weapon")
 
 
 func _is_near_open_shootout() -> bool:
@@ -1064,7 +1012,7 @@ func _check_reload_prompt() -> void:
 	if not bool(slot["gun_drawn"]) or int(slot["ammo"]) > 0 or int(slot["reloads_left"]) <= 0:
 		return
 	_reload_prompt_shown = true
-	show_slowmo_prompt("tut_reload", "RELOAD", "CLICK [{FIRE}], THEN MOVE THE MOUSE ALONG THE ARROWS.", "use_perk")
+	show_slowmo_prompt("tut_reload", "RELOAD", "CLICK [{FIRE}] AND FOLLOW THE ARROWS WITH THE MOUSE.", "use_perk")
 
 
 func _setup_tutorial_enhancements() -> void:
@@ -1092,7 +1040,7 @@ func _setup_tutorial_enhancements() -> void:
 
 
 func _setup_haze() -> void:
-	if _player == null or _player._psx_fog_mat == null or haze_z.is_empty():
+	if _player == null or _player._psx_fog_mat == null or haze_colors.is_empty():
 		return
 	_player.sync_psx_fog_to_world_env()
 	_haze_mat = _player._psx_fog_mat
@@ -1775,32 +1723,23 @@ func show_slowmo_prompt(
 	_prompt_id: String,
 	title: String,
 	body: String,
-	key_action: String = "",
-	dismiss_action: String = "",
-	duration_sec: float = 14.0,
+	_key_action: String = "",
+	_dismiss_action: String = "",
+	_duration_sec: float = 14.0,
 	slowmo_scale: float = 0.08,
 	_one_shot: bool = true
 ) -> void:
 	if _speedrun or _finish_active or _intro_active or _player == null or _player.is_dead:
 		return
-	_prompt_dismiss_action = dismiss_action.strip_edges()
 	_prompt_active = true
 	_prompt_toast_only = false
 	_prompt_restoring = false
 	_prompt_fade_t = 0.0
 	_prompt_start_ms = Time.get_ticks_msec()
-	_prompt_dur_ms = maxi(8000, int(round(duration_sec * 1000.0)))
 	_prompt_slowmo_scale = clampf(slowmo_scale, 0.05, 0.22)
 
 	_prompt_title.text = title
 	_prompt_body.text = _resolve_keybinds(body)
-	var badge := _format_key_badge(key_action)
-	_prompt_key_badge.text = badge
-	_prompt_key_badge.visible = not badge.is_empty()
-	if _prompt_click_corner != null:
-		_prompt_click_corner.visible = true
-
-	_prompt_bar_fill.anchor_right = 1.0
 	_prompt_root.visible = true
 	_prompt_root.modulate.a = 1.0
 
@@ -1812,23 +1751,12 @@ func show_slowmo_prompt(
 func _input(event: InputEvent) -> void:
 	if not _prompt_active or get_tree().paused or not _text_root.visible:
 		return
-	var elapsed_ms := Time.get_ticks_msec() - _prompt_start_ms
-	var accept_press := false
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			accept_press = true
-	elif event is InputEventKey:
-		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo and (ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER):
-			accept_press = true
-	if not _prompt_dismiss_action.is_empty() and event.is_action_pressed(_prompt_dismiss_action) and elapsed_ms >= 200:
-		_begin_prompt_resume()
+	var click := event as InputEventMouseButton
+	if click == null or not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if accept_press:
-		get_viewport().set_input_as_handled()
-		if elapsed_ms >= 200:
-			_begin_prompt_resume()
+	get_viewport().set_input_as_handled()
+	if Time.get_ticks_msec() - _prompt_start_ms >= SKIP_GUARD_MS:
+		_begin_prompt_resume()
 
 
 func _begin_prompt_resume() -> void:
@@ -2029,18 +1957,18 @@ func _update_prompt(real_dt: float) -> void:
 		cancel_active_prompt()
 		return
 	if _prompt_active:
-		var elapsed_ms := Time.get_ticks_msec() - _prompt_start_ms
-		var rem_ratio := clampf(1.0 - float(elapsed_ms) / float(_prompt_dur_ms), 0.0, 1.0)
-		_prompt_bar_fill.anchor_right = rem_ratio
-		var rem_s := maxf(0.0, float(_prompt_dur_ms - elapsed_ms) / 1000.0)
-		_prompt_time_lbl.text = "" if _music_tip else "SLOW-MO %.1fS" % rem_s
-
-		if elapsed_ms >= _prompt_dur_ms or _music_tip and _player.course_active:
-			_begin_prompt_resume()
+		var shown_s := float(Time.get_ticks_msec() - _prompt_start_ms) * 0.001
+		_prompt_skip_tag.modulate = Color.WHITE.lerp(COL_AMBER, 0.5 + 0.5 * sin(shown_s * 5.0))
+		if _music_tip:
+			if _player.course_active:
+				_begin_prompt_resume()
+		else:
+			Engine.time_scale = lerpf(_prompt_slowmo_scale, PROMPT_WAIT_SCALE, smoothstep(5.0, 8.0, shown_s))
 	elif _prompt_restoring:
 		_prompt_fade_t += real_dt
 		var t := clampf(_prompt_fade_t / 0.18, 0.0, 1.0)
-		Engine.time_scale = lerpf(_prompt_slowmo_scale, 1.0, t)
+		if _player.tutorial_slowmo_active:
+			Engine.time_scale = lerpf(minf(Engine.time_scale, 1.0), 1.0, t)
 		_prompt_root.modulate.a = 1.0 - t
 		if t >= 1.0:
 			_music_tip = false
@@ -2143,12 +2071,12 @@ func _update_red_sprite_lightning(real_dt: float) -> void:
 				if _crack_player != null and _psx_crack_wav != null:
 					_crack_player.stream = _psx_crack_wav
 					_crack_player.pitch_scale = randf_range(0.84, 1.16)
-					_crack_player.volume_db = lerpf(-3.5, 0.5, _dread_level)
+					_crack_player.volume_db = lerpf(-3.5, 0.5, _dread_level) - STRIKE_CUT
 					_crack_player.play()
 				_pending_thunders.append({
 					"delay": randf_range(0.22, 0.52),
 					"pitch": randf_range(0.80, 1.08),
-					"vol": lerpf(-2.0, 2.0, _dread_level),
+					"vol": lerpf(-2.0, 2.0, _dread_level) - STRIKE_CUT,
 				})
 				break
 
@@ -2195,12 +2123,12 @@ func _update_finish(real_dt: float) -> void:
 		if _crack_player != null and _psx_crack_wav != null:
 			_crack_player.stream = _psx_crack_wav
 			_crack_player.pitch_scale = 0.72
-			_crack_player.volume_db = 1.5
+			_crack_player.volume_db = 1.5 - END_STRIKE_CUT
 			_crack_player.play()
 		if _thunder_player != null and _psx_thunder_wav != null:
 			_thunder_player.stream = _psx_thunder_wav
 			_thunder_player.pitch_scale = 0.70
-			_thunder_player.volume_db = 2.5
+			_thunder_player.volume_db = 2.5 - END_STRIKE_CUT
 			_thunder_player.play()
 		_play_ending_sfx(SFX_BAHM_2, 1.0, 0.65, &"Master")
 
@@ -2278,7 +2206,7 @@ func _update_finish(real_dt: float) -> void:
 		if _thunder_player != null and _psx_thunder_wav != null:
 			_thunder_player.stream = _psx_thunder_wav
 			_thunder_player.pitch_scale = 0.56
-			_thunder_player.volume_db = 2.5
+			_thunder_player.volume_db = 2.5 - END_STRIKE_CUT
 			_thunder_player.play()
 
 	if _finish_t >= 2.45 and _finish_t < 5.35:

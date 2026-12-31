@@ -76,6 +76,12 @@ static func _abstract_enemy_slug(enemy_type: int) -> String:
 			return "furnace_cenotaph"
 		5:
 			return "phase_prism"
+		9:
+			return "icon"
+		10:
+			return "censer"
+		11:
+			return "seraph"
 		_:
 			return "signal_wraith"
 
@@ -86,13 +92,13 @@ static func get_projectile_tex(key: String) -> Texture2D:
 
 static func get_weapon_textures(perk_type: int) -> Dictionary:
 	var slug := _weapon_slug(perk_type)
-	var base := "res://assets/sprites/weapons/%d_%s/" % [perk_type, slug]
+	var base := "res://assets/sprites/weapons/%s/" % slug
 	var out := {
 		"idle": load_tex(base + "idle.png"),
 		"recoil": load_tex(base + "recoil.png"),
 		"reload": load_tex(base + "reload.png"),
 		"flash": load_tex(base + "flash.png"),
-		"pickup": load_tex("res://assets/sprites/pickups/%d_%s.png" % [perk_type, slug]),
+		"pickup": load_tex("res://assets/sprites/pickups/%s.png" % slug),
 		"away": load_tex(base + "away.png"),
 		"glow": load_tex(base + "glow.png"),
 	}
@@ -108,22 +114,22 @@ static func get_weapon_textures(perk_type: int) -> Dictionary:
 static func _weapon_slug(perk_type: int) -> String:
 	match perk_type:
 		0:
-			return "smg"
+			return "0_smg"
 		1:
-			return "revolver"
+			return "1_revolver"
 		2:
-			return "shotgun"
+			return "2_shotgun"
 		3:
-			return "rocket"
+			return "7_saw"
 		4:
-			return "towcable"
+			return "4_towcable"
 		5:
-			return "gravorb"
+			return "5_gravorb"
 		6:
-			return "needler"
+			return "6_needler"
 		7:
-			return "saw"
+			return "3_rocket"
 		8:
-			return "railgun"
+			return "8_railgun"
 		_:
-			return "smg"
+			return "0_smg"

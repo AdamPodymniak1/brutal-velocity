@@ -17,6 +17,9 @@ const DIVE_ROOM := 0.35
 const HOOK_PROMPT := "l6_hook"
 const WRECK_AT := Vector3(0.0, 0.0, 8.0)
 const WRECK_HAZE := Vector2(150.0, 460.0)
+const SHELTER_AMBIENT := 0.042
+const SHELTER_DEEP := 14.0
+const SHELTER_HALF := 0.55
 const RIDE_FUEL := 9.0
 const RIDE_SLACK := 26.0
 const RIDE_PAST := 24.0
@@ -72,6 +75,9 @@ var _was_inside: bool = false
 var _cry_cd: float = 14.0
 var _last_z: float = INF
 var _vault_yaw: float = 0.0
+var _shelter_env: Environment
+var _shelter_base: Vector3 = Vector3.ONE
+var _shelter_now: float = 0.0
 var _wound: WoundPlug
 var _ride_start: Vector3 = Vector3.ZERO
 var _fuel_used: float = 0.0
@@ -208,7 +214,7 @@ func cancel_intro_for_teleport() -> void:
 
 func teach_hook() -> void:
 	allowed_prompts = [HOOK_PROMPT]
-	show_slowmo_prompt(HOOK_PROMPT, "THE HOOK", "AIM AT A HOOK AND HOLD [{GRAPPLE}] TO SWING. LET GO TO FLY.\nSWING INTO A WALL TO BOUNCE OFF IT.", "grapple_tether")
+	show_slowmo_prompt(HOOK_PROMPT, "THE HOOK", "HOLD [{GRAPPLE}] ON A HOOK TO SWING.", "grapple_tether")
 
 
 func _call_out(vol_db: float, pitch: float) -> void:
@@ -564,7 +570,7 @@ func _update_finish(real_dt: float) -> void:
 	var way := _vault.global_position - _player.global_position
 	_player.rotation.y = lerp_angle(_rest_start_yaw, atan2(-way.x, -way.z), turn)
 	_player._pitch = lerpf(_rest_start_pitch, 0.07, turn)
-	_curtain.color = Color(Color.BLACK, 0.30 * _vault.get_closed() if _vault_yaw < 0.0 else 1.0)
+	_curtain.color = Color(Color.BLACK, 0.0 if _vault_yaw < 0.0 else 1.0)
 	if _vault_yaw < 0.0:
 		return
 	_vault_yaw += real_dt
@@ -577,6 +583,25 @@ func _update_finish(real_dt: float) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _finish_shown:
 		_finish_root.modulate.a = clampf((_vault_yaw - VAULT_REST - 0.3) / 0.9, 0.0, 1.0)
+
+
+func _dim_shelter(real_dt: float) -> void:
+	if _vault == null or ending == Ending.LAUNCHED:
+		return
+	if _shelter_env == null:
+		var world := get_tree().current_scene.find_child("WorldEnvironment", true, false) as WorldEnvironment
+		if world == null:
+			return
+		_shelter_env = world.environment.duplicate() as Environment
+		world.environment = _shelter_env
+		_shelter_base = Vector3(_shelter_env.ambient_light_energy, _shelter_env.background_energy_multiplier, _shelter_env.fog_light_energy)
+	var deep := smoothstep(0.0, SHELTER_DEEP, -_vault.to_local(_player.global_position).z) * SHELTER_HALF
+	var goal := maxf(deep, _vault.get_closed())
+	_shelter_now = lerpf(_shelter_now, goal, clampf(real_dt * 6.0, 0.0, 1.0))
+	var left := pow(SHELTER_AMBIENT, _shelter_now)
+	_shelter_env.ambient_light_energy = _shelter_base.x * left
+	_shelter_env.background_energy_multiplier = _shelter_base.y * lerpf(1.0, left, _shelter_now)
+	_shelter_env.fog_light_energy = _shelter_base.z * left
 
 
 func _update_haze(real_dt: float) -> void:
@@ -596,6 +621,7 @@ func _update_haze(real_dt: float) -> void:
 		_haze_range = _haze_range.lerp(_haze_base_range, clampf(real_dt * 3.0, 0.0, 1.0))
 		_haze_mat.set_shader_parameter(&"fog_start", WRECK_HAZE.x)
 		_haze_mat.set_shader_parameter(&"fog_end", WRECK_HAZE.y)
+		_dim_shelter(real_dt)
 		return
 	if _is_inside():
 		_haze_mat.set_shader_parameter(&"abyss", 0.0)

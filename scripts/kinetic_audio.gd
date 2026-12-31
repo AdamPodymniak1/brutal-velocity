@@ -32,6 +32,7 @@ const OPEN_HZ := 20500.0
 const ROOM_HZ := 780.0
 const GUT_HZ := 230.0
 const ROOM_ECHO := 0.35
+const WATER_HZ := 520.0
 const ROOF_RAYS: Array[Vector4] = [
 	Vector4(0.0, 1.0, 0.0, 0.28),
 	Vector4(1.0, 1.0, 0.0, 0.12), Vector4(-1.0, 1.0, 0.0, 0.12), Vector4(0.0, 1.0, 1.0, 0.12), Vector4(0.0, 1.0, -1.0, 0.12),
@@ -65,6 +66,7 @@ var _enclosure_smooth: float = 0.35
 var _avg_wall_dist_smooth: float = 28.0
 var _dmg_muffle: float = 0.0
 var _pause_muffled: bool = false
+var _water_muffle: float = 0.0
 var _creak_timer: float = 5.5
 var _step_idx: int = 0
 var _rail_clink_timer: float = 0.0
@@ -364,6 +366,101 @@ func _load_audio_library() -> void:
 		"wing_beat_03": "res://assets/audio/flesh/wing_beat_03.wav",
 		"old_heart_01": "res://assets/audio/flesh/old_heart_01.wav",
 		"old_crash_01": "res://assets/audio/flesh/old_crash_01.wav",
+		"icon_scrape": "res://assets/audio/bunker/icon_scrape.wav",
+		"icon_wake": "res://assets/audio/bunker/icon_wake.wav",
+		"icon_strike": "res://assets/audio/bunker/icon_strike.wav",
+		"censer_open": "res://assets/audio/bunker/censer_open.wav",
+		"censer_throw": "res://assets/audio/bunker/censer_throw.wav",
+		"grasp_slap_01": "res://assets/audio/bunker/grasp_slap_01.wav",
+		"grasp_slap_02": "res://assets/audio/bunker/grasp_slap_02.wav",
+		"grasp_slap_03": "res://assets/audio/bunker/grasp_slap_03.wav",
+		"grasp_slap_04": "res://assets/audio/bunker/grasp_slap_04.wav",
+		"grasp_crack_01": "res://assets/audio/bunker/grasp_crack_01.wav",
+		"grasp_crack_02": "res://assets/audio/bunker/grasp_crack_02.wav",
+		"grasp_crack_03": "res://assets/audio/bunker/grasp_crack_03.wav",
+		"grasp_clap": "res://assets/audio/bunker/grasp_clap.wav",
+		"grasp_run": "res://assets/audio/bunker/grasp_run.wav",
+		"grasp_applause": "res://assets/audio/bunker/grasp_applause.wav",
+		"grasp_open": "res://assets/audio/bunker/grasp_open.wav",
+		"grasp_rub": "res://assets/audio/bunker/grasp_rub.wav",
+		"grasp_lunge": "res://assets/audio/bunker/grasp_lunge.wav",
+		"grasp_grab": "res://assets/audio/bunker/grasp_grab.wav",
+		"grasp_crush": "res://assets/audio/bunker/grasp_crush.wav",
+		"flood_horn": "res://assets/audio/bunker/flood_horn.wav",
+		"splash_big": "res://assets/audio/bunker/splash_big.wav",
+		"splash_out": "res://assets/audio/bunker/splash_out.wav",
+		"splash_step_01": "res://assets/audio/bunker/splash_step_01.wav",
+		"splash_step_02": "res://assets/audio/bunker/splash_step_02.wav",
+		"splash_step_03": "res://assets/audio/bunker/splash_step_03.wav",
+		"lung_beat": "res://assets/audio/bunker/lung_beat.wav",
+		"lung_gasp": "res://assets/audio/bunker/lung_gasp.wav",
+		"incense_burst": "res://assets/audio/bunker/incense_burst.wav",
+		"seraph_choir_low": "res://assets/audio/bunker/seraph_choir_low.wav",
+		"seraph_choir_high": "res://assets/audio/bunker/seraph_choir_high.wav",
+		"seraph_beam": "res://assets/audio/bunker/seraph_beam.wav",
+		"seraph_feather": "res://assets/audio/bunker/seraph_feather.wav",
+		"seraph_grip": "res://assets/audio/bunker/seraph_grip.wav",
+		"hammer_pass": "res://assets/audio/bunker/hammer_pass.wav",
+		"laser_burn": "res://assets/audio/bunker/laser_burn.wav",
+		"duct_bang_01": "res://assets/audio/bunker/duct_bang_01.wav",
+		"duct_bang_02": "res://assets/audio/bunker/duct_bang_02.wav",
+		"duct_bang_03": "res://assets/audio/bunker/duct_bang_03.wav",
+		"duct_scratch_01": "res://assets/audio/bunker/duct_scratch_01.wav",
+		"duct_scratch_02": "res://assets/audio/bunker/duct_scratch_02.wav",
+		"stalker_breath_01": "res://assets/audio/bunker/stalker_breath_01.wav",
+		"stalker_breath_02": "res://assets/audio/bunker/stalker_breath_02.wav",
+		"stalker_step_01": "res://assets/audio/bunker/stalker_step_01.wav",
+		"stalker_step_02": "res://assets/audio/bunker/stalker_step_02.wav",
+		"stalker_step_03": "res://assets/audio/bunker/stalker_step_03.wav",
+		"pipe_knock_01": "res://assets/audio/bunker/pipe_knock_01.wav",
+		"pipe_knock_02": "res://assets/audio/bunker/pipe_knock_02.wav",
+		"metal_moan_01": "res://assets/audio/bunker/metal_moan_01.wav",
+		"metal_moan_02": "res://assets/audio/bunker/metal_moan_02.wav",
+		"stalker_step_04": "res://assets/audio/bunker/stalker_step_04.wav",
+		"far_door_01": "res://assets/audio/bunker/far_door_01.wav",
+		"far_door_02": "res://assets/audio/bunker/far_door_02.wav",
+		"far_door_03": "res://assets/audio/bunker/far_door_03.wav",
+		"far_steps_01": "res://assets/audio/bunker/far_steps_01.wav",
+		"far_steps_02": "res://assets/audio/bunker/far_steps_02.wav",
+		"door_pound_01": "res://assets/audio/bunker/door_pound_01.wav",
+		"door_pound_02": "res://assets/audio/bunker/door_pound_02.wav",
+		"lamp_click": "res://assets/audio/bunker/lamp_click.wav",
+		"lamp_fizz": "res://assets/audio/bunker/lamp_fizz.wav",
+		"press_slam": "res://assets/audio/bunker/press_slam.wav",
+		"tube_shot": "res://assets/audio/bunker/tube_shot.wav",
+		"dread_hit": "res://assets/audio/bunker/dread_hit.wav",
+		"pipe_burst_01": "res://assets/audio/bunker/pipe_burst_01.wav",
+		"pipe_burst_02": "res://assets/audio/bunker/pipe_burst_02.wav",
+		"sinew_loop": "res://assets/audio/bunker/sinew_loop.wav",
+		"sinew_taut": "res://assets/audio/bunker/sinew_taut.wav",
+		"sinew_warn": "res://assets/audio/bunker/sinew_warn.wav",
+		"sinew_rise": "res://assets/audio/bunker/sinew_rise.wav",
+		"sinew_draw": "res://assets/audio/bunker/sinew_draw.wav",
+		"sinew_whip": "res://assets/audio/bunker/sinew_whip.wav",
+		"sinew_rush": "res://assets/audio/bunker/sinew_rush.wav",
+		"sinew_leap": "res://assets/audio/bunker/sinew_leap.wav",
+		"sinew_slam": "res://assets/audio/bunker/sinew_slam.wav",
+		"sinew_spit": "res://assets/audio/bunker/sinew_spit.wav",
+		"sinew_land": "res://assets/audio/bunker/sinew_land.wav",
+		"sinew_harpoon": "res://assets/audio/bunker/sinew_harpoon.wav",
+		"sinew_bind": "res://assets/audio/bunker/sinew_bind.wav",
+		"sinew_stick": "res://assets/audio/bunker/sinew_stick.wav",
+		"sinew_snap": "res://assets/audio/bunker/sinew_snap.wav",
+		"sinew_wake": "res://assets/audio/bunker/sinew_wake.wav",
+		"sinew_scream": "res://assets/audio/bunker/sinew_scream.wav",
+		"sinew_die": "res://assets/audio/bunker/sinew_die.wav",
+		"sinew_morph_01": "res://assets/audio/bunker/sinew_morph_01.wav",
+		"sinew_morph_02": "res://assets/audio/bunker/sinew_morph_02.wav",
+		"sinew_morph_03": "res://assets/audio/bunker/sinew_morph_03.wav",
+		"sinew_stab_01": "res://assets/audio/bunker/sinew_stab_01.wav",
+		"sinew_stab_02": "res://assets/audio/bunker/sinew_stab_02.wav",
+		"sinew_stab_03": "res://assets/audio/bunker/sinew_stab_03.wav",
+		"sinew_step_01": "res://assets/audio/bunker/sinew_step_01.wav",
+		"sinew_step_02": "res://assets/audio/bunker/sinew_step_02.wav",
+		"sinew_step_03": "res://assets/audio/bunker/sinew_step_03.wav",
+		"sinew_hit_01": "res://assets/audio/bunker/sinew_hit_01.wav",
+		"sinew_hit_02": "res://assets/audio/bunker/sinew_hit_02.wav",
+		"sinew_hit_03": "res://assets/audio/bunker/sinew_hit_03.wav",
 		"debris_fall_01": "res://assets/audio/breaking/debris_fall_01.ogg",
 		"debris_fall_02": "res://assets/audio/breaking/debris_fall_02.ogg",
 		"debris_fall_03": "res://assets/audio/breaking/debris_fall_03.ogg",
@@ -474,6 +571,8 @@ func _load_audio_library() -> void:
 		if ResourceLoader.exists(p):
 			var st := ResourceLoader.load(p) as AudioStream
 			if st != null:
+				if k == "sinew_loop" or k == "sinew_taut":
+					st = get_loop(paths[k])
 				if loop_keys.has(k) and st is AudioStreamOggVorbis:
 					(st as AudioStreamOggVorbis).loop = true
 				_shared_streams[k] = st
@@ -579,6 +678,14 @@ static func play_world_3d(key: String, world_pos: Vector3, vol_db: float = 0.0, 
 		instance.play_3d(key, world_pos, vol_db, pitch_base, jitter, unit_sz, max_dist, bus_name)
 
 
+static func get_loop(path: String) -> AudioStreamWAV:
+	var wav := load(path).duplicate() as AudioStreamWAV
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = int(wav.get_length() * wav.mix_rate)
+	return wav
+
+
 static func play_any_3d(stem: String, count: int, world_pos: Vector3, vol_db: float, pitch: float, delay: float = 0.0) -> void:
 	if instance == null or not is_instance_valid(instance):
 		return
@@ -637,6 +744,16 @@ static func play_death_cue() -> void:
 		instance._death_sfx_player.volume_db = 2.4
 		instance._death_sfx_player.pitch_scale = randf_range(0.95, 1.05)
 		instance._death_sfx_player.play()
+
+
+static func play_flat(key: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
+	if instance != null and is_instance_valid(instance):
+		instance.play_2d(key, vol_db, pitch, 0.03, BUS_WORLD)
+
+
+static func set_water_muffle(amount: float) -> void:
+	if instance != null and is_instance_valid(instance):
+		instance._water_muffle = amount
 
 
 static func set_pause_muffle(paused: bool) -> void:
@@ -918,6 +1035,8 @@ func _update_acoustics(delta: float) -> void:
 		_dmg_muffle = maxf(0.0, _dmg_muffle - delta * 2.4)
 	if _master_lp != null and not _pause_muffled:
 		var target_cut := lerpf(20500.0, 950.0, _dmg_muffle * _dmg_muffle)
+		if _water_muffle > 0.0:
+			target_cut = minf(target_cut, 20500.0 * pow(WATER_HZ / 20500.0, _water_muffle))
 		_master_lp.cutoff_hz = lerpf(_master_lp.cutoff_hz, target_cut, clampf(14.0 * delta, 0.0, 1.0))
 
 

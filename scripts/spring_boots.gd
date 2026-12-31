@@ -172,7 +172,7 @@ func _finish() -> void:
 	_player._recharge_air_jump()
 	_set_hud_visible(true)
 	if _director != null:
-		_director.show_slowmo_prompt("l2_double_jump", "DOUBLE JUMP", "JUMP, THEN PRESS [{JUMP}] AGAIN IN MID-AIR.", "jump", "jump")
+		_director.show_slowmo_prompt("l2_double_jump", "DOUBLE JUMP", "PRESS [{JUMP}] AGAIN IN MID-AIR.", "jump", "jump")
 	queue_free()
 
 

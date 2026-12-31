@@ -28,13 +28,15 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 p = (floor(spot.xy / 0.03) + 0.5) * 0.03;
+	float unit = clamp(min(size.x, size.y) / 0.9, 0.34, 1.0);
+	float grid = 0.03 * mix(unit, 1.0, 0.35);
+	vec2 p = (floor(spot.xy / grid) + 0.5) * grid;
 	vec2 gap = size * 0.5 - abs(p);
 	float edge = min(gap.x, gap.y);
-	vec3 col = mix(plate, trim, step(0.07, edge) * step(edge, 0.13));
+	vec3 col = mix(plate, trim, step(0.07 * unit, edge) * step(edge, 0.13 * unit));
 	float dirt = cloud(p * 1.7) * 0.6 + cloud(p * 6.0) * 0.4;
 	col *= 0.74 + 0.40 * dirt;
-	float bolt = length(gap - vec2(0.21));
+	float bolt = length(gap - vec2(0.21 * unit)) / unit;
 	float chip = cloud(p * 5.0 + 9.0) * 0.55 + cloud(p * 15.0) * 0.45 + smoothstep(0.30, 0.0, edge) * 0.24 + smoothstep(0.22, 0.0, bolt) * 0.30;
 	float bare = step(1.05 - worn * 0.42, chip);
 	float drip = step(0.72, cloud(vec2(p.x * 14.0, p.y * 0.9))) * smoothstep(0.2, 0.0, gap.y - 0.5 + cloud(vec2(p.x * 9.0, 3.0)) * 0.5) * step(0.0, p.y);

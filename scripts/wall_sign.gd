@@ -64,7 +64,7 @@ func _build() -> void:
 	if look != Look.PAINT:
 		var tones: Array = PLATES[look]
 		paint = tones[2]
-		room = Vector2(board.x - 0.62, board.y - 0.5)
+		room = board - Vector2(minf(0.62, board.x * 0.2), minf(0.5, board.y * 0.42))
 		add_child(make_plate(board, tones[0], tones[1], float(hash(text) % 97) + position.x))
 	if hanger > 0.0:
 		for s: float in [-0.36, 0.36]:
@@ -75,7 +75,7 @@ func _build() -> void:
 		shift = -float(arrow) * (span * 0.5 + 0.08)
 		_draw_arrow(Vector3(float(arrow) * (room.x - span) * 0.5, 0.0, 0.066), span, paint)
 		room.x -= span + 0.16
-	add_child(make_text(text, room, Vector3(shift, 0.0, 0.064 if look != Look.PAINT else 0.012), paint))
+	add_child(make_text(text, room, Vector3(shift, 0.0, 0.064 if look != Look.PAINT else 0.012), paint, 0.4 if board.y > 1.1 else 0.1))
 
 
 func _draw_arrow(at: Vector3, span: float, paint: Color) -> void:
