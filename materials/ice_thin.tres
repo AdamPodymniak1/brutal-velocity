@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/ice.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://assets/textures/ice/ice_cracks.png" id="2"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/cracks = ExtResource("2")
+shader_parameter/moves = true
+shader_parameter/thick = 0.25
+shader_parameter/deep = Color(0.30, 0.46, 0.54, 1)
+shader_parameter/body = Color(0.52, 0.70, 0.78, 1)
+shader_parameter/frosty = 0.55
+shader_parameter/webbed = 0.85

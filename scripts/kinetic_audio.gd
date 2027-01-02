@@ -319,6 +319,12 @@ func _load_audio_library() -> void:
 		"step_concrete_04": "res://assets/audio/foley/step_concrete_04.ogg",
 		"step_concrete_05": "res://assets/audio/foley/step_concrete_05.ogg",
 		"step_concrete_06": "res://assets/audio/foley/step_concrete_06.ogg",
+		"grip_step_01": "res://assets/audio/foley/grip_step_01.wav",
+		"grip_step_02": "res://assets/audio/foley/grip_step_02.wav",
+		"grip_step_03": "res://assets/audio/foley/grip_step_03.wav",
+		"grip_step_04": "res://assets/audio/foley/grip_step_04.wav",
+		"grip_on": "res://assets/audio/foley/grip_on.wav",
+		"grip_off": "res://assets/audio/foley/grip_off.wav",
 		"step_grit_01": "res://assets/audio/foley/step_grit_01.ogg",
 		"step_grit_02": "res://assets/audio/foley/step_grit_02.ogg",
 		"land_heavy_01": "res://assets/audio/foley/land_heavy_01.ogg",
@@ -431,6 +437,76 @@ func _load_audio_library() -> void:
 		"dread_hit": "res://assets/audio/bunker/dread_hit.wav",
 		"pipe_burst_01": "res://assets/audio/bunker/pipe_burst_01.wav",
 		"pipe_burst_02": "res://assets/audio/bunker/pipe_burst_02.wav",
+		"bug_die": "res://assets/audio/frost/bug_die.wav",
+		"bug_horn": "res://assets/audio/frost/bug_horn.wav",
+		"bug_hurt": "res://assets/audio/frost/bug_hurt.wav",
+		"bug_radio": "res://assets/audio/frost/bug_radio.wav",
+		"bug_rev": "res://assets/audio/frost/bug_rev.wav",
+		"bug_step_01": "res://assets/audio/frost/bug_step_01.wav",
+		"bug_step_02": "res://assets/audio/frost/bug_step_02.wav",
+		"bug_step_03": "res://assets/audio/frost/bug_step_03.wav",
+		"cart_clack": "res://assets/audio/frost/cart_clack.wav",
+		"cart_roll": "res://assets/audio/frost/cart_roll.wav",
+		"drum_turn": "res://assets/audio/frost/drum_turn.wav",
+		"ice_break_01": "res://assets/audio/frost/ice_break_01.wav",
+		"ice_break_02": "res://assets/audio/frost/ice_break_02.wav",
+		"ice_crack_01": "res://assets/audio/frost/ice_crack_01.wav",
+		"ice_crack_02": "res://assets/audio/frost/ice_crack_02.wav",
+		"ice_crack_03": "res://assets/audio/frost/ice_crack_03.wav",
+		"ice_freeze": "res://assets/audio/frost/ice_freeze.wav",
+		"ice_step_01": "res://assets/audio/frost/ice_step_01.wav",
+		"ice_step_02": "res://assets/audio/frost/ice_step_02.wav",
+		"ice_step_03": "res://assets/audio/frost/ice_step_03.wav",
+		"mimic_bite": "res://assets/audio/frost/mimic_bite.wav",
+		"mimic_rattle_01": "res://assets/audio/frost/mimic_rattle_01.wav",
+		"mimic_rattle_02": "res://assets/audio/frost/mimic_rattle_02.wav",
+		"mimic_step_01": "res://assets/audio/frost/mimic_step_01.wav",
+		"mimic_step_02": "res://assets/audio/frost/mimic_step_02.wav",
+		"mimic_step_03": "res://assets/audio/frost/mimic_step_03.wav",
+		"mimic_wake": "res://assets/audio/frost/mimic_wake.wav",
+		"rack_arm": "res://assets/audio/frost/rack_arm.wav",
+		"rack_fire_01": "res://assets/audio/frost/rack_fire_01.wav",
+		"rack_fire_02": "res://assets/audio/frost/rack_fire_02.wav",
+		"rocket_loop": "res://assets/audio/frost/rocket_loop.wav",
+		"storm_loop": "res://assets/audio/storm/storm_loop.wav",
+		"aurora_song": "res://assets/audio/aurora/aurora_song.wav",
+		"aurora_rush": "res://assets/audio/aurora/aurora_rush.wav",
+		"aurora_lash_01": "res://assets/audio/aurora/aurora_lash_01.wav",
+		"aurora_lash_02": "res://assets/audio/aurora/aurora_lash_02.wav",
+		"aurora_lash_03": "res://assets/audio/aurora/aurora_lash_03.wav",
+		"aurora_warn": "res://assets/audio/aurora/aurora_warn.wav",
+		"aurora_cry_01": "res://assets/audio/aurora/aurora_cry_01.wav",
+		"aurora_cry_02": "res://assets/audio/aurora/aurora_cry_02.wav",
+		"aurora_cry_03": "res://assets/audio/aurora/aurora_cry_03.wav",
+		"aurora_burst": "res://assets/audio/aurora/aurora_burst.wav",
+		"aurora_hit_01": "res://assets/audio/aurora/aurora_hit_01.wav",
+		"aurora_hit_02": "res://assets/audio/aurora/aurora_hit_02.wav",
+		"aurora_hit_03": "res://assets/audio/aurora/aurora_hit_03.wav",
+		"aurora_fade": "res://assets/audio/aurora/aurora_fade.wav",
+		"yard_horn": "res://assets/audio/aurora/yard_horn.wav",
+		"deck_lift_01": "res://assets/audio/aurora/deck_lift_01.wav",
+		"deck_lift_02": "res://assets/audio/aurora/deck_lift_02.wav",
+		"jet_start": "res://assets/audio/aurora/jet_start.wav",
+		"jet_loop": "res://assets/audio/aurora/jet_loop.wav",
+		"rail_clack": "res://assets/audio/aurora/rail_clack.wav",
+		"train_horn": "res://assets/audio/aurora/train_horn.wav",
+		"line_bell": "res://assets/audio/storm/line_bell.wav",
+		"gust_01": "res://assets/audio/storm/gust_01.wav",
+		"gust_02": "res://assets/audio/storm/gust_02.wav",
+		"front_roll": "res://assets/audio/storm/front_roll.wav",
+		"frost_creep_01": "res://assets/audio/storm/frost_creep_01.wav",
+		"frost_creep_02": "res://assets/audio/storm/frost_creep_02.wav",
+		"frost_creep_03": "res://assets/audio/storm/frost_creep_03.wav",
+		"frost_creep_04": "res://assets/audio/storm/frost_creep_04.wav",
+		"shiver_01": "res://assets/audio/storm/shiver_01.wav",
+		"shiver_02": "res://assets/audio/storm/shiver_02.wav",
+		"shiver_03": "res://assets/audio/storm/shiver_03.wav",
+		"coke_loop": "res://assets/audio/storm/coke_loop.wav",
+		"coke_lit": "res://assets/audio/storm/coke_lit.wav",
+		"coke_out": "res://assets/audio/storm/coke_out.wav",
+		"lamp_burst_01": "res://assets/audio/storm/lamp_burst_01.wav",
+		"lamp_burst_02": "res://assets/audio/storm/lamp_burst_02.wav",
+		"frozen_end": "res://assets/audio/storm/frozen_end.wav",
 		"sinew_loop": "res://assets/audio/bunker/sinew_loop.wav",
 		"sinew_taut": "res://assets/audio/bunker/sinew_taut.wav",
 		"sinew_warn": "res://assets/audio/bunker/sinew_warn.wav",
@@ -571,7 +647,7 @@ func _load_audio_library() -> void:
 		if ResourceLoader.exists(p):
 			var st := ResourceLoader.load(p) as AudioStream
 			if st != null:
-				if k == "sinew_loop" or k == "sinew_taut":
+				if k == "sinew_loop" or k == "sinew_taut" or k == "bug_radio" or k == "rocket_loop" or k == "drum_turn" or k == "cart_roll" or k == "coke_loop" or k == "storm_loop":
 					st = get_loop(paths[k])
 				if loop_keys.has(k) and st is AudioStreamOggVorbis:
 					(st as AudioStreamOggVorbis).loop = true
@@ -879,6 +955,12 @@ func _on_footstep(intensity: float, is_wall: bool) -> void:
 	if _muted or _player == null:
 		return
 	_step_idx = (_step_idx + 1) % 6
+	if _player.on_ice and not is_wall:
+		play_2d("ice_step_0%d" % (_step_idx % 3 + 1), -13.0 + intensity * 4.0, 1.0, 0.08, BUS_FOLEY)
+		return
+	if _player.grip.on:
+		play_2d("grip_step_0%d" % (_step_idx % 4 + 1), -16.0 + intensity * 4.0, 1.0, 0.08, BUS_FOLEY)
+		return
 	var step_key := "step_concrete_0%d" % (_step_idx + 1)
 	if is_wall:
 		play_2d(step_key, -10.5 + intensity * 4.0, 1.18, 0.07, BUS_FOLEY)

@@ -9,6 +9,7 @@ const PEDESTAL_RESTOCK_SEC := 1.2
 const HUNT_COUNT := 4
 const HUNT_SEC := 7.0
 const HUNT_STEP := 0.5
+const EXPOSE_STEP := 0.3
 
 @export var arena_id: String = "wave_arena_1"
 @export var arena_title: String = "WAVE ARENA"
@@ -72,6 +73,7 @@ var _gate: ArenaBarrier = null
 var _pedestal_cd: float = 0.0
 var _hunt_wait: float = 0.0
 var _hunt_last: int = -1
+var _expose_wait: float = 0.0
 var _lone: Dictionary = {}
 var _pack: PackHunt = null
 var _levers: Array[BunkerSwitch] = []
@@ -209,6 +211,18 @@ func get_pack() -> Array[KineticEnemy]:
 func get_wave_size() -> int:
 	var wave := _wave_indices[_current_wave_pos] if _current_wave_pos >= 0 and _current_wave_pos < _wave_indices.size() else -1
 	return _foes.filter(func(e: KineticEnemy) -> bool: return is_instance_valid(e) and e.wave_index == wave).size()
+
+
+func _expose_mimics(delta: float) -> bool:
+	_expose_wait -= delta
+	var foes := get_pack()
+	if foes.is_empty() or not foes.all(func(e: KineticEnemy) -> bool: return e.enemy_type == KineticEnemy.EnemyType.MIMIC):
+		return false
+	if _expose_wait <= 0.0:
+		_expose_wait = EXPOSE_STEP
+		for e in foes:
+			e.expose_mimic()
+	return true
 
 
 func _update_pack(delta: float) -> void:
@@ -554,7 +568,8 @@ func _process(delta: float) -> void:
 					_equip_wave_weapon(_current_wave_pos)
 			else:
 				_rearm_timer = 0.0
-	if not den_from.is_empty() and _player != null and is_instance_valid(_player) and not _player.is_dead:
+	var bare := _player != null and is_instance_valid(_player) and not _player.is_dead and _expose_mimics(delta)
+	if not bare and not den_from.is_empty() and _player != null and is_instance_valid(_player) and not _player.is_dead:
 		_update_pack(delta)
 	if not hunt_spots.is_empty() and _player != null and is_instance_valid(_player) and not _player.is_dead:
 		_update_hunt(delta)

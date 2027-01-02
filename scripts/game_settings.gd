@@ -14,15 +14,20 @@ const STORY_LEVELS: Dictionary = {
 	"level7": {"story_id": 90013, "speedrun_id": 90014, "beaten_key": "level7_beaten"},
 	"level8": {"story_id": 90015, "speedrun_id": 90016, "beaten_key": "level8_beaten"},
 	"level9": {"story_id": 90017, "speedrun_id": 90018, "beaten_key": "level9_beaten"},
+	"level10": {"story_id": 90019, "speedrun_id": 90020, "beaten_key": "level10_beaten"},
+	"level11": {"story_id": 90021, "speedrun_id": 90022, "beaten_key": "level11_beaten"},
+	"level12": {"story_id": 90023, "speedrun_id": 90024, "beaten_key": "level12_beaten"},
 }
 const CUSTOM_LEVELS_PATH := "res://levels/custom_levels.json"
 
 const UPGRADES_PATH := "user://brutal_velocity_unlocks.cfg"
 const UPGRADE_DOUBLE_JUMP := "double_jump"
 const UPGRADE_GRAPPLE := "grapple"
+const UPGRADE_SPIKES := "spikes"
 const UPGRADE_NAMES: Dictionary = {
 	UPGRADE_DOUBLE_JUMP: "DOUBLE JUMP",
 	UPGRADE_GRAPPLE: "GRAPPLING HOOK",
+	UPGRADE_SPIKES: "SPIKED BOOTS",
 }
 const UPGRADES_OWNED_BY_DEFAULT := true
 
@@ -119,12 +124,45 @@ const MAP_LIST: Array[Dictionary] = [
 		"id": "level9",
 		"course_id": -9,
 		"name": "LEVEL 8",
-		"location_title": "LAST BUNKER",
+		"location_title": "DEEPEST BUNKER",
 		"sector_tag": "2129 KM FROM THE MINISTRY",
 		"subtitle": "",
 		"scene": "res://scenes/maps/level_9.tscn",
 		"is_course": false,
 		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
+	},
+	{
+		"id": "level10",
+		"course_id": -10,
+		"name": "LEVEL 9",
+		"location_title": "EMPTIED FOODHOUSE",
+		"sector_tag": "2128 KM FROM THE MINISTRY",
+		"subtitle": "",
+		"scene": "res://scenes/maps/level_10.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE, UPGRADE_SPIKES],
+	},
+	{
+		"id": "level11",
+		"course_id": -11,
+		"name": "LEVEL 10",
+		"location_title": "FROZEN ESTATE",
+		"sector_tag": "2127 KM FROM THE MINISTRY",
+		"subtitle": "",
+		"scene": "res://scenes/maps/level_11.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE, UPGRADE_SPIKES],
+	},
+	{
+		"id": "level12",
+		"course_id": -12,
+		"name": "LEVEL 11",
+		"location_title": "NORTHERN LIGHTS",
+		"sector_tag": "2126 KM FROM THE MINISTRY",
+		"subtitle": "",
+		"scene": "res://scenes/maps/level_12.tscn",
+		"is_course": false,
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE, UPGRADE_SPIKES],
 	},
 	{
 		"id": "sandbox",
@@ -135,7 +173,7 @@ const MAP_LIST: Array[Dictionary] = [
 		"subtitle": "",
 		"scene": "res://scenes/maps/sandbox.tscn",
 		"is_course": false,
-		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE],
+		"upgrades": [UPGRADE_DOUBLE_JUMP, UPGRADE_GRAPPLE, UPGRADE_SPIKES],
 	},
 ]
 

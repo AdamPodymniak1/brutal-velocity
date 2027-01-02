@@ -524,6 +524,8 @@ func hit_wall(hit: Dictionary, dir: Vector3, power: float) -> void:
 	var kind := get_surface(hit["collider"])
 	var at: Vector3 = hit["position"]
 	var n: Vector3 = hit["normal"]
+	if n.length_squared() < 0.5:
+		n = -dir.normalized()
 	var bounce := (dir.bounce(n) + n * 1.4).normalized()
 	var ground := find_ground(at + n * 0.3)
 	var near := at.distance_squared_to(_eye()) < 2500.0

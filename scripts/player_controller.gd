@@ -20,6 +20,7 @@ signal weapon_ammo_depleted(perk_type: int)
 signal player_damaged(amount: float, from_pos: Vector3)
 signal player_died(cause_source: String, final_damage: float)
 signal arena_cleared(gate_pos: Vector3)
+signal foe_felled(is_minor: bool)
 
 const ENCORE_GUN_POWER := 1.5
 const REVOLVER_PUSH := 5.0
@@ -35,8 +36,12 @@ const LIVE_WALL_PULL := 9.0
 const LIVE_WALL_HOLD := 2.6
 const LIVE_WALL_CLIMB := 34.0
 const BARGE_SPEED := 13.5
+const THIN_BARGE_SPEED := 6.5
 const PROP_BARGE_SPEED := 17.0
 const ARENA_RUN_SPEED := 14.6
+const ICE_SLIP := 0.34
+const ICE_STEER := 0.45
+const ICE_STOP := 0.10
 const ARENA_ACCEL := 1.4
 const ARENA_HOP_GAIN := 1.8
 const ARENA_HOP_SPEEDS := Vector2(14.0, 32.0)
@@ -45,6 +50,7 @@ const KICK_HEAL := 14.0
 const KICK_THROW := 21.0
 const KICK_THROW_GAIN := 0.95
 const FALL_CAUSE := "THE FALL"
+const COLD_CAUSE := "THE COLD"
 const GUN_TAIL := 56.0
 const LEG_TAIL := 40.0
 const CAPE_TAIL := 30.0
@@ -339,6 +345,9 @@ var _arena_pace: float = 0.0
 var _updraft_clear_y: float = INF
 var _updraft_target: Vector3 = Vector3.ZERO
 var moves: PerkMoves
+var grip: GripWalk
+var spikes_unlocked: bool = false
+var on_ice: bool = false
 
 var wrecking_timer: float = 0.0
 var wrecking_duration: float = 4.0
@@ -569,6 +578,7 @@ var _soft_particle_tex: Texture2D
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	moves = PerkMoves.new(self)
+	grip = GripWalk.new(self)
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.35
 	up_direction = Vector3.UP
@@ -646,6 +656,7 @@ func refresh_upgrades() -> void:
 	var scene_path := owner.scene_file_path if owner != null else ""
 	grapple_unlocked = GameSettings.owns_upgrade(GameSettings.UPGRADE_GRAPPLE) and not GameSettings.is_upgrade_limited(GameSettings.UPGRADE_GRAPPLE, scene_path)
 	double_jump_unlocked = GameSettings.owns_upgrade(GameSettings.UPGRADE_DOUBLE_JUMP) and not GameSettings.is_upgrade_limited(GameSettings.UPGRADE_DOUBLE_JUMP, scene_path)
+	spikes_unlocked = GameSettings.owns_upgrade(GameSettings.UPGRADE_SPIKES) and not GameSettings.is_upgrade_limited(GameSettings.UPGRADE_SPIKES, scene_path)
 	if not grapple_unlocked:
 		if grapple_mode == GrappleMode.TETHER:
 			_release_grapple(false, false)
@@ -1288,7 +1299,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		rotate_y(-mm.relative.x * mouse_sensitivity)
+		rotate_object_local(Vector3.UP, -mm.relative.x * mouse_sensitivity)
 		_pitch = clampf(_pitch - mm.relative.y * mouse_sensitivity, deg_to_rad(-88.0), deg_to_rad(88.0))
 		_wpn_sway_x = clampf(_wpn_sway_x - mm.relative.x * 0.00055, -0.045, 0.045)
 		_wpn_sway_y = clampf(_wpn_sway_y + mm.relative.y * 0.00045, -0.035, 0.035)
@@ -1449,6 +1460,8 @@ func _physics_process(delta: float) -> void:
 			_ghost_samples.append(rotation.y)
 
 	if noclip_mode:
+		if grip.on:
+			grip.reset()
 		_process_noclip_movement(delta)
 		_update_collider_height(delta)
 		_update_state_enum()
@@ -1456,6 +1469,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if intro_locked or tutorial_completed_lock:
+		if grip.on:
+			grip.reset()
 		if cutscene_hold_player:
 			velocity = Vector3.ZERO
 			_update_collider_height(delta)
@@ -1561,6 +1576,12 @@ func _physics_process(delta: float) -> void:
 
 	if _is_vaulting:
 		_process_vault(move_dt)
+		_update_telemetry_and_visuals(delta)
+		return
+
+	if grip.process(move_dt, delta):
+		_update_collider_height(delta)
+		_update_state_enum()
 		_update_telemetry_and_visuals(delta)
 		return
 
@@ -1866,13 +1887,23 @@ func _get_arena_hop_gain(speed: float) -> float:
 	return ARENA_HOP_GAIN * (1.0 - smoothstep(ARENA_HOP_SPEEDS.x, ARENA_HOP_SPEEDS.y, speed)) * _arena_pace
 
 
+func _is_ice_under() -> bool:
+	if grip.on or not is_on_floor():
+		return false
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.4, 0.0), global_position - Vector3(0.0, 0.5, 0.0), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return not hit.is_empty() and (hit["collider"] as Node).is_in_group(IceDeck.GROUP)
+
+
 func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector2) -> void:
-	var slide_held := Input.is_action_pressed("slide")
+	on_ice = _is_ice_under()
+	var slip := ICE_SLIP if on_ice else 1.0
+	var slide_held := Input.is_action_pressed("slide") and not grip.on
 	var hvel := _surf_vel(velocity)
 	var speed := hvel.length()
 
 	if not _is_sliding:
-		if slide_held and (speed >= slide_min_speed or _get_slope_downhill_factor(wish_dir) > 0.18 or _is_crawl_ahead(wish_dir)):
+		if slide_held:
 			_start_slide(wish_dir, false, 0.0)
 			return
 	else:
@@ -1906,17 +1937,17 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 
 		if speed > 1.2 and (align < -0.20 or (pressing_back and align < 0.0)):
 			var opp := clampf((-align - 0.10) / 0.90, 0.40, 1.0)
-			var brake_rate := (back_brake_ground + speed * 1.65) * opp
+			var brake_rate := (back_brake_ground + speed * 1.65) * opp * slip
 			hvel = hvel.move_toward(Vector3.ZERO, brake_rate * delta)
 		elif speed <= run_speed + 0.25:
 			var target_vel := wish_dir * run_speed
 			var turn_boost := lerpf(1.9, 1.0, clampf(align, 0.0, 1.0))
-			hvel = hvel.move_toward(target_vel, effective_accel * turn_boost * delta)
+			hvel = hvel.move_toward(target_vel, effective_accel * turn_boost * slip * delta)
 		else:
 			var current_dir := hvel.normalized()
 			var steer_speed := lerpf(3.8, 6.6, speed_flow_t)
-			var new_dir := current_dir.slerp(wish_dir, clampf(steer_speed * delta, 0.0, 1.0)).normalized()
-			var decay := 0.0 if _bounce_grace_timer > 0.0 else flow_momentum_decay
+			var new_dir := current_dir.slerp(wish_dir, clampf(steer_speed * (ICE_STEER if on_ice else 1.0) * delta, 0.0, 1.0)).normalized()
+			var decay := 0.0 if _bounce_grace_timer > 0.0 or on_ice else flow_momentum_decay
 			var new_speed := maxf(run_speed, speed - decay * delta)
 			hvel = new_dir * new_speed
 	else:
@@ -1924,6 +1955,8 @@ func _process_ground_movement(delta: float, wish_dir: Vector3, input_vec: Vector
 		var stop_friction := lerpf(heavy_friction, 30.0, smoothstep(flow_threshold, overdrive_threshold, speed)) + speed * 0.45
 		if _bounce_grace_timer > 0.0:
 			stop_friction *= 0.15
+		if on_ice:
+			stop_friction *= ICE_STOP
 		hvel = hvel.move_toward(Vector3.ZERO, stop_friction * delta)
 
 	_set_surf_vel(hvel)
@@ -1995,18 +2028,6 @@ func _start_slide(wish_dir: Vector3, from_landing: bool, impact_speed: float) ->
 	_peak_fall_speed = 0.0
 
 
-func _is_crawl_ahead(wish_dir: Vector3) -> bool:
-	if wish_dir.length_squared() < 0.01:
-		return false
-	var way := wish_dir.normalized()
-	var space := get_world_3d().direct_space_state
-	var chest := global_position + Vector3(0.0, 1.5, 0.0)
-	var knee := global_position + Vector3(0.0, 0.5, 0.0)
-	var wall := PhysicsRayQueryParameters3D.create(chest, chest + way * 1.5, 1)
-	var hole := PhysicsRayQueryParameters3D.create(knee, knee + way * 2.2, 1)
-	return not space.intersect_ray(wall).is_empty() and space.intersect_ray(hole).is_empty()
-
-
 func _process_slide_physics(delta: float, wish_dir: Vector3, input_vec: Vector2) -> void:
 	var hvel := _surf_vel(velocity)
 	var speed := hvel.length()
@@ -2052,7 +2073,7 @@ func _process_slide_physics(delta: float, wish_dir: Vector3, input_vec: Vector2)
 			else:
 				speed = maxf(0.0, speed - slide_flat_friction * delta)
 	else:
-		var flat_drag := slide_flat_friction * (1.75 if wish_dir.length_squared() < 0.01 else 1.0)
+		var flat_drag := slide_flat_friction * (1.75 if wish_dir.length_squared() < 0.01 else 1.0) * (0.0 if on_ice else 1.0)
 		speed = maxf(0.0, speed - flat_drag * delta)
 
 	_set_surf_vel(_slide_dir * speed)
@@ -2253,6 +2274,8 @@ func _perform_jump_or_bounce(wish_dir: Vector3) -> void:
 
 func _is_no_wallrun(body: Object, side: Vector3 = Vector3.ZERO) -> bool:
 	var node := body as Node
+	if node is GripPlate:
+		return spikes_unlocked
 	if node == null or not node.is_in_group(&"no_wallrun"):
 		return false
 	return not node.has_meta(&"run_side") or side.dot(node.get_meta(&"run_side") as Vector3) < 0.5
@@ -3725,6 +3748,7 @@ func respawn_at_active() -> void:
 	_clear_slowmo_dur_ms = 0
 	arena_clear_banner_timer = 0.0
 	Engine.time_scale = 1.0
+	grip.reset()
 	global_transform = active_respawn
 	velocity = Vector3.ZERO
 	is_dead = false
@@ -4636,7 +4660,8 @@ func _update_fragile_hits(delta: float) -> void:
 	var forced := moves.is_gliding() or grapple_mode == GrappleMode.PULL or great_stomp_active
 	var dir := velocity.normalized()
 	var spd := velocity.length()
-	if not forced and Vector2(velocity.x, velocity.z).length() < BARGE_SPEED:
+	var flat := Vector2(velocity.x, velocity.z).length()
+	if not forced and flat < THIN_BARGE_SPEED:
 		return
 	var mid := global_position + Vector3(0.0, _current_col_height * 0.5, 0.0)
 	var reach := mid + dir * (spd * delta * 2.0 + 0.6)
@@ -4644,7 +4669,7 @@ func _update_fragile_hits(delta: float) -> void:
 		_barge_props(mid, dir, spd)
 	for n in get_tree().get_nodes_in_group(&"breakable_walls"):
 		var w := n as BreakableWall
-		if w == null or not w.fragile or not w.is_solid() or not w.is_swept(mid, reach):
+		if w == null or not w.fragile or not w.is_solid() or not forced and flat < (THIN_BARGE_SPEED if w.pane else BARGE_SPEED) or not w.is_swept(mid, reach):
 			continue
 		_smash_fragile(w, mid, dir, spd)
 		if not forced:
@@ -5153,6 +5178,12 @@ func die_from_fall() -> void:
 	_trigger_player_death(FALL_CAUSE, player_hp, global_position)
 
 
+func freeze_to_death() -> void:
+	if is_dead or god_mode:
+		return
+	_trigger_player_death(COLD_CAUSE, player_hp, global_position)
+
+
 func _trigger_player_death(cause_src: String, final_dmg: float, from_pos: Vector3) -> void:
 	if is_dead:
 		return
@@ -5184,7 +5215,7 @@ func _trigger_player_death(cause_src: String, final_dmg: float, from_pos: Vector
 	away.y = 0.0
 	var away_dir := away.normalized() if away.length_squared() > 0.01 else (global_basis.z).normalized()
 	_death_push_vel = away_dir * 7.5 + Vector3(0.0, 4.2, 0.0)
-	death_cause_text = "YOU FELL" if src == FALL_CAUSE else "ELIMINATED BY " + src
+	death_cause_text = "YOU FELL" if src == FALL_CAUSE else "YOU FROZE" if src == COLD_CAUSE else "ELIMINATED BY " + src
 	death_cause_timer = 3.2
 	_spawn_player_death_explosion(from_pos)
 	KineticAudio.play_death_cue()
@@ -5209,6 +5240,7 @@ func notify_enemy_hit(killed: bool, is_minor: bool = false) -> void:
 	hitmarker_kill = killed
 	if killed:
 		moves.notify_kill()
+		foe_felled.emit(is_minor)
 		if is_minor:
 			crosshair_bloom = minf(1.4, crosshair_bloom + 0.18)
 			if player_hp < player_max_hp:
@@ -6337,7 +6369,7 @@ func _update_state_enum() -> void:
 		state = MoveState.CROUCH
 	elif _is_sliding:
 		state = MoveState.SLIDING
-	elif not is_on_floor():
+	elif not is_on_floor() and not grip.on:
 		state = MoveState.SLAM_DIVE if _is_slamming else MoveState.AIRBORNE
 	elif horiz_speed < 0.8:
 		state = MoveState.IDLE
@@ -6348,7 +6380,7 @@ func _update_state_enum() -> void:
 
 
 func _update_displayed_speed(delta: float) -> void:
-	var raw := minf(Vector2(velocity.x, velocity.z).length(), _effective_speed_cap())
+	var raw := minf(velocity.length() if grip.on else Vector2(velocity.x, velocity.z).length(), _effective_speed_cap())
 	if grapple_mode == GrappleMode.TETHER:
 		_speed_display_blend = 0.35
 		var carry := minf(_grapple_carry_speed(_grapple_entry_speed), _effective_speed_cap())
@@ -6373,7 +6405,7 @@ func _update_telemetry_and_visuals(delta: float) -> void:
 	if course_active:
 		course_peak_speed = maxf(course_peak_speed, sustained_speed)
 
-	var vert_rush := maxf(0.0, absf(velocity.y) - 10.0) * 0.78
+	var vert_rush := 0.0 if grip.on else maxf(0.0, absf(velocity.y) - 10.0) * 0.78
 	var effective_vis_speed := maxf(horiz_speed, vert_rush)
 	var target_sn := clampf(effective_vis_speed / 16.5, 0.0, 1.5)
 	speed_norm = lerpf(speed_norm, target_sn, clampf(12.5 * delta, 0.0, 1.0))
@@ -6840,7 +6872,7 @@ func _update_camera_rig(delta: float) -> void:
 
 	var bob_y := 0.0
 	var bob_roll := 0.0
-	if is_on_floor() and (not _is_sliding or _is_crouching) and _active_rail == null and grapple_mode == GrappleMode.NONE and horiz_speed > 0.8:
+	if (is_on_floor() or grip.on) and (not _is_sliding or _is_crouching) and _active_rail == null and grapple_mode == GrappleMode.NONE and horiz_speed > 0.8:
 		var freq := lerpf(9.2, 16.8, clampf(horiz_speed / 15.0, 0.0, 1.0)) * (0.8 if _is_crouching else 1.0)
 		_bob_phase += delta * freq
 		var glide := 1.0 - 0.58 * smoothstep(13.0, 28.0, horiz_speed)
@@ -6885,6 +6917,7 @@ func _update_camera_rig(delta: float) -> void:
 	var lean_target := clampf(local_vel.x * 0.0052, -0.088, 0.088)
 	_cam_lean_x = lerpf(_cam_lean_x, lean_target, clampf(8.8 * delta, 0.0, 1.0))
 
+	camera.position = Vector3.ZERO
 	head.position = Vector3(shake_x + wind_x + _cam_lean_x, _current_eye_height + _cam_land_dip + bob_y + shake_y + wind_y, 0.0)
 	camera.rotation = Vector3(
 		clampf(_pitch + _cam_pitch_kick + heavy_lunge_pitch, deg_to_rad(-89.0), deg_to_rad(89.0)),
@@ -6900,8 +6933,9 @@ func _update_camera_rig(delta: float) -> void:
 		target_fov += 5.5
 	elif _is_slamming and not is_on_floor():
 		target_fov += 9.0 + clampf(_slam_time * 9.0, 0.0, 6.5)
-	elif velocity.y > 10.5:
+	elif velocity.y > 10.5 and not grip.on:
 		target_fov += clampf((velocity.y - 10.5) * 0.48, 0.0, 11.0)
 	elif _is_wallrunning:
 		target_fov += 5.5 - wall_cap_drag * 3.5
 	camera.fov = lerpf(camera.fov, clampf(target_fov, 76.0, 125.0), clampf(10.5 * delta, 0.0, 1.0))
+	grip.settle(delta)

@@ -301,6 +301,7 @@ func _draw() -> void:
 		return
 
 	_draw_crosshair_and_arc(center)
+	_draw_plumb(center)
 	_draw_incoming_threat_radar(center)
 	_draw_damage_direction_indicators(center)
 
@@ -467,6 +468,7 @@ func _draw_px_text(font: Font, pos: Vector2, text: String, align: HorizontalAlig
 
 func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	_draw_minimal_crosshair_and_arc(center)
+	_draw_plumb(center)
 	_draw_minimal_incoming_radar(center)
 	_draw_minimal_damage_dirs(center)
 
@@ -489,7 +491,6 @@ func _draw_minimal_hud(sz: Vector2, center: Vector2) -> void:
 	_draw_perk_aids(center)
 	_draw_minimal_echo_marker()
 	_draw_minimal_timer(sz)
-	_draw_arena_tally(sz)
 
 	if _loc_banner_elapsed < _loc_banner_duration:
 		_draw_location_banner(sz, center)
@@ -598,6 +599,26 @@ func _draw_minimal_crosshair_and_arc(center: Vector2) -> void:
 		if dj_ready:
 			draw_rect(Rect2(jp + Vector2(2.0, 2.0), Vector2(28.0, 4.0)), MIN_SHADOW, true)
 		draw_rect(Rect2(jp, Vector2(28.0, 4.0)), dj_col, true)
+
+
+func _draw_plumb(center: Vector2) -> void:
+	var shown := _player.grip.plumb
+	if shown <= 0.01:
+		return
+	var down := _player.camera.global_basis.inverse() * Vector3.DOWN
+	var flat := Vector2(down.x, -down.y)
+	if flat.length() < 0.12:
+		return
+	var way := flat.normalized()
+	var string := smoothstep(0.12, 0.6, flat.length())
+	var from := center + way * 64.0
+	var to := from + way * lerpf(8.0, 26.0, string)
+	var tint := Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.85 * shown * string)
+	_draw_px_line(from, to, tint, 2.0, true)
+	var side := way.orthogonal()
+	var bob := PackedVector2Array([to + side * 6.0, to - side * 6.0, to + way * 13.0])
+	draw_colored_polygon(PackedVector2Array([bob[0] + Vector2(2.0, 2.0), bob[1] + Vector2(2.0, 2.0), bob[2] + Vector2(2.0, 2.0)]), Color(MIN_SHADOW.r, MIN_SHADOW.g, MIN_SHADOW.b, tint.a * 0.8))
+	draw_colored_polygon(bob, tint)
 
 
 func _draw_minimal_crosshair_hp(center: Vector2) -> void:
@@ -1491,22 +1512,6 @@ func _draw_minimal_timer(sz: Vector2) -> void:
 	_draw_px_box(Rect2(x, y, w, h), MIN_BG, MIN_BORDER, acc, 1)
 	var time_str := _format_time(_player.course_timer) if _player.course_active else "--:--.--"
 	_draw_px_text(_font_mono, Vector2(x + 6.0, y + 25.0), time_str, HORIZONTAL_ALIGNMENT_CENTER, w - 16.0, 16, MIN_BONE if _player.course_active else MIN_MUTED)
-
-
-func _draw_arena_tally(sz: Vector2) -> void:
-	for n in get_tree().get_nodes_in_group(&"wave_arenas"):
-		var wa := n as WaveArena
-		if wa == null or not wa.is_running() or not wa.seals_arena or not wa.has_single_wave() or wa.is_boss:
-			continue
-		var tally := wa.get_tally()
-		if tally.y <= 0:
-			return
-		var gap := 14.0
-		var x := roundf((sz.x - gap * float(tally.y) + 4.0) / 4.0) * 2.0
-		for i in range(tally.y):
-			var alive := i >= tally.y - tally.x
-			_draw_px_rect(Vector2(x + gap * float(i), 26.0 if alive else 30.0), Vector2(10.0, 14.0 if alive else 6.0), MIN_RUST if alive else Color(MIN_BONE.r, MIN_BONE.g, MIN_BONE.b, 0.30))
-		return
 
 
 func _draw_minimal_finish_banner(center: Vector2) -> void:

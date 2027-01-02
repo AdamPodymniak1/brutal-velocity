@@ -24,9 +24,9 @@ func get_level_id() -> String:
 
 func _build_overlay_ui() -> void:
 	super._build_overlay_ui()
-	_intro_title.text = "LAST BUNKER"
+	_intro_title.text = "DEEPEST BUNKER"
 	_intro_sub.text = "2129 KM FROM THE MINISTRY"
-	_finish_sub.text = "LAST BUNKER  //  2129 KM FROM THE MINISTRY"
+	_finish_sub.text = "DEEPEST BUNKER  //  2129 KM FROM THE MINISTRY"
 
 
 func _setup_tutorial_enhancements() -> void:

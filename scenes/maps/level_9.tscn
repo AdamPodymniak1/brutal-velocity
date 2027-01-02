@@ -5405,7 +5405,7 @@ directional_shadow_pancake_size = 180.0
 [node name="BrutalistWorld" type="Node3D" parent="." unique_id=275698829]
 script = ExtResource("1_l54gs")
 map_mode = "custom"
-custom_course_title = "LAST BUNKER"
+custom_course_title = "DEEPEST BUNKER"
 custom_total_checkpoints = 5
 custom_spawn_pos = Vector3(-1, 0.02, 3003.4)
 
@@ -6324,7 +6324,7 @@ script = ExtResource("27_kgdpn")
 checkpoint_index = 1
 total_checkpoints = 5
 course_id = 0
-course_title = "LAST BUNKER"
+course_title = "DEEPEST BUNKER"
 respawn_offset = Vector3(0, 1.4, 1.5)
 
 [node name="LeftPillar" type="StaticBody3D" parent="BrutalistWorld/CustomLevel/Checkpoint" unique_id=622955423 groups=["hollow"]]
@@ -8678,7 +8678,7 @@ script = ExtResource("27_kgdpn")
 checkpoint_index = 2
 total_checkpoints = 5
 course_id = 0
-course_title = "LAST BUNKER"
+course_title = "DEEPEST BUNKER"
 respawn_offset = Vector3(0, 1.4, 1.5)
 respawn_yaw_deg = -90.0
 
@@ -11425,7 +11425,7 @@ script = ExtResource("27_kgdpn")
 checkpoint_index = 3
 total_checkpoints = 5
 course_id = 0
-course_title = "LAST BUNKER"
+course_title = "DEEPEST BUNKER"
 respawn_offset = Vector3(0, 1.4, 1.5)
 respawn_yaw_deg = -90.0
 
@@ -14052,7 +14052,7 @@ script = ExtResource("27_kgdpn")
 checkpoint_index = 4
 total_checkpoints = 5
 course_id = 0
-course_title = "LAST BUNKER"
+course_title = "DEEPEST BUNKER"
 respawn_offset = Vector3(0, 1.4, 1.5)
 respawn_yaw_deg = -90.0
 
@@ -15471,7 +15471,7 @@ script = ExtResource("27_kgdpn")
 checkpoint_index = 5
 total_checkpoints = 5
 course_id = 0
-course_title = "LAST BUNKER"
+course_title = "DEEPEST BUNKER"
 respawn_offset = Vector3(0, 1.4, 1.5)
 respawn_yaw_deg = -90.0
 

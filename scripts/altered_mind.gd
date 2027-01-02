@@ -145,6 +145,10 @@ func is_busy() -> bool:
 	return _e.enemy_type != Kind.CENSER and _step != 0
 
 
+func spare(amount: float) -> float:
+	return amount
+
+
 func is_frozen() -> bool:
 	return _e.enemy_type == Kind.ICON and _step == 0 and _seen
 

@@ -104,6 +104,64 @@ const LEVEL_7_LOCATIONS: Array[Dictionary] = [
 	{"id": "l6_engine", "label": "Level 6: 15. The Engine Room (CP13)", "pos": Vector3(645.7, -354.75, -1545.3), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l6_down", "label": "Level 6: 16. The Way Down (CP14)", "pos": Vector3(645.7, -354.75, -1653.5), "yaw": 0.0, "course": false, "cid": 0},
 ]
+const LEVEL_11_LOCATIONS: Array[Dictionary] = [
+	{"id": "l10_dock", "label": "Level 10: 1. The Ropeway", "pos": Vector3(0.00, 0.05, 2380.00), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_bridge", "label": "Level 10: 2. The Bridge", "pos": Vector3(0.00, 0.05, 2348.80), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_flats", "label": "Level 10: 3. The Flats", "pos": Vector3(0.00, 0.65, 2147.30), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_gusts", "label": "Level 10: 4. The Crosswind", "pos": Vector3(1.00, -3.05, 1661.50), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_block", "label": "Level 10: 5. The Tenement", "pos": Vector3(1.00, -5.45, 1414.50), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_turning", "label": "Level 10: 6. The Turning Flats", "pos": Vector3(1.00, 6.55, 1338.50), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_towers", "label": "Level 10: 7. The Hollow Towers", "pos": Vector3(10.40, 11.95, 976.50), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_hunt", "label": "Level 10: 8. The Rooftop Hunt", "pos": Vector3(10.40, -59.05, 512.14), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_boiler", "label": "Level 10: 9. The Boiler House", "pos": Vector3(10.40, -52.05, -88.86), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_clinic", "label": "Level 10: 10. The Clinic", "pos": Vector3(25.28, -58.22, -277.70), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_facade", "label": "Level 10: 11. The Long Facade", "pos": Vector3(25.28, -52.22, -363.70), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_roofs", "label": "Level 10: 12. The Roofs", "pos": Vector3(8.83, -43.19, -788.75), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_up", "label": "Level 10: 13. The High Line", "pos": Vector3(8.83, -43.19, -884.75), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l10_station", "label": "Level 10: 14. The Upper Station", "pos": Vector3(6.83, -8.39, -1667.75), "yaw": 0.0, "course": false, "cid": 0},
+]
+const LEVEL_12_LOCATIONS: Array[Dictionary] = [
+	{"id": "l11_bridge", "label": "Level 11: 1. The Service Bridge", "pos": Vector3(0.00, 0.05, 2380.00), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_observatory", "label": "Level 11: 2. The Observatory", "pos": Vector3(0.00, 0.05, 2355.30), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_dishes", "label": "Level 11: 3. The Dishes", "pos": Vector3(0.00, -6.55, 2082.30), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_antennas", "label": "Level 11: 4. The Antenna Field", "pos": Vector3(4.20, -6.55, 1644.32), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_array", "label": "Level 11: 5. The Great Array", "pos": Vector3(4.20, -43.15, 1111.08), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_relay", "label": "Level 11: 6. The Relay Blocks", "pos": Vector3(-18.25, -28.92, 604.73), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_lines", "label": "Level 11: 7. The Power Lines", "pos": Vector3(-18.25, -73.95, 56.13), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_last", "label": "Level 11: 8. The Last Run", "pos": Vector3(-18.25, -34.52, -627.27), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_receiver", "label": "Level 11: 9. The Receiver", "pos": Vector3(-31.65, -17.02, -1334.24), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l11_station", "label": "Level 11: 10. The Station", "pos": Vector3(-31.65, -17.02, -1420.34), "yaw": 0.0, "course": false, "cid": 0},
+]
+
+const LEVEL_10_LOCATIONS: Array[Dictionary] = [
+	{"id": "l9_door", "label": "Level 9: 1. The Locked Door", "pos": Vector3(0.00, 0.05, 2383.50), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_boots", "label": "Level 9: 2. The Spiked Boots", "pos": Vector3(0.00, 0.05, 2358.00), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_wall", "label": "Level 9: 3. The Climbing Mesh", "pos": Vector3(0.00, 0.05, 2337.40), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_side", "label": "Level 9: 4. The Twisted Mesh (CP1)", "pos": Vector3(0.00, 12.05, 2292.20), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_roof", "label": "Level 9: 5. The Ceiling (CP2)", "pos": Vector3(0.00, 12.05, 2233.00), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_leap", "label": "Level 9: 6. The Two Walls (CP3)", "pos": Vector3(0.00, 12.05, 2158.80), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_gate", "label": "Level 9: 7. The Exit Gate (CP4)", "pos": Vector3(-4.00, 9.05, 2087.60), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_out", "label": "Level 9: 8. Emptied Foodhouse", "pos": Vector3(-4.00, 9.05, 2051.60), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_ice", "label": "Level 9: 9. The Ice Slabs", "pos": Vector3(-4.00, 9.05, 2015.60), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_pipe", "label": "Level 9: 10. The Frozen Pipes (CP5)", "pos": Vector3(-1.20, 0.25, 1726.10), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_store", "label": "Level 9: 11. The Cold Store (CP6)", "pos": Vector3(-32.00, 1.78, 1330.70), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_freeze", "label": "Level 9: 12. The Blast Freezer", "pos": Vector3(-32.00, 1.78, 1241.70), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_meat", "label": "Level 9: 13. The Carcass Line", "pos": Vector3(-33.00, -5.22, 974.20), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_brine", "label": "Level 9: 14. The Brine Hall", "pos": Vector3(-33.00, -5.22, 753.80), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_garage", "label": "Level 9: 15. The Motor Pool", "pos": Vector3(-33.00, -10.82, 554.80), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_mill", "label": "Level 9: 16. The Mill", "pos": Vector3(-33.00, -10.82, 480.80), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_shaft", "label": "Level 9: 17. The Steam Shaft", "pos": Vector3(-33.00, -12.82, 223.00), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_second", "label": "Level 9: 18. The Second District", "pos": Vector3(-7.00, -6.82, -151.70), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_battery", "label": "Level 9: 19. The Battery", "pos": Vector3(-15.00, -7.42, -192.30), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_chute", "label": "Level 9: 20. The Icefall", "pos": Vector3(-15.00, -7.42, -292.30), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_silo", "label": "Level 9: 21. The Silo Spiral", "pos": Vector3(-13.50, -26.02, -674.90), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_blocks", "label": "Level 9: 22. The Tower Blocks", "pos": Vector3(-36.55, -27.49, -1056.55), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_climb", "label": "Level 9: 23. The High Roofs", "pos": Vector3(-36.55, -17.49, -1174.55), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_station", "label": "Level 9: 24. The Ropeway", "pos": Vector3(-34.55, -0.49, -1404.65), "yaw": 0.0, "course": false, "cid": 0},
+	{"id": "l9_end", "label": "Level 9: 25. The Cable Car", "pos": Vector3(-34.55, -0.49, -1499.65), "yaw": 0.0, "course": false, "cid": 0},
+]
+
+
 const LEVEL_9_LOCATIONS: Array[Dictionary] = [
 	{"id": "l8_lift", "label": "Level 8: 1. The Lift", "pos": Vector3(0.0, 0.05, 2998.0), "yaw": 0.0, "course": false, "cid": 0},
 	{"id": "l8_hall", "label": "Level 8: 2. The Hall of Hands", "pos": Vector3(0.0, 0.05, 2960.0), "yaw": 0.0, "course": false, "cid": 0},
@@ -230,6 +288,9 @@ const ENEMY_ENTRIES: Array[Dictionary] = [
 	{"id": "icon", "type": 9, "label": "Icon (Moves When Unseen)", "color": Color(0.78, 0.60, 0.30)},
 	{"id": "censer", "type": 10, "label": "Censer (Burning Incense)", "color": Color(0.82, 0.48, 0.24)},
 	{"id": "seraph", "type": 11, "label": "Seraph (Low And High Beams)", "color": Color(0.80, 0.70, 0.48)},
+	{"id": "mimic", "type": 12, "label": "Mimic (Hides As A Prop)", "color": Color(0.78, 0.74, 0.66)},
+	{"id": "wreck", "type": 13, "label": "Wreck (Car Bug, Rams And Harpoons)", "color": Color(0.46, 0.57, 0.60)},
+	{"id": "launcher", "type": 14, "label": "Katyusha (Rocket Bug)", "color": Color(0.48, 0.52, 0.32)},
 ]
 
 
@@ -463,12 +524,18 @@ func _get_available_locations() -> Array[Dictionary]:
 			places = LEVEL_8_LOCATIONS
 		elif director.get_level_id() == "level9":
 			places = LEVEL_9_LOCATIONS
+		elif director.get_level_id() == "level10":
+			places = LEVEL_10_LOCATIONS
+		elif director.get_level_id() == "level11":
+			places = LEVEL_11_LOCATIONS
+		elif director.get_level_id() == "level12":
+			places = LEVEL_12_LOCATIONS
 		elif director is LevelWipDirector:
 			places = WIP_LOCATIONS
 		for tloc in places:
-			if is_speedrun and tloc["id"] in ["l5_hook", "l8_hall"]:
+			if is_speedrun and tloc["id"] in ["l5_hook", "l8_hall", "l9_boots"]:
 				continue
-			if is_speedrun and tloc["id"] in ["l1_hall", "l2_lift", "wip_start", "l5_lift", "l6_lift", "l7_lift", "l8_lift"]:
+			if is_speedrun and tloc["id"] in ["l1_hall", "l2_lift", "wip_start", "l5_lift", "l6_lift", "l7_lift", "l8_lift", "l9_door", "l10_dock", "l11_bridge"]:
 				var room := tloc.duplicate()
 				room["label"] = String(tloc["label"]).get_slice(":", 0) + ": 1. Speedrun Start"
 				room["pos"] = director._get_speedrun_spawn()
@@ -584,10 +651,13 @@ func _refresh_chips(text: String) -> void:
 	if lower.begins_with("unlock") or lower.begins_with("lock"):
 		var g_on := GameSettings.owns_upgrade(GameSettings.UPGRADE_GRAPPLE)
 		var dj_on := GameSettings.owns_upgrade(GameSettings.UPGRADE_DOUBLE_JUMP)
+		var sp_on := GameSettings.owns_upgrade(GameSettings.UPGRADE_SPIKES)
 		_add_chip("UNLOCK GRAPPLE" + (" [ON]" if g_on else ""), "unlock grapple", Color(0.24, 1.0, 0.65))
 		_add_chip("LOCK GRAPPLE" + (" [OFF]" if not g_on else ""), "lock grapple", Color(1.0, 0.36, 0.28))
 		_add_chip("UNLOCK DOUBLE JUMP" + (" [ON]" if dj_on else ""), "unlock double_jump", Color(0.24, 0.94, 1.0))
 		_add_chip("LOCK DOUBLE JUMP" + (" [OFF]" if not dj_on else ""), "lock double_jump", Color(1.0, 0.36, 0.28))
+		_add_chip("UNLOCK SPIKED BOOTS" + (" [ON]" if sp_on else ""), "unlock spikes", Color(0.42, 0.90, 0.84))
+		_add_chip("LOCK SPIKED BOOTS" + (" [OFF]" if not sp_on else ""), "lock spikes", Color(1.0, 0.36, 0.28))
 		_add_chip("UNLOCK ALL", "unlock all", Color(1.0, 0.84, 0.28))
 		_add_chip("LOCK ALL", "lock all", Color(1.0, 0.44, 0.36))
 		return
@@ -694,10 +764,10 @@ func _execute_command(raw_cmd: String) -> void:
 			_log_line("  [color=#ffd152]spawn <enemy|number|random> [count][/color] — spawn enemy in front of you (e.g. [color=#c8d2dc]spawn rusher[/color], [color=#c8d2dc]spawn 1 3[/color])")
 			_log_line("  [color=#ffd152]god [on|off][/color] — toggle invulnerability (god-mode)")
 			_log_line("  [color=#ffd152]noclip [on|off][/color] — toggle free-flight through walls ([SPACE] up, [CTRL] down, [SHIFT] fast)")
-			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump)")
-			_log_line("  [color=#ffd152]unlock <grapple|double_jump|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|all>[/color] — permanently unlock or lock core abilities")
+			_log_line("  [color=#ffd152]unlocks[/color] — show permanent unlock status (grapple, double_jump, spikes)")
+			_log_line("  [color=#ffd152]unlock <grapple|double_jump|spikes|all>[/color]  |  [color=#ffd152]lock <grapple|double_jump|spikes|all>[/color] — permanently unlock or lock core abilities")
 			_log_line("  [color=#ffd152]ui <minimal|classic|toggle>[/color] — switch between brutalist minimal HUD and classic HUD")
-			_log_line("  [color=#ffd152]clear_times [tutorial|level1|level2|wip1|wip2|level5|level6|level7|level8|all][/color] — clear saved best course times and ghost players")
+			_log_line("  [color=#ffd152]clear_times [tutorial|level1|level2|wip1|wip2|level5|level6|level7|level8|level9|level10|level11|all][/color] — clear saved best course times and ghost players")
 			_log_line("  [color=#ffd152]clear_perks[/color] — clear held perks   |   [color=#ffd152]clear[/color] — clear console log")
 		"clear":
 			_output.clear()
@@ -747,11 +817,17 @@ func _handle_clear_times(arg: String) -> void:
 		arg = "level8"
 	elif arg == "level8":
 		arg = "level9"
+	elif arg == "level9":
+		arg = "level10"
+	elif arg == "level10":
+		arg = "level11"
+	elif arg == "level11":
+		arg = "level12"
 	if arg.is_empty():
 		_log_line("[color=#3cd8ff]Best Course Times & Ghosts:[/color]")
 		for map_id: String in GameSettings.STORY_LEVELS:
 			_log_line("  %s speedrun: [color=#ffd152]%s[/color]" % [String(GameSettings.get_map_info(map_id)["name"]).capitalize(), GameSettings.format_time(GameSettings.get_best_time(GameSettings.get_speedrun_record_id(map_id)))])
-		_log_line("  Use [color=#ffd152]clear_times tutorial|level1|level2|wip1|wip2|level5|level6|level7|level8|all[/color] or click a button below.")
+		_log_line("  Use [color=#ffd152]clear_times tutorial|level1|level2|wip1|wip2|level5|level6|level7|level8|level9|level10|level11|all[/color] or click a button below.")
 		_refresh_chips("clear_times")
 		return
 	if arg == "all":
@@ -811,7 +887,8 @@ func _handle_unlock_status() -> void:
 	_log_line("[color=#3cd8ff]Permanent Unlocks (saved across sessions):[/color]")
 	_log_line("  1. [color=#ffd152]grapple[/color]      — Infinite Tether Grapple [RMB]:  " + g_str)
 	_log_line("  2. [color=#ffd152]double_jump[/color]  — Rechargeable Double Jump [SPACE]:  " + dj_str)
-	_log_line("  Use [color=#ffd152]unlock <grapple|double_jump|all>[/color] or [color=#ffd152]lock <grapple|double_jump|all>[/color].")
+	_log_line("  3. [color=#ffd152]spikes[/color]       — Spiked Boots, walk on climbing mesh:  " + _get_upgrade_status(GameSettings.UPGRADE_SPIKES, _player.spikes_unlocked))
+	_log_line("  Use [color=#ffd152]unlock <grapple|double_jump|spikes|all>[/color] or [color=#ffd152]lock <grapple|double_jump|spikes|all>[/color].")
 	_refresh_chips("unlocks")
 
 
@@ -827,15 +904,19 @@ func _handle_unlock_toggle(arg: String, state: bool) -> void:
 	if norm == "all":
 		_player.set_ability_unlocked("grapple", state)
 		_player.set_ability_unlocked("double_jump", state)
-		_log_line(verb + " permanent abilities: [color=#ffd152]grapple[/color] and [color=#ffd152]double_jump[/color].")
+		_player.set_ability_unlocked("spikes", state)
+		_log_line(verb + " permanent abilities: [color=#ffd152]grapple[/color], [color=#ffd152]double_jump[/color] and [color=#ffd152]spikes[/color].")
 	elif norm == "grapple" or norm == "tether" or norm == "hook" or norm == "1":
 		_player.set_ability_unlocked("grapple", state)
 		_log_line(verb + " permanent ability: [color=#ffd152]grapple[/color] (Infinite Tether Grapple [RMB]).")
 	elif norm == "double_jump" or norm == "doublejump" or norm == "dj" or norm == "jump" or norm == "2":
 		_player.set_ability_unlocked("double_jump", state)
 		_log_line(verb + " permanent ability: [color=#ffd152]double_jump[/color] (Rechargeable Double Jump [SPACE]).")
+	elif norm == "spikes" or norm == "spiked_boots" or norm == "boots" or norm == "3":
+		_player.set_ability_unlocked("spikes", state)
+		_log_line(verb + " permanent ability: [color=#ffd152]spikes[/color] (Spiked Boots, walk on climbing mesh).")
 	else:
-		_log_line("[color=#ff5a36]Unknown ability:[/color] '%s'. Use [color=#ffd152]grapple[/color], [color=#ffd152]double_jump[/color], or [color=#ffd152]all[/color]." % arg)
+		_log_line("[color=#ff5a36]Unknown ability:[/color] '%s'. Use [color=#ffd152]grapple[/color], [color=#ffd152]double_jump[/color], [color=#ffd152]spikes[/color], or [color=#ffd152]all[/color]." % arg)
 		return
 	if state and not (_player.grapple_unlocked and _player.double_jump_unlocked):
 		_handle_unlock_status()
@@ -886,12 +967,12 @@ func _handle_tp(arg: String) -> void:
 	var is_course: bool = bool(matched["course"])
 	var cid: int = int(matched.get("cid", 1))
 	var lid_hit: String = str(matched["id"])
-	if lid_hit.begins_with("tut_") or lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_") or lid_hit.begins_with("l6_") or lid_hit.begins_with("l7_") or lid_hit.begins_with("l8_"):
+	if lid_hit.begins_with("tut_") or lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_") or lid_hit.begins_with("l6_") or lid_hit.begins_with("l7_") or lid_hit.begins_with("l8_") or lid_hit.begins_with("l9_"):
 		for td in get_tree().get_nodes_in_group(&"tutorial_director"):
 			if td.has_method(&"cancel_intro_for_teleport"):
 				td.call(&"cancel_intro_for_teleport")
 	_player.teleport_to_location(pos, yaw, lbl.to_upper(), is_course, cid)
-	if lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_") or lid_hit.begins_with("l6_") or lid_hit.begins_with("l7_") or lid_hit.begins_with("l8_"):
+	if lid_hit.begins_with("l1_") or lid_hit.begins_with("l2_") or lid_hit.begins_with("l5_") or lid_hit.begins_with("l6_") or lid_hit.begins_with("l7_") or lid_hit.begins_with("l8_") or lid_hit.begins_with("l9_"):
 		_player.tutorial_completed_lock = false
 		_player.course_active = true
 	if lid_hit == "tut_end":

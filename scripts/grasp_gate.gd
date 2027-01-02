@@ -20,6 +20,7 @@ const CAUSE := "THE GATE"
 
 @export var hole: Vector2 = Vector2(8.0, 6.0)
 @export var thick: float = 1.5
+@export var spent: bool = false
 
 var _slab: AnimatableBody3D
 var _bolts: Array[MeshInstance3D] = []
@@ -87,10 +88,12 @@ func _build() -> void:
 	_pool.material_override = wet
 	_pool.visible = false
 	add_child(_pool)
+	if spent:
+		_show_spent()
 
 
 func reset_set_piece() -> void:
-	if _stage == 0:
+	if spent or _stage == 0:
 		return
 	super.reset_set_piece()
 	_stage = 0
@@ -103,6 +106,31 @@ func reset_set_piece() -> void:
 		bolt.position.x = float(bolt.get_meta(&"home"))
 
 
+func _show_spent() -> void:
+	_stage = 2
+	_lift = 0.07
+	_slab.position.y = _lift
+	for bolt in _bolts:
+		bolt.position.x -= signf(bolt.position.x) * 0.95
+	_pool.visible = true
+	_pool.position = Vector3(0.0, 0.012, -thick * 0.5 - 0.35)
+	_pool.scale = Vector3(3.3, 1.0, 2.0)
+	var body := Grasp.new()
+	body.quiet = true
+	body.still_arms = true
+	add_child(body)
+	body.place(to_global(Vector3(0.0, 0.10, 0.15)), -global_basis.z)
+	body.wide = 1.62
+	body.squash = 0.06
+	body.limp = 1.0
+	body.open = 0.55
+	body.hunger = 0.0
+	body.center = to_global(Vector3(0.0, 0.10, 0.15))
+	body.prey = to_global(Vector3(0.0, 0.0, -40.0))
+	for k in 40:
+		body.update(1.0 / 60.0)
+
+
 func is_closing() -> bool:
 	return _stage > 0
 
@@ -112,7 +140,7 @@ func get_clock() -> float:
 
 
 func _physics_process(delta: float) -> void:
-	if not _find_player():
+	if spent or not _find_player():
 		return
 	var at := _get_offset()
 	var chase := GraspChase.of(self)

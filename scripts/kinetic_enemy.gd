@@ -5,10 +5,11 @@ extends CharacterBody3D
 
 const ENEMY_RAGDOLL_SCRIPT := preload("res://scripts/enemy_ragdoll.gd")
 const SPAWN_FX_SHADER: Shader = preload("res://shaders/enemy_spawn_25d.gdshader")
+const VIEW_FAR := 80.0
 const SHIELD_LINKS := 3
 const SHOVE_TIME := 0.7
 const FALL_KILL_DEPTH := 13.0
-const BULKS := [1.0, 2.4, 2.2, 0.9, 5.0, 1.35, 0.4, 0.7, 0.65, 1.7, 1.6, 2.0]
+const BULKS := [1.0, 2.4, 2.2, 0.9, 5.0, 1.35, 0.4, 0.7, 0.65, 1.7, 1.6, 2.0, 1.2, 5.0, 5.0, 5.0]
 const CORPSE_TOP_SPEED := 44.0
 const LIVE_PUSH := 26.0
 const ORBIT_REACH := 3.9
@@ -45,6 +46,10 @@ enum EnemyType {
 	ICON,
 	CENSER,
 	SERAPH,
+	MIMIC,
+	WRECK,
+	LAUNCHER,
+	RUNNER,
 }
 
 enum Role { HUNT, FLANK }
@@ -59,9 +64,9 @@ enum AIState {
 	DEAD,
 }
 
-@export_enum("Shock Wraith (Skirmisher)", "Laser Monolith (Sweeping Beam)", "Swarm Hive (Mite Spawner)", "Seeker Bomb (Tracking Exploder)", "Aegis Pylon (Shield Relay)", "Phase Stalker (Blink Flanker)", "Swarm Mite (1-Tap Chaser)", "Hollow Orb (Bullet-Hell Fodder)", "Cinder Skull (Cross-Salvo Fodder)", "Icon (Moves When Unseen)", "Censer (Burning Incense)", "Seraph (High Sweep Then Low)") var enemy_type: int = 0:
+@export_enum("Shock Wraith (Skirmisher)", "Laser Monolith (Sweeping Beam)", "Swarm Hive (Mite Spawner)", "Seeker Bomb (Tracking Exploder)", "Aegis Pylon (Shield Relay)", "Phase Stalker (Blink Flanker)", "Swarm Mite (1-Tap Chaser)", "Hollow Orb (Bullet-Hell Fodder)", "Cinder Skull (Cross-Salvo Fodder)", "Icon (Moves When Unseen)", "Censer (Burning Incense)", "Seraph (High Sweep Then Low)", "Mimic (Hides As A Prop)", "Wreck (Car Bug)", "Launcher (Rocket Bug)") var enemy_type: int = 0:
 	set(v):
-		enemy_type = clampi(v, 0, 11)
+		enemy_type = clampi(v, 0, 15)
 		if is_inside_tree():
 			_rebuild_visuals()
 
@@ -82,6 +87,7 @@ enum AIState {
 @export var stirs: Stir = Stir.SIGHT
 @export var roams: bool = false
 @export var wards: PackedInt32Array = PackedInt32Array()
+@export var disguise: String = ""
 
 var max_hp: float = 85.0
 var hp: float = 85.0
@@ -205,6 +211,7 @@ var _breach_dir: Vector3 = Vector3.ZERO
 var _breach_t: float = 0.0
 var _breach_left: int = 0
 var _stirred: bool = false
+var _dozes: bool = false
 var _way_cd: float = 0.0
 var _way: Vector3 = Vector3.ZERO
 var _corpse_drip := 0.0
@@ -246,7 +253,11 @@ func is_minor_enemy() -> bool:
 
 
 func wants_marker() -> bool:
-	return true
+	return not is_disguised()
+
+
+func is_disguised() -> bool:
+	return enemy_type == EnemyType.MIMIC and is_alive and _mind != null and (_mind as MimicMind).disguised
 
 
 func is_shielded() -> bool:
@@ -410,6 +421,50 @@ func _apply_archetype_stats() -> void:
 			_burst_count = 1
 			_cooldown_duration = 1.70
 			_base_color = Color(1.0, 0.76, 0.40)
+		EnemyType.MIMIC:
+			max_hp = 115.0
+			_charge_duration = 0.44
+			_lock_duration = 0.20
+			_track_rate_rad = 2.0
+			_shot_damage = 18.0
+			_aggro_range = 120.0
+			_move_speed = 10.5
+			_burst_count = 1
+			_cooldown_duration = 1.0
+			_base_color = Color(0.86, 0.34, 0.26)
+		EnemyType.WRECK:
+			max_hp = 620.0
+			_charge_duration = 0.78
+			_lock_duration = 0.30
+			_track_rate_rad = 2.0
+			_shot_damage = 24.0
+			_aggro_range = 160.0
+			_move_speed = 10.5
+			_burst_count = 1
+			_cooldown_duration = 1.6
+			_base_color = Color(0.96, 0.52, 0.30)
+		EnemyType.LAUNCHER:
+			max_hp = 540.0
+			_charge_duration = 1.15
+			_lock_duration = 0.30
+			_track_rate_rad = 2.0
+			_shot_damage = 11.0
+			_aggro_range = 160.0
+			_move_speed = 9.0
+			_burst_count = 1
+			_cooldown_duration = 3.3
+			_base_color = Color(1.0, 0.62, 0.28)
+		EnemyType.RUNNER:
+			max_hp = 640.0
+			_charge_duration = 1.15
+			_lock_duration = 0.30
+			_track_rate_rad = 2.0
+			_shot_damage = 11.0
+			_aggro_range = 190.0
+			_move_speed = 9.0
+			_burst_count = 1
+			_cooldown_duration = 3.3
+			_base_color = Color(0.66, 0.80, 0.86)
 		_:
 			max_hp = 85.0
 			_charge_duration = 0.58
@@ -473,6 +528,9 @@ func _configure_sprite_profile() -> void:
 		EnemyType.SERAPH:
 			_sprite_height_m = 3.60
 			_sprite_ref_px = 125.0
+		EnemyType.MIMIC, EnemyType.WRECK, EnemyType.LAUNCHER, EnemyType.RUNNER:
+			_sprite_height_m = 3.20
+			_sprite_ref_px = 104.0
 		_:
 			_sprite_height_m = 3.15
 			_sprite_ref_px = 104.0
@@ -597,7 +655,7 @@ func _death_frame() -> String:
 
 
 func _stands_on_ground() -> bool:
-	return enemy_type == EnemyType.STRIKER or enemy_type == EnemyType.LASER_MONOLITH or enemy_type == EnemyType.SWARM_HIVE or enemy_type == EnemyType.AEGIS_PYLON or enemy_type == EnemyType.INTERCEPTOR or enemy_type == EnemyType.ICON or enemy_type == EnemyType.CENSER and _mind != null and _mind.loose
+	return enemy_type == EnemyType.STRIKER or enemy_type == EnemyType.LASER_MONOLITH or enemy_type == EnemyType.SWARM_HIVE or enemy_type == EnemyType.AEGIS_PYLON or enemy_type == EnemyType.INTERCEPTOR or enemy_type == EnemyType.ICON or enemy_type == EnemyType.CENSER and _mind != null and _mind.loose or enemy_type == EnemyType.MIMIC
 
 
 func _cast_down(from: Vector3, depth: float) -> Dictionary:
@@ -760,6 +818,8 @@ func _rebuild_visuals() -> void:
 	_laser_flare_mesh = null
 	_laser_flare_mat = null
 	_mind = AlteredMind.new(self) if AlteredMind.is_altered(enemy_type) and not Engine.is_editor_hint() else null
+	if FrostMind.is_frost(enemy_type) and not Engine.is_editor_hint():
+		_mind = FrostMind.make(self)
 
 	_visual_root = Node3D.new()
 	_visual_root.name = "VisualRoot"
@@ -813,6 +873,10 @@ func _rebuild_visuals() -> void:
 	elif enemy_type == EnemyType.SERAPH:
 		cap.radius = 0.72
 		cap.height = 1.5
+		col.position = Vector3(0.0, 1.65, 0.0)
+	elif FrostMind.is_bug(enemy_type):
+		cap.radius = 0.95
+		cap.height = 1.92
 		col.position = Vector3(0.0, 1.65, 0.0)
 	else:
 		cap.radius = 0.95
@@ -1061,6 +1125,7 @@ func _reset_internal_state() -> void:
 	_interceptor_hit_this_dash = false
 	_spawn_delay = 0.0
 	_spawn_anim_t = 0.0
+	_dozes = false
 	_spawn_snap_done = false
 	_spawn_audio_done = false
 	_asleep = false
@@ -1144,13 +1209,35 @@ func trigger_spawn_effect(delay_sec: float = 0.0) -> void:
 	if _spawn_sigil_mat != null:
 		_spawn_sigil_mat.set_shader_parameter(&"progress", 0.0)
 	_update_shield_aura_visibility()
+	_dozes = false
 	if den >= 0 and not _stirred:
-		_fall_asleep()
+		if enemy_type != EnemyType.MIMIC and _is_in_view():
+			_dozes = true
+		else:
+			_fall_asleep()
 	if enemy_type == EnemyType.AEGIS_PYLON:
 		_make_shield_links.call_deferred()
 
 
+func _is_in_view() -> bool:
+	if _player == null or not is_instance_valid(_player) or _player.camera == null:
+		return false
+	var eye := _player.camera.global_position
+	var at := global_position + Vector3(0.0, 1.4, 0.0)
+	if eye.distance_to(at) > VIEW_FAR:
+		return false
+	var side := (at - eye).cross(Vector3.UP).normalized() * 0.75
+	var space := get_world_3d().direct_space_state
+	for spot: Vector3 in [at, at + Vector3.UP * 1.1, at + side, at - side, at + Vector3.DOWN * 0.9]:
+		var q := PhysicsRayQueryParameters3D.create(eye, spot, 1)
+		q.collide_with_areas = false
+		if space.intersect_ray(q).is_empty():
+			return true
+	return false
+
+
 func _fall_asleep() -> void:
+	_dozes = false
 	_asleep = true
 	_spawn_anim_t = 0.0
 	_spawn_delay = 0.0
@@ -1160,7 +1247,7 @@ func _fall_asleep() -> void:
 
 
 func is_asleep() -> bool:
-	return _asleep
+	return _asleep or _dozes
 
 
 func wake_den(aid: String, which: int) -> void:
@@ -1169,12 +1256,23 @@ func wake_den(aid: String, which: int) -> void:
 
 
 func wake() -> void:
-	if not _asleep:
+	if not _asleep and not _dozes:
 		return
 	_asleep = false
+	_dozes = false
 	_state_timer = 0.10 + 0.22 * float(_spawn_order_slot % 3)
 	if ambush:
 		pounce(true)
+
+
+func expose_mimic() -> void:
+	if enemy_type != EnemyType.MIMIC or _spawn_anim_t > 0.0 or _mind == null:
+		return
+	wake()
+	role = Role.HUNT
+	has_post = false
+	wants_cover = 0.0
+	(_mind as MimicMind).expose()
 
 
 func pounce(loud: bool) -> void:
@@ -1196,7 +1294,7 @@ func is_walker() -> bool:
 
 
 func holds_ground() -> bool:
-	return enemy_type == EnemyType.STRIKER
+	return enemy_type == EnemyType.STRIKER or FrostMind.is_bug(enemy_type)
 
 
 func can_see_target() -> bool:
@@ -1435,7 +1533,7 @@ func get_archetype_color() -> Color:
 
 
 func can_be_towed() -> bool:
-	return is_alive and is_spawned and not is_shielded() and enemy_type != EnemyType.AEGIS_PYLON
+	return is_alive and is_spawned and not is_shielded() and enemy_type != EnemyType.AEGIS_PYLON and not FrostMind.is_bug(enemy_type) and not is_disguised()
 
 
 func is_being_towed() -> bool:
@@ -1503,6 +1601,9 @@ func shove(push: Vector3, top: float = 34.0, moves_shielded: bool = false) -> vo
 	if is_shielded() and not moves_shielded:
 		velocity += Vector3(push.x, 0.0, push.z).limit_length(14.0)
 		return
+	if FrostMind.is_bug(enemy_type):
+		_mind.push(push)
+		return
 	var weight := 1.0
 	if enemy_type == EnemyType.SWARM_HIVE or enemy_type == EnemyType.LASER_MONOLITH:
 		weight = 0.45
@@ -1526,7 +1627,7 @@ func shove(push: Vector3, top: float = 34.0, moves_shielded: bool = false) -> vo
 
 
 func drag_by(step: Vector3) -> void:
-	if enemy_type == EnemyType.AEGIS_PYLON:
+	if enemy_type == EnemyType.AEGIS_PYLON or FrostMind.is_bug(enemy_type):
 		return
 	var body := get_aim_target_pos()
 	_break_fragile_between(body, body + step + step.normalized() * 0.8, step.normalized() * 20.0)
@@ -1780,6 +1881,14 @@ func get_short_danger_name() -> String:
 			return "CENSER"
 		EnemyType.SERAPH:
 			return "SERAPH"
+		EnemyType.MIMIC:
+			return "MIMIC"
+		EnemyType.WRECK:
+			return "WRECK"
+		EnemyType.LAUNCHER:
+			return "KATYUSHA"
+		EnemyType.RUNNER:
+			return "FUGITIVE"
 		_:
 			return "ROBOT"
 
@@ -1835,7 +1944,7 @@ func take_damage(amount: float, hit_pos: Vector3, knockback: Vector3 = Vector3.Z
 			_player.notify_shielded_hit(hit_pos)
 		return false
 
-	hp -= amount
+	hp -= _mind.spare(amount) if _mind != null else amount
 	_hit_flash = 0.14
 	var frame := Engine.get_physics_frames()
 	if frame - _push_frame > 10:
@@ -2138,6 +2247,8 @@ func _physics_process(delta: float) -> void:
 			if _sprite != null:
 				_sprite.modulate = Color.WHITE
 			_update_shield_aura_visibility()
+			if _dozes:
+				_fall_asleep()
 		return
 
 	if not _settled:
@@ -2155,7 +2266,7 @@ func _physics_process(delta: float) -> void:
 			_visual_root.position.y = sin(_hover_t * 7.5 + _patrol_phase) * 0.16
 		elif enemy_type == EnemyType.SWARM_MITE:
 			_visual_root.position.y = sin(_hover_t * 11.0 + _patrol_phase) * 0.22
-		elif enemy_type == EnemyType.CENSER or enemy_type == EnemyType.ICON or enemy_type == EnemyType.SERAPH:
+		elif enemy_type == EnemyType.CENSER or enemy_type == EnemyType.ICON or enemy_type == EnemyType.SERAPH or FrostMind.is_frost(enemy_type):
 			_visual_root.position.y = 0.0
 		elif _stands_on_ground():
 			var pace := clampf(Vector2(velocity.x, velocity.z).length() / 6.0, 0.0, 1.0)
@@ -2170,7 +2281,7 @@ func _physics_process(delta: float) -> void:
 
 	if _tow_mode != 0:
 		_process_tow(delta)
-		if _mind != null and enemy_type == EnemyType.SERAPH:
+		if _mind != null and (enemy_type == EnemyType.SERAPH or enemy_type == EnemyType.MIMIC):
 			_mind.hide_beam()
 			_mind.idle_body(delta)
 		return
@@ -2195,7 +2306,7 @@ func _physics_process(delta: float) -> void:
 		EnemyType.SWARM_MITE:
 			_process_swarm_mite(delta)
 			return
-		EnemyType.ICON, EnemyType.CENSER, EnemyType.SERAPH:
+		EnemyType.ICON, EnemyType.CENSER, EnemyType.SERAPH, EnemyType.MIMIC, EnemyType.WRECK, EnemyType.LAUNCHER, EnemyType.RUNNER:
 			_mind.process(delta)
 			return
 
@@ -2212,6 +2323,10 @@ func _ally_shield_priority(ally: KineticEnemy) -> int:
 			return 80
 		EnemyType.SERAPH:
 			return 90
+		EnemyType.WRECK, EnemyType.LAUNCHER, EnemyType.RUNNER:
+			return 95
+		EnemyType.MIMIC:
+			return 30
 		EnemyType.CENSER:
 			return 60
 		EnemyType.ICON:

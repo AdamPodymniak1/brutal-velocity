@@ -150,6 +150,8 @@ func _get_tactical_tip(src: String) -> String:
 		return "WATCH THE RADAR ARC FOR CHARGING ROVERS AND SIDESTEP THEIR CHARGE LINE."
 	if src == PlayerController.FALL_CAUSE:
 		return "KEEP YOUR SPEED, AND SAVE THE SECOND JUMP FOR LATE IN THE FALL."
+	if src == PlayerController.COLD_CAUSE:
+		return "KEEP MOVING FROM ROOF TO ROOF. WALLS STOP THE WIND, BRAZIERS THAW YOU FASTEST."
 	if src == LevelThreeDirector.EATEN:
 		return "HOOK ITS MOUTH, THEN PRESS [%s] AGAIN BEFORE THE JAWS CLOSE. THE WRECKING BALL GOES THROUGH." % GameSettings.get_action_bind_label("activate_perk")
 	if src.contains("VOID"):
@@ -192,8 +194,9 @@ func _show_death_panel() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	var fell := _pending_src == PlayerController.FALL_CAUSE
-	_cause_label.text = "YOU FELL" if fell else "KILLED BY: " + _pending_src
-	_dmg_label.text = "NOBODY SURVIVES THAT DROP" if fell else "FINAL BLOW: -%d HP" % int(round(_pending_dmg))
+	var froze := _pending_src == PlayerController.COLD_CAUSE
+	_cause_label.text = "YOU FELL" if fell else "YOU FROZE" if froze else "KILLED BY: " + _pending_src
+	_dmg_label.text = "NOBODY SURVIVES THAT DROP" if fell else "THE STORM NEVER STOPS" if froze else "FINAL BLOW: -%d HP" % int(round(_pending_dmg))
 	_tip_label.text = _get_tactical_tip(_pending_src)
 
 	if _player != null and _player.active_course_id >= 1:

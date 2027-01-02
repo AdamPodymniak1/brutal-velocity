@@ -3,7 +3,7 @@ class_name BreakableWall
 extends StaticBody3D
 
 
-enum Look { AUTO, DOOR, WINDOW, GLAZING, BOARDS, FLOOR }
+enum Look { AUTO, DOOR, WINDOW, GLAZING, BOARDS, FLOOR, ICE }
 
 const STEEL: Material = preload("res://materials/rust_steel.tres")
 const PLANK_TEX: Texture2D = preload("res://assets/textures/interior/old_planks.png")
@@ -15,6 +15,7 @@ const STUB_REACH := 1.05
 const SLAT_HP := 110.0
 const SLAT_FALL := 24.0
 const SLAT_LIFE := 6.0
+const ICE_PATH := "res://materials/ice_wall.tres"
 
 @export var wall_size: Vector3 = Vector3(12.0, 9.0, 1.2):
 	set(v):
@@ -28,6 +29,7 @@ const SLAT_LIFE := 6.0
 		if is_inside_tree():
 			_rebuild()
 @export var fragile: bool = false
+@export var pane: bool = false
 @export var loose: bool = false:
 	set(v):
 		loose = v
@@ -353,6 +355,8 @@ func _build_look() -> void:
 		Look.FLOOR:
 			_build_floor()
 			along_x = true
+		Look.ICE:
+			_put(Vector3.ZERO, Vector3(w, h, wall_size.z if along_x else wall_size.x), _get_ice())
 	_tilt = Transform3D.IDENTITY
 	_put_marks(along_x)
 	var am: ArrayMesh = null
@@ -366,6 +370,10 @@ func _build_look() -> void:
 	_look_node.rotation.y = 0.0 if along_x else PI * 0.5
 
 
+func _get_ice() -> Material:
+	return load(ICE_PATH) as Material
+
+
 func _runs_along_x() -> bool:
 	return wall_size.x >= wall_size.z or _get_look() == Look.FLOOR
 
@@ -377,6 +385,8 @@ func _to_look(p: Vector3) -> Vector3:
 func _get_toughness() -> float:
 	var base := 200.0
 	match _get_look():
+		Look.ICE:
+			base = 90.0
 		Look.WINDOW:
 			base = 130.0
 		Look.DOOR:
@@ -537,6 +547,9 @@ func _spawn_chips(at: Vector3, dir: Vector3) -> void:
 	bm.size = Vector3(0.26, 0.07, 0.05) if _is_wooden() else Vector3(0.17, 0.15, 0.02)
 	bm.material = _wood if _is_wooden() else _glass
 	var chips := CPUParticles3D.new()
+	if _get_look() == Look.ICE:
+		bm.size = Vector3(0.17, 0.15, 0.12)
+		bm.material = _get_ice()
 	chips.mesh = bm
 	chips.amount = 9
 	chips.lifetime = 0.8
@@ -879,6 +892,9 @@ func _spawn_chunks(hit: Vector3, dir: Vector3, spd: float) -> void:
 			else:
 				mesh.size.x = 0.05 if kind == 0 else 0.14
 		mesh.material = _wood if kind == 1 or _is_wooden() else _glass
+		if _get_look() == Look.ICE:
+			mesh.size = cell * (0.66 if kind == 0 else 0.86)
+			mesh.material = _get_ice()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh

@@ -29,6 +29,9 @@ extends Area3D
 @export var follows_previous: bool = false
 @export var replace_existing_perks: bool = false
 @export var draw_on_pickup: bool = false
+@export var fits_ceiling: bool = false
+@export var sign_limit: float = 0.0
+@export_range(-1, 1) var pair_side: int = 0
 @export var rides_rocket: bool = false
 @export_range(0, 3) var mine_count: int = 0:
 	set(v):
@@ -42,6 +45,8 @@ extends Area3D
 		pickup_scale = maxf(0.4, v)
 		if is_inside_tree():
 			_rebuild_visuals()
+
+const PAIR_GAP := 2.4
 
 var _visual_root: Node3D
 var _gun_holder: Node3D
@@ -66,6 +71,7 @@ var _band: MeshInstance3D
 var _band_mat: Material
 var _dead_mat: Material
 var _shut_arena: WaveArena
+var _headroom: float = 0.0
 
 
 func _ready() -> void:
@@ -82,6 +88,8 @@ func _ready() -> void:
 			body_entered.connect(_on_body_entered)
 		if grab_width > 0.1:
 			_hang_gate()
+			if fits_ceiling:
+				_fit_gate()
 
 
 func reset_pickup(force: bool = true) -> void:
@@ -284,8 +292,12 @@ static func _crate_material() -> StandardMaterial3D:
 
 func _build_gate(col: Color, sign_id: int, perk_title: String) -> void:
 	var steel := load("res://materials/rust_steel.tres") as Material
-	var gate_h := grab_height if grab_height > 0.1 else 9.0
 	var half := grab_width * 0.43
+	var board_w := clampf(half * 1.3, 3.2, 9.0) if pair_side == 0 else half * 0.97
+	var board_h := clampf(board_w * 0.22, 0.9, 1.6)
+	var gate_h := grab_height if grab_height > 0.1 else 9.0
+	if _headroom > 0.0:
+		gate_h = minf(gate_h, maxf(_headroom - board_h - 0.3, 1.6))
 	var panel := clampf(grab_width * 0.19, 1.1, 1.9)
 	for sx: float in [-half, half]:
 		for sz: float in [-0.32, 0.32]:
@@ -294,17 +306,15 @@ func _build_gate(col: Color, sign_id: int, perk_title: String) -> void:
 		for i in range(rungs):
 			_add_part(Vector3(0.09, 0.09, 0.70), Vector3(sx, (float(i) + 0.5) * gate_h / float(rungs), 0.0), steel)
 		for i in range(maxi(1, int(gate_h / 5.0))):
-			_add_board(sign_id, panel, Vector3(sx - signf(sx) * 0.22, 2.4 + float(i) * 5.0, 0.44))
+			_add_board(sign_id, panel, Vector3(sx - signf(sx) * 0.22, minf(2.4, gate_h - panel * 0.5 - 0.1) + float(i) * 5.0, 0.44))
 	_add_part(Vector3(half * 2.0 + 0.5, 0.16, 0.16), Vector3(0.0, gate_h, -0.32), steel)
 	_add_part(Vector3(half * 2.0 + 0.5, 0.16, 0.16), Vector3(0.0, gate_h, 0.32), steel)
-	var board_w := clampf(half * 1.3, 3.2, 9.0)
-	var board_h := clampf(board_w * 0.22, 0.9, 1.6)
 	var tone := Color(0.13, 0.12, 0.12) if sign_id == PerkSign.RIDE else col.darkened(0.30)
 	var ink := Color(0.09, 0.08, 0.07) if sign_id == 4 or sign_id == 7 else WallSign.CREAM
 	if sign_id == 4 or sign_id == 7:
 		tone = col.darkened(0.06)
 	var plate := WallSign.make_plate(Vector2(board_w, board_h), tone, ink, global_position.z)
-	plate.position = Vector3(0.0, gate_h + board_h * 0.5 + 0.08, 0.32)
+	plate.position = Vector3(half * 0.5 * float(pair_side), gate_h + board_h * 0.5 + 0.08, 0.32 if pair_side < 1 else 0.32 + PAIR_GAP)
 	_visual_root.add_child(plate)
 	_add_board(sign_id, board_h, plate.position + Vector3((board_h - board_w) * 0.5, 0.0, 0.10))
 	_visual_root.add_child(WallSign.make_text(perk_title, Vector2(board_w - board_h - 0.5, board_h - 0.44), plate.position + Vector3(board_h * 0.5, 0.0, 0.07), ink))
@@ -315,6 +325,36 @@ func _add_board(sign_id: int, side: float, pos: Vector3) -> void:
 	board.position = pos
 	_visual_root.add_child(board)
 	_stock_nodes.append(board)
+
+
+func _fit_gate() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not is_inside_tree():
+		return
+	var least := INF
+	for x: float in [-0.4, 0.0, 0.4]:
+		var from := global_transform * Vector3(grab_width * x, 0.6, 0.32)
+		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0.0, 11.0, 0.0), 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			least = minf(least, (hit["position"] as Vector3).y - global_position.y)
+	var tall := minf(least - 1.4, grab_height if grab_height > 0.1 else 9.0)
+	if sign_limit > 0.1:
+		tall = minf(tall, sign_limit)
+	var seen := tall
+	while seen > 1.8 and not (_can_read(seen, 7.0) and _can_read(seen, 4.0)):
+		seen -= 0.6
+	if seen > 1.8:
+		tall = seen
+	_headroom = tall + 1.4
+	_rebuild_visuals()
+
+
+func _can_read(high: float, back: float) -> bool:
+	var eye := global_transform * Vector3(0.0, 0.3, back)
+	var q := PhysicsRayQueryParameters3D.create(eye, global_transform * Vector3(0.0, high + 0.6, 0.6), 1)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 func _hang_gate() -> void:

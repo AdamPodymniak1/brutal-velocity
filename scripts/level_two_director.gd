@@ -427,6 +427,10 @@ func start_lift(lift: LiftCar) -> bool:
 	return true
 
 
+func _get_ride_span() -> Vector3:
+	return Vector3(LIFT_HUSH, LIFT_FADE, LIFT_DARK)
+
+
 func _update_finish(real_dt: float) -> void:
 	if _speedrun:
 		super._update_finish(real_dt)
@@ -436,15 +440,16 @@ func _update_finish(real_dt: float) -> void:
 	_player.rotation.y = lerp_angle(_rest_start_yaw, PI, turn)
 	_player._pitch = lerpf(_rest_start_pitch, 0.02, turn)
 
-	_curtain.color = Color(COL_NIGHT, smoothstep(LIFT_FADE, LIFT_DARK, _finish_t))
-	_numbers_3d.volume_db = lerpf(-11.0, -46.0, smoothstep(LIFT_HUSH, LIFT_DARK, _finish_t))
-	_lift.fade_hum(1.0 - smoothstep(LIFT_FADE, LIFT_DARK, _finish_t))
-	_fade_scene_audio(smoothstep(LIFT_HUSH, LIFT_DARK, _finish_t))
-	if _finish_t >= LIFT_DARK and not _finish_shown:
+	var span := _get_ride_span()
+	_curtain.color = Color(COL_NIGHT, smoothstep(span.y, span.z, _finish_t))
+	_numbers_3d.volume_db = lerpf(-11.0, -46.0, smoothstep(span.x, span.z, _finish_t))
+	_lift.fade_hum(1.0 - smoothstep(span.y, span.z, _finish_t))
+	_fade_scene_audio(smoothstep(span.x, span.z, _finish_t))
+	if _finish_t >= span.z and not _finish_shown:
 		_finish_shown = true
 		_finish_stats.text = _get_finish_stats_text()
 		_finish_root.visible = true
 		_finish_root.modulate.a = 0.0
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _finish_shown:
-		_finish_root.modulate.a = clampf((_finish_t - LIFT_DARK) / 0.9, 0.0, 1.0)
+		_finish_root.modulate.a = clampf((_finish_t - span.z) / 0.9, 0.0, 1.0)

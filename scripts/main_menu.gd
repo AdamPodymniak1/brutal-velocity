@@ -12,7 +12,7 @@ const COL_SLATE := RationCard.BLUE
 const COL_RUST := RationCard.RED
 
 const NO_PENDING_CLEAR := -99
-const STORY_CIDS: Dictionary = {-1: "tutorial", -2: "level2", -3: "level3", -4: "level4", -5: "level5", -6: "level6", -7: "level7", -8: "level8", -9: "level9"}
+const STORY_CIDS: Dictionary = {-1: "tutorial", -2: "level2", -3: "level3", -4: "level4", -5: "level5", -6: "level6", -7: "level7", -8: "level8", -9: "level9", -10: "level10", -11: "level11", -12: "level12"}
 
 var _cam: Camera3D
 var _cam_time: float = 0.0

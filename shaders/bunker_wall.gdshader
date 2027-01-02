@@ -15,12 +15,17 @@ uniform float seam = 0.0;
 uniform float rough = 0.9;
 uniform float metal : hint_range(0.0, 1.0) = 0.0;
 uniform bool moves_with_object = false;
+global uniform vec3 world_drift;
 
 varying vec3 at;
 varying vec3 out_way;
 
 float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453);
+	uvec2 q = uvec2(ivec2(round(p)) + 65536);
+	uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u);
+	h = (h ^ (h >> 16u)) * 2654435769u;
+	h ^= h >> 15u;
+	return float(h & 0xffffffu) / 16777215.0;
 }
 
 float noise(vec2 p) {
@@ -31,7 +36,7 @@ float noise(vec2 p) {
 }
 
 void vertex() {
-	at = moves_with_object ? VERTEX + vec3(7.3, 3.1, 5.7) : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	at = moves_with_object ? VERTEX + vec3(7.3, 3.1, 5.7) : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - world_drift;
 	out_way = moves_with_object ? NORMAL : normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 

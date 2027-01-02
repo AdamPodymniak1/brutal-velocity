@@ -30,6 +30,28 @@ uniform float stream = 0.0;
 uniform float pitch : hint_range(0.0, 1.0) = 0.0;
 uniform float pitch_top = 0.0;
 uniform float pitch_bottom = -16.0;
+uniform float aurora : hint_range(0.0, 1.0) = 0.0;
+uniform sampler2D aurora_map : filter_linear, repeat_enable;
+uniform float aurora_turn = 1.95;
+uniform float pale : hint_range(0.0, 1.0) = 0.0;
+
+float spark(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+vec3 night(vec3 way) {
+	vec2 at = vec2(atan(way.x, -way.z) / aurora_turn * 0.5 + 0.5, clamp((90.0 - degrees(asin(clamp(way.y, -1.0, 1.0)))) / 95.0, 0.004, 0.996));
+	vec3 veil = textureLod(aurora_map, at, 0.0).rgb;
+	vec3 cell = floor(way * 150.0);
+	float dice = spark(cell);
+	vec3 seat = normalize((cell + 0.5) / 150.0);
+	float star = step(0.9965, dice) * step(0.9999985, dot(seat, way)) * (0.25 + 0.75 * fract(dice * 9173.0));
+	star *= 1.0 - clamp(max(veil.g, veil.b) * 1.6, 0.0, 1.0);
+	float clear = smoothstep(0.02, 0.20, way.y);
+	return veil * clear + vec3(0.78, 0.86, 0.90) * star * smoothstep(0.10, 0.34, way.y);
+}
 
 float bayer4(vec2 p) {
 	ivec2 ip = ivec2(mod(p, 4.0));
@@ -67,6 +89,9 @@ void fragment() {
 	bool is_sky = (depth_raw <= 0.00001);
 	if (is_sky) {
 		col = env_fog;
+		if (aurora > 0.001) {
+			col += night(ray_dir_world) * aurora;
+		}
 	} else {
 		vec3 ndc = vec3(uv * 2.0 - 1.0, depth_raw);
 		vec4 view_pos = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
@@ -102,6 +127,10 @@ void fragment() {
 
 	col = (col - 0.5) * 1.03 + 0.5;
 	col = clamp(col, vec3(0.0), vec3(1.0));
+
+	if (pale > 0.001) {
+		col = mix(col, vec3(dot(col, vec3(0.30, 0.55, 0.15))) * vec3(0.93, 1.0, 1.07), pale);
+	}
 
 	float d = bayer4(pix_coord);
 	vec3 dithered = col + vec3(d * dither_strength);

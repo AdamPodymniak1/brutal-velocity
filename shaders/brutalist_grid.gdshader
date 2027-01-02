@@ -26,6 +26,7 @@ uniform float normal_strength : hint_range(0.0, 2.0) = 0.95;
 
 uniform int surface_mode = 0;
 uniform bool moves_with_object = false;
+global uniform vec3 world_drift;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -129,9 +130,9 @@ float concrete_noise(vec2 p) {
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_paint_pos = moves_with_object ? VERTEX + vec3(7.3, 3.1, 5.7) : v_world_pos;
+	v_paint_pos = moves_with_object ? VERTEX + vec3(7.3, 3.1, 5.7) : v_world_pos - world_drift;
 	v_paint_normal = moves_with_object ? NORMAL : v_world_normal;
-	v_run = dot(v_world_pos, normalize((MODEL_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz));
+	v_run = moves_with_object ? VERTEX.z : dot(v_world_pos - world_drift, normalize((MODEL_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz));
 }
 
 void fragment() {
